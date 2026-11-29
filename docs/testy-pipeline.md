@@ -71,6 +71,7 @@ flowchart TD
     obs --> unit["<b>4. Testy jednostkowe + pokrycie</b><br/>pytest + bats pod kcov"]
     unit --> mut["<b>4b. Testy mutacyjne</b>"]
     lint -. "if: opt-in<br/>(etykieta / nightly / dispatch)" .-> flaky["<b>4c. Detekcja niestabilności</b><br/>losowa kolejność, NIE bramkuje"]
+    lint == "if: formal!=false<br/>(domyślnie TAK)" ==> formal4d["<b>4d. Modele wydania / eksportu</b><br/>dowody Lean 4 (make formal-logic)<br/>BRAMKUJE"]
 
     lint == "if: image==true" ==> base["<b>5a. Budowa bazy</b><br/>Packer + Ansible → qcow2"]
     unit --> base
@@ -84,6 +85,7 @@ flowchart TD
     lint --> eph
 
     mut --> ready
+    formal4d --> ready
     secrep --> ready
     perf --> ready
     eph --> ready
@@ -92,7 +94,7 @@ flowchart TD
     classDef gate fill:#fff3cd,stroke:#d39e00,color:#5c4500;
     classDef heavy fill:#f8d7da,stroke:#b02a37,color:#5c1a1f;
     classDef cheap fill:#d1e7dd,stroke:#0f5132,color:#0a3622;
-    class lint,build2,sec3,secrep,obs,unit,mut,flaky cheap;
+    class lint,build2,sec3,secrep,obs,unit,mut,flaky,formal4d cheap;
     class base,integ,perf,eph heavy;
     class ready gate;
 ```
@@ -126,7 +128,7 @@ sequenceDiagram
     GH->>Chg: policz zakres zmian (diff względem bazy)
     Chg-->>GH: image=?, perf=?, ephemeral=?, flavors=[...]
 
-    GH->>Fast: 1 lint → 2 build → 3 sec → 3.5 → 4 unit → 4b mutacje
+    GH->>Fast: 1 lint → 2 build → 3 sec → 3.5 → 4 unit → 4b mut; 4d dowody Lean (if formal)
     Note over Fast: fail-fast — błąd na wczesnym etapie<br/>pomija zależne (needs + if)
 
     alt image == true
@@ -138,7 +140,7 @@ sequenceDiagram
         opt perf == true
             GH->>VM: 6a benchmarki na TYM SAMYM obrazie
         end
-        opt ephemeral == true & OPENSTACK
+        opt ephemeral == true and OPENSTACK
             GH->>VM: 6b wdrożenie tymczasowe (OpenStack)
         end
     end
@@ -152,7 +154,7 @@ sequenceDiagram
 
 Kosztowne etapy nie biegną zawsze — `ci/changes.sh` liczy z `git diff` **wyjścia**, które GitHub
 Actions czyta w warunkach `if:` kolejnych jobów. Kluczowe wyjścia: `image`, `perf`, `ephemeral`,
-`flavors`. Poniższa tabela mapuje **rodzaj zmiany → wyzwalany etap**.
+`flavors`, `formal`. Poniższa tabela mapuje **rodzaj zmiany → wyzwalany etap**.
 
 Domyślnie `image=false` (oszczędność minut, #86) — kosztowne etapy nie ruszają, dopóki zmiana ich nie
 dotknie.
@@ -160,13 +162,17 @@ dotknie.
 | Zmiana dotyka (wzorzec plików) | Funkcja w `changes.sh` | Ustawia | Uruchamia |
 |---|---|---|---|
 | `ansible/roles/{base,lab_config,tljh}/`, `cloud-init/`, `tests/{acceptance,cloud-init,lib,proxy_sink.py}`, `ci/{changes,integration,ready}.sh`, `ci.yml` | `network_change` | `image=true` | 5a + 5 (general) |
-| `ansible/roles/storage/`, `group_vars/all.yml`, `tests/sluza_resources.py`, `acceptance.d/80-sluza`, `ci/changes.sh` | `storage_change` | `image=true` | 5a + 5 (śluza #149) |
+| `ansible/roles/storage/`, `group_vars/all.yml`, `tests/{sluza_resources.py,acceptance.sh}`, `acceptance.d/80-sluza`, `ci/changes.sh` | `storage_change` | `image=true` | 5a + 5 (śluza #149) |
+| `formal/`, `release`, `packer/`, `Makefile`, `ci/{verify_platform_images.py,changes,ready,release}.sh`, `ci.yml`/`release.yml`, `roles/storage`, testy platform/formal | — (`git diff --quiet`) | `formal=true` | 4d (dowody Lean) |
 | `roles/{neuro_apps,desktop}/`, `radiologia.yml`, `packer/wlb-radiologia.pkr.hcl`, `acceptance.d/{40-pulpit,70-radiologia}.sh` **lub** etykieta `build-radiologia` | `radiologia_change` | `radiologia`+`image` | flavor `radiologia` w matrycy 5 |
 | `roles/{memory_apps,desktop}/`, `desktop.yml`, `wlb-memory.pkr.hcl`, `{40-pulpit,45-memory}.sh` **lub** etykieta `build-memory` | `memory_change` | `memory`+`image` | flavor `memory` |
 | `roles/{histo_apps,desktop,rstudio}/`, `histologia.yml`, `wlb-histologia.pkr.hcl`, `{40-pulpit,47-histologia}.sh` **lub** etykieta `build-histologia` | `histologia_change` | `histologia`+`image` | flavor `histologia` |
-| etykieta `perf` / wejście `workflow_dispatch` / nocny build (wt.) | — | `perf=true` (+`image`) | 6a |
-| etykieta `deploy-test` / `workflow_dispatch` | — | `ephemeral=true` (+`image`) | 6b (gdy `OPENSTACK_EPHEMERAL`) |
+| etykieta `perf` / `workflow_dispatch` **z zaznaczonym `perf`** / nocny build (wt.) | — | `perf=true` (+`image`) | 6a |
+| etykieta `deploy-test` / `workflow_dispatch` **z zaznaczonym `ephemeral`** | — | `ephemeral=true` (+`image`) | 6b (gdy `OPENSTACK_EPHEMERAL`) |
 | **tylko** `README.md`/`CHANGELOG.md`/`docs/`/`przewodnik-vm.sh`/`dependabot.yml`/`launcher/*.md` | `doc_only` | `image=false` | pomija 5–6 |
+
+Zwróć uwagę na odwrotną logikę `formal`: domyślnie **`true`** (opt-OUT) — etap 4d biegnie prawie zawsze
+i wyłącza się tylko dla zmian spoza listy kontraktu/wydania. To przeciwieństwo `image` (domyślnie `false`).
 
 Dodatkowo: **push na `main`** buduje obraz, chyba że zmiana jest `doc_only`; **nocny build (wtorek)**
 włącza pełny 1–6 ze wszystkimi flavorami; **poniedziałkowy cron** tylko 1–4b. **Fail-safe:** gdy baza
@@ -226,14 +232,19 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 ### Etap 4 — Testy jednostkowe + pokrycie (`ci/unit.sh`, kontener `ubuntu:26.04`) — **rdzeń piramidy**
 - **Uruchamia:** `bats tests/unit` pod **kcov** (pokrycie powłoki, próg `≥85%`), `pytest tests/unit` pod
   `coverage --branch` (próg `≥90%`).
-- **Testy — bats (26 plików, 365 `@test`), największe suity:**
+> **Uwaga o liczbach (ważna).** Poniższe liczby są **orientacyjne, stan na listopad 2026 (gałąź
+> `main`)** i dezaktualizują się przy każdej zmianie testów. **Nie wierz liczbie — policz:**
+> `grep -rhcE '^\s*@test' tests/unit/*.bats | paste -sd+ | bc` (bats) oraz
+> `pytest --collect-only -q tests/unit | tail -1` (pytest, rozwija `@parametrize`).
+
+- **Testy — bats (26 plików, ~388 `@test`), największe suity:**
 
   | plik | `@test` | zakres |
   |---|---|---|
   | `wlb-firstboot.bats` | 113 | firstboot: nftables/rsyslog/TLS huba/idempotencja `firstboot.done` |
-  | `changes.bats` | 29 | logika bramkowania `ci/changes.sh` |
+  | `changes.bats` | 34 | logika bramkowania `ci/changes.sh` |
   | `desktop-render-smoke.bats` | 26 | harness render-smoke pulpitu (#138) |
-  | `wlb-sluza-out-mover.bats` | 23 | śluza wyjściowa (#149) |
+  | `wlb-sluza-out-mover.bats` | 31 | śluza wyjściowa (#149) |
   | `wlb-monitoring.bats` | 20 | konfiguracja monitoringu/node_exporter |
   | `kafelki-exec.bats` | 16 | kafelki pulpitu → absolutny `Exec` (#199) |
   | `mutation-bash.bats` | 15 | self-test harnessu mutacji bash |
@@ -242,17 +253,17 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   | `image-size-report` / `wlb-usage-record` | 8 / 8 | raport rozmiaru obrazu / rekord użycia |
   | `wlb-apparmor-enforce` + `-mode` | 7 + 7 | AppArmor enforce/mode (#65) |
   | `wlb-hub-db-restore` / `-backup` / `-preupgrade` | 7 / 6 / 4 | DR bazy huba (#306) |
-  | `perf-helpers` / `ready` / `release` | 6 / 6 / 6 | helpery perf / `ready.sh` / `release.sh` |
+  | `perf-helpers` / `ready` / `release` | 6 / 9 / 6 | helpery perf / `ready.sh` / `release.sh` |
   | `wlb-desktop-xstartup.bats` | 6 | XAUTHORITY xstartup (#278) |
   | pozostałe (`scan-status`, `wlb-usage-sampler`, `wlb-sbom-gate`, `wlb-shell-audit`, `acceptance-junit`…) | 5/5/4/4/1 | helpery CI, SBOM, reguły audytu, konwersja JUnit |
 
-- **Testy — pytest (51 plików, 634 funkcje `def test_`), największe:** `test_sarif_report.py` 58,
+- **Testy — pytest (56 plików, ~715 funkcji `def test_`), największe:** `test_sarif_report.py` 58,
   `test_check_package_existence.py` / `test_flaky_detect.py` 30, `test_wlb_entra.py` 29,
   `test_observability_contract.py` / `test_wlb_export_snapshot.py` 28, `test_wlb_export_resolve.py` 27,
-  `test_channels_matrix.py` 21, `test_flaky_report.py` 20, `test_wlb_hub_user.py` 18 … do 1
+  `test_channels_matrix.py` 21, `test_flaky_report.py` 26, `test_pr_inspector.py` 24, `test_wlb_hub_user.py` 18 … do 1
   (`test_{histologia,radiologia}_size_gate.py`, `test_sca_requirements.py`). Pokrywają: helpery CI,
   tożsamość obrazu, eksport/śluza, konta huba, obserwowalność, SARIF, bramki rozmiaru flavorów, narzędzia
-  flaky. **Uwaga:** 634 to liczba *funkcji*; 47 dekoratorów `@parametrize` rozwija realnie zebraną liczbę
+  flaky. **Uwaga:** 634 to liczba *funkcji*; 48 dekoratorów `@parametrize` rozwija realnie zebraną liczbę
   wyżej (patrz [Krytyczna ocena](#krytyczna-ocena--luki-ryzyka-przypadki-skrajne)).
 - **Bramka:** wszystkie testy zielone **i** pokrycie bash ≥85% **i** python ≥90%. **Wyniki:** `coverage`
   (kcov, `python-coverage.xml`, podsumowania; 14 dni).
@@ -270,6 +281,17 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   `stable_pass` / `broken` / `flaky` (zależność od kolejności — Gruber, ICST 2021).
 - **Wyzwalany opt-in:** `workflow_dispatch` / nocny build / etykieta `flaky-detect`. `continue-on-error`,
   **poza** `needs` bramy `ready` → czerwony nigdy nie blokuje merge. **Wyniki:** `flaky-detect-*` (90 dni).
+
+### Etap 4d — Modele wydania i decyzji eksportowej (`make formal-logic`) — **warunkowy, bramkuje**
+- **Uruchamia:** przypina toolchain **Lean 4** i dowodzi formalnie modeli: `lake build && lake env lean
+  Audit.lean`, potem `python3 formal/compare.py` — porównuje model Lean z walidatorem Python (#352). Pliki:
+  `formal/{Release,ExportDecision,Bridge,Audit}.lean`.
+- **Co weryfikuje:** własności modelu wydania i **atomowej decyzji eksportowej** (śluza) jako dowody
+  matematyczne, a nie tylko testy przykładów.
+- **Wyzwalany:** `needs: lint`, `if: formal != 'false'` — czyli **domyślnie włączony** (opt-OUT); wyłącza się
+  tylko, gdy zmiana nie dotyka plików kontraktu/wydania (patrz `formal` w tabeli bramkowania). To **różni go
+  od ciężkich etapów 5/6** (tanie, ~10 min, biegnie prawie zawsze).
+- **Bramka:** **tak** — jest w `needs` bramy `ready`; nieudany dowód blokuje merge. **Wyniki:** brak artefaktu.
 
 ### Etap 5a — Budowa bazy (`ci/integration.sh build-base`) — **warunkowy (`image==true`)**
 - **Uruchamia:** QEMU/KVM — buduje raz obraz bazowy `wlb-general-<wersja>-<data>`; `IMAGE_DATE` liczona
@@ -290,7 +312,7 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   E2E Playwright (`jupyterlab-e2e.py`, `desktop-e2e-novnc.py`) — **niebramkujące** bez `WLB_E2E_GATING=1`.
 - **Asercje akceptacji (zliczenie statyczne; runtime jest adaptacyjny):** rdzeń `acceptance-remote.sh`
   `expect_ok 126 / expect_fail 35`; fragmenty `acceptance.d/*` razem `expect_ok 214 / expect_fail 41`.
-  Fragmenty **zawsze**: single-kernel, TLS/CIDR, AppArmor, sysctl, hooki sesji (33 asercje, #97/#98),
+  Fragmenty **zawsze**: single-kernel, TLS/CIDR, AppArmor, sysctl, hooki sesji (33 `expect_ok` + 4 `expect_fail`, #97/#98),
   usage, node_exporter, wlb-health, monitoring sieci, Entra/OIDC, DR bazy huba (#306). Fragmenty
   **adaptacyjne (tylko pasujący flavor)**: `40-pulpit`/`41-biuro`/`42-pulpit-wartosci`/`43-kafelki`
   (pulpit), `45-memory` (memory), `47-histologia` (histologia), `70-radiologia` (radiologia). Fragmenty
@@ -317,7 +339,7 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 
 ### Brama końcowa — Gotowe do code review (`ci/ready.sh`)
 - **Uruchamia:** agreguje `toJSON(needs)` wszystkich jobów (poza `flaky-detect`). **Wymagane zawsze:**
-  1–4b + 3.5; **3r** gdy etap 3 skanował; **5a/5** gdy `image==true`; **6a/6b** nigdy wymagane
+  1–4b + 3.5 + **4d** (gdy `formal!=false`); **3r** gdy etap 3 skanował; **5a/5** gdy `image==true`; **6a/6b** nigdy wymagane
   (pominięte-gdy-nieuruchomione = zielone). Wymagany job pominięty/czerwony **blokuje**. To **wymagany
   status check** dla `main`. Przy porażce: `ci/ci_failures.py diagnose`.
 
@@ -325,8 +347,8 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 
 | Typ | Liczba | Etap / uwaga |
 |---|---|---|
-| bats jednostkowe (`@test`, 26 plików) | **365** | 4 (podzbiór zabijany w 4b; 4c przebiega ponownie) |
-| pytest jednostkowe (`def test_`, 51 plików) | **634 funkcje** | 4 (dolna granica — 47 `@parametrize` rozwija zebraną liczbę wyżej) |
+| bats jednostkowe (`@test`, 26 plików) | **~388** | 4 (podzbiór zabijany w 4b; 4c przebiega ponownie) |
+| pytest jednostkowe (`def test_`, 56 plików) | **~715 funkcji** | 4 (dolna granica — 47 `@parametrize` rozwija zebraną liczbę wyżej) |
 | akceptacja `expect_ok` (rdzeń + `acceptance.d`) | **340** | 5 — adaptacyjne w runtime |
 | akceptacja `expect_fail` | **76** | 5 |
 | akceptacja bezpośrednie `ok`/`ko` | **35 / 55** | 5 — wiele w pętlach/warunkach |
@@ -336,7 +358,7 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 | budżety perf | **8** | 6a |
 | kanały eksportu (`channels.yaml`) | **28** | 5 — `46-kanaly`, 45 asercji |
 
-**Nagłówkowo:** bramkujące testy jednostkowe (etap 4) = **365 bats + 634 pytest = 999 funkcji**;
+**Nagłówkowo:** bramkujące testy jednostkowe (etap 4) = **~388 bats + ~715 pytest ≈ 1103 funkcje**;
 bramkujące asercje akceptacji (etap 5, statycznie) = **~506 punktów** (`expect_ok` 340 + `expect_fail` 76
 + bezpośrednie `ok`/`ko` 90) + 63 `skip`, z czego ~85 jest adaptacyjnych per flavor.
 
@@ -430,8 +452,11 @@ uprzejmości — realne luki, ryzyka i przypadki skrajne, z konkretną rekomenda
 Niebramkujące są: sondy E2E Playwright (`jupyterlab-e2e.py`, `desktop-e2e-novnc.py`, bez
 `WLB_E2E_GATING=1`), etap `4c` flaky-detect, oraz fragmenty `44-copy-lockdown`, `45-pulpit-render`,
 `46-gui-launch`. *Problem:* regresja UX pulpitu (render, schowek, uruchamianie GUI) może przejść przy
-zielonym `ready`. *Rekomendacja:* zdefiniować minimalny **gating** podzbiór E2E dla krytycznych ścieżek
-(logowanie + render + jedno uruchomienie aplikacji) na stabilnym flavorze, resztę zostawić report-only.
+zielonym `ready`. Dodatkowo **detekcja niestabilności (4c) jest opt-in i niebramkująca** — nowo wprowadzona
+zależność od kolejności testów scala się zielono i **wychodzi dopiero w nocnym buildzie (wt.)**, nawet do
+tygodnia później. *Rekomendacja:* zdefiniować minimalny **gating** podzbiór E2E dla krytycznych ścieżek
+(logowanie + render + jedno uruchomienie aplikacji) na stabilnym flavorze, resztę zostawić report-only;
+rozważyć uruchamianie 4c na PR dotykających `tests/unit` (bez bramki, ale bez tygodniowego opóźnienia).
 
 **2. „Fałszywy zielony" z błędnego powodu — realny, niedawny przypadek.**
 Testy akceptacji wołają helpery (`as`, `in_unit`) **wewnątrz** `bash -c '...'`, a `expect_ok` tłumi
@@ -445,9 +470,17 @@ podpowłokach; (b) **reguła lintu** (`ci/lint.sh`) wykrywająca `bash -c '…(a
 **3. Bramkowanie po wzorcach plików ma martwe pola.**
 `ci/changes.sh` wyzwala etap 5/6 tylko dla znanych wzorców. *Problem:* zmiana w pliku spoza wzorców
 (np. sama **aparatura pomiarowa** `ci/perf.sh` do niedawna nie wyzwalała 6a — naprawiane dopiero przez
-`perf_change`, #390) przechodzi **bez** testu, który jej dotyczy. *Rekomendacja:* traktować listę wzorców
-jako rejestr wymagający przeglądu przy dodawaniu nowych obszarów; nocny pełny build (wt.) jest siatką
-bezpieczeństwa, ale z opóźnieniem do 24 h — udokumentować to jako świadomy kompromis.
+`perf_change`, #390) przechodzi **bez** testu, który jej dotyczy. Dwa konkretne, realne otwory:
+(a) **`doc_only` przepuszcza wykonywalny skrypt.** Allowlista `doc_only` zawiera `przewodnik-vm.sh`, który
+na dysku jest **wykonywalnym** (`-rwxr-xr-x`) skryptem ~32 KB. Zmiana jego **zachowania** scala się z
+`image=false` → **bez budowy obrazu i etapu 5**. (b) **Wąskie globy flavorów = regresje flavora niewidoczne
+per-PR.** Flavor bez opt-in „nie jest jobem", a jego globy są wąskie — zmiana we **wspólnej** bazie/obrazie,
+która psuje np. render radiologii, **nie uruchomi** joba radiologia na zwykłym PR (zielono do nocnego
+buildu/etykiety). Projekt reklamuje „brak pustego zielonego" jako czysty plus — druga strona medalu
+(niewidoczność regresji flavora) też powinna być jawna. *Rekomendacja:* traktować listę wzorców jako
+**rejestr** wymagający przeglądu przy dodawaniu obszarów; rozważyć wyjęcie `przewodnik-vm.sh` z `doc_only`
+albo jawny warunek „tylko zmiany nie-wykonywalne"; nocny pełny build (wt.) to siatka bezpieczeństwa, ale z
+opóźnieniem do 24 h — udokumentować jako świadomy kompromis.
 
 **4. Pokrycie to warunek konieczny, nie wystarczający — i mutacje są wąskie.**
 Bramki pokrycia (bash ≥85%, python ≥90%) nie mierzą *jakości* asercji. Mutacje to nadrabiają, ale
@@ -456,7 +489,7 @@ krytycznego kodu (firstboot, śluza, provisioning PG) nie ma pętli mutacyjnej. 
 rozszerzać `bash-mutations.tsv` i zakres mutmut na najbardziej ryzykowne skrypty (firstboot, storage).
 
 **5. „Ile jest testów" jest nieostre — i to jest ryzyko komunikacyjne.**
-`634` to liczba **funkcji** `def test_`; 47 `@parametrize` rozwija realnie zebraną liczbę wyżej, a
+`634` to liczba **funkcji** `def test_`; 48 `@parametrize` rozwija realnie zebraną liczbę wyżej, a
 asercje akceptacji liczone statycznie różnią się od wykonanych w runtime (adaptacja per flavor, pętle po
 `channels.yaml`). *Problem:* nikt nie zna dokładnej liczby wykonanych przypadków per przebieg.
 *Rekomendacja:* publikować w „Summary" liczbę **zebraną** (`pytest --collect-only -q | tail`) i liczbę
