@@ -14,6 +14,14 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Dokumentacja: `docs/testy-pipeline.md` — przewodnik po pipelinie testów CI.** Flowchart (pełny DAG
+  etapów + bramki `needs`/`if`), sequence diagram (trigger → `ci/changes.sh` → etapy w czasie),
+  słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (365 bats + 634 pytest +
+  ~506 asercji akceptacji), warunki przejścia, artefakty; mapa bramkowania `changes.sh`; skrót
+  odtwarzania lokalnego; zakotwiczenie w praktyce (fail-fast, piramida testów, bramy jakości) oraz
+  **krytyczna ocena** luk (obszary niebramkujące, „fałszywy zielony", martwe pola bramkowania). Linkowany
+  z `README.md`.
+
 - **CI: `httpx==0.29.0` w locku obrazu (dryf etapu 5, #386)** — JupyterLab 4.6.4 wymaga `httpx<1,>=0.25`,
   a TLJH instaluje go pipem; obraz z 27.11 ma `httpx==0.29.0`, podczas gdy
   `envs/python/environment.lock.yml` pinował conda `httpx=0.28.1`. Bramka `lock_drift` czerwieniła
