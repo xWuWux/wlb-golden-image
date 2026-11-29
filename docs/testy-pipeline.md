@@ -162,14 +162,18 @@ dotknie.
 | Zmiana dotyka (wzorzec plików) | Funkcja w `changes.sh` | Ustawia | Uruchamia |
 |---|---|---|---|
 | `ansible/roles/{base,lab_config,tljh}/`, `cloud-init/`, `tests/{acceptance,cloud-init,lib,proxy_sink.py}`, `ci/{changes,integration,ready}.sh`, `ci.yml` | `network_change` | `image=true` | 5a + 5 (general) |
-| `ansible/roles/storage/`, `group_vars/all.yml`, `tests/{sluza_resources.py,acceptance.sh}`, `acceptance.d/80-sluza`, `ci/changes.sh` | `storage_change` | `image=true` | 5a + 5 (śluza #149) |
+| `ansible/roles/storage/`, `group_vars/all.yml`, `tests/{sluza_resources.py,acceptance.sh}`, `acceptance.d/80-sluza`¹, `ci/changes.sh` | `storage_change` | `image=true` | 5a + 5 (śluza #149) |
 | `formal/`, `release`, `packer/`, `Makefile`, `ci/{verify_platform_images.py,changes,ready,release}.sh`, `ci.yml`/`release.yml`, `roles/storage`, testy platform/formal | — (`git diff --quiet`) | `formal=true` | 4d (dowody Lean) |
 | `roles/{neuro_apps,desktop}/`, `radiologia.yml`, `packer/wlb-radiologia.pkr.hcl`, `acceptance.d/{40-pulpit,70-radiologia}.sh` **lub** etykieta `build-radiologia` | `radiologia_change` | `radiologia`+`image` | flavor `radiologia` w matrycy 5 |
 | `roles/{memory_apps,desktop}/`, `desktop.yml`, `wlb-memory.pkr.hcl`, `{40-pulpit,45-memory}.sh` **lub** etykieta `build-memory` | `memory_change` | `memory`+`image` | flavor `memory` |
 | `roles/{histo_apps,desktop,rstudio}/`, `histologia.yml`, `wlb-histologia.pkr.hcl`, `{40-pulpit,47-histologia}.sh` **lub** etykieta `build-histologia` | `histologia_change` | `histologia`+`image` | flavor `histologia` |
+| `ci/perf.sh`, `ci/perf-budget.env`, `ci/perf_summary.py`, `tests/perf-remote.sh`, `tests/lib/{local,remote}-common.sh`, `tests/unit/perf-helpers.bats`, `tests/unit/test_perf_{integrity,summary}.py` (tylko PR/merge_group) | `perf_change` | `perf=true` (+`image`) | 6a |
 | etykieta `perf` / `workflow_dispatch` **z zaznaczonym `perf`** / nocny build (wt.) | — | `perf=true` (+`image`) | 6a |
 | etykieta `deploy-test` / `workflow_dispatch` **z zaznaczonym `ephemeral`** | — | `ephemeral=true` (+`image`) | 6b (gdy `OPENSTACK_EPHEMERAL`) |
 | **tylko** `README.md`/`CHANGELOG.md`/`docs/`/`przewodnik-vm.sh`/`dependabot.yml`/`launcher/*.md` | `doc_only` | `image=false` | pomija 5–6 |
+
+¹ `acceptance.d/80-sluza` to **martwy wzorzec** — plik nie istnieje na `main`, regexp nic nie łapie
+(patrz [Krytyczna ocena](#krytyczna-ocena--luki-ryzyka-przypadki-skrajne), pkt 3a).
 
 Zwróć uwagę na odwrotną logikę `formal`: domyślnie **`true`** (opt-OUT) — etap 4d biegnie prawie zawsze
 i wyłącza się tylko dla zmian spoza listy kontraktu/wydania. To przeciwieństwo `image` (domyślnie `false`).
@@ -178,9 +182,9 @@ Dodatkowo: **push na `main`** buduje obraz, chyba że zmiana jest `doc_only`; **
 włącza pełny 1–6 ze wszystkimi flavorami; **poniedziałkowy cron** tylko 1–4b. **Fail-safe:** gdy baza
 porównania jest pusta/błędna, `network_change` zwraca „true" (lepiej zbudować niż przepuścić regresję).
 
-> **Uwaga o zakresie dokumentu:** opis odpowiada stanowi gałęzi `main`. W locie są: `perf_change`
-> (bramka 6a na zmianę aparatury pomiarowej — #390, stacked) i flavor **`wlb-pediatria`** (#369,
-> zielony, przed scaleniem) — po scaleniu dojdą odpowiednio do bramki perf i do matrycy flavorów.
+> **Uwaga o zakresie dokumentu:** opis odpowiada stanowi gałęzi `main`. W locie jest flavor
+> **`wlb-pediatria`** (#369, zielony, przed scaleniem) — po scaleniu dojdzie do matrycy flavorów.
+> (`perf_change` i bramka 6a na zmianę aparatury pomiarowej są już **na `main`**: `6e0e912` + `e231fb3`.)
 
 ---
 
@@ -263,7 +267,7 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   `test_channels_matrix.py` 21, `test_flaky_report.py` 26, `test_pr_inspector.py` 24, `test_wlb_hub_user.py` 18 … do 1
   (`test_{histologia,radiologia}_size_gate.py`, `test_sca_requirements.py`). Pokrywają: helpery CI,
   tożsamość obrazu, eksport/śluza, konta huba, obserwowalność, SARIF, bramki rozmiaru flavorów, narzędzia
-  flaky. **Uwaga:** 634 to liczba *funkcji*; 48 dekoratorów `@parametrize` rozwija realnie zebraną liczbę
+  flaky. **Uwaga:** ~715 to liczba *funkcji*; 48 dekoratorów `@parametrize` rozwija realnie zebraną liczbę
   wyżej (patrz [Krytyczna ocena](#krytyczna-ocena--luki-ryzyka-przypadki-skrajne)).
 - **Bramka:** wszystkie testy zielone **i** pokrycie bash ≥85% **i** python ≥90%. **Wyniki:** `coverage`
   (kcov, `python-coverage.xml`, podsumowania; 14 dni).
@@ -317,8 +321,10 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   **adaptacyjne (tylko pasujący flavor)**: `40-pulpit`/`41-biuro`/`42-pulpit-wartosci`/`43-kafelki`
   (pulpit), `45-memory` (memory), `47-histologia` (histologia), `70-radiologia` (radiologia). Fragmenty
   **niebramkujące**: `44-copy-lockdown`, `45-pulpit-render`, `46-gui-launch`. `46-kanaly-eksportu` jest
-  **sterowany matrycą** `tests/channels.yaml` (**28 kanałów**, 45 asercji `wlb_expect_exit`).
-- **Poza akceptacją (flavor general):** `siem_delivery`/`siem_wazuh` (#17), `migration`, `lock_drift`,
+  **sterowany matrycą** `tests/channels.yaml` (**28 kanałów**, 45 asercji `wlb_expect_exit`) — **niebramkujący
+  domyślnie** (`WLB_CHANNEL_GATING=0`; promocja do FAIL tylko przy `WLB_CHANNEL_GATING=1`).
+- **Poza akceptacją (flavor general):** `siem_delivery`/`siem_wazuh` (#17), `migration`, `acceptance_mirror`
+  (wariant cloud-init — mirror pakietów, #288 klasa 4), `lock_drift`,
   `kernel_single` (#9), `hardening_report` (Lynis, próg bramkujący za `WLB_LYNIS_GATING`).
 - **Bramka:** każdy `run_check` = 0 (fragmenty adaptacyjne/niebramkujące wyłączone lub report-only).
   **Wyniki:** `integration-logs-<flavor>` (logi, artefakty, SBOM, sha256, manifest; 30 dni); `image-sca`
@@ -348,19 +354,22 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 | Typ | Liczba | Etap / uwaga |
 |---|---|---|
 | bats jednostkowe (`@test`, 26 plików) | **~388** | 4 (podzbiór zabijany w 4b; 4c przebiega ponownie) |
-| pytest jednostkowe (`def test_`, 56 plików) | **~715 funkcji** | 4 (dolna granica — 47 `@parametrize` rozwija zebraną liczbę wyżej) |
+| pytest jednostkowe (`def test_`, 56 plików) | **~715 funkcji** | 4 (dolna granica — 48 `@parametrize` rozwija zebraną liczbę wyżej) |
 | akceptacja `expect_ok` (rdzeń + `acceptance.d`) | **340** | 5 — adaptacyjne w runtime |
 | akceptacja `expect_fail` | **76** | 5 |
-| akceptacja bezpośrednie `ok`/`ko` | **35 / 55** | 5 — wiele w pętlach/warunkach |
-| akceptacja `skip` | **63** | 5 |
+| akceptacja bezpośrednie `ok`/`ko` | **29 / 23** | 5 — wiele w pętlach/warunkach |
+| akceptacja `skip` | **46** | 5 |
 | mutacje bash (tablica) | **11** | 4b — każda musi zostać zabita |
 | mutanty python (mutmut) | generowane w runtime | 4b — score ≥85% |
 | budżety perf | **8** | 6a |
-| kanały eksportu (`channels.yaml`) | **28** | 5 — `46-kanaly`, 45 asercji |
+| kanały eksportu (`channels.yaml`) | **28** | 5 — `46-kanaly` (niebramkujący domyślnie), 45 asercji |
 
 **Nagłówkowo:** bramkujące testy jednostkowe (etap 4) = **~388 bats + ~715 pytest ≈ 1103 funkcje**;
-bramkujące asercje akceptacji (etap 5, statycznie) = **~506 punktów** (`expect_ok` 340 + `expect_fail` 76
-+ bezpośrednie `ok`/`ko` 90) + 63 `skip`, z czego ~85 jest adaptacyjnych per flavor.
+bramkujące asercje akceptacji (etap 5, statycznie) = **~468 punktów** (`expect_ok` 340 + `expect_fail` 76
++ bezpośrednie `ok`/`ko` 52) + 46 `skip`, z czego ~85 jest adaptacyjnych per flavor. Metoda (reprodukowalna):
+`expect_ok`/`expect_fail` to `grep -rhoE 'expect_(ok|fail)' tests/acceptance*.sh tests/acceptance.d/*.sh | wc -l`;
+bezpośrednie `ok`/`ko`/`skip` to `git grep -hoE '(^|[^_a-zA-Z])(ok|ko|skip) ' -- 'tests/acceptance*.sh' 'tests/acceptance.d/*.sh'`.
+Runtime jest adaptacyjny (per flavor, pętle po `channels.yaml`), więc wykonana liczba różni się od statycznej.
 
 ---
 
@@ -371,6 +380,8 @@ bramkujące asercje akceptacji (etap 5, statycznie) = **~506 punktów** (`expect
 | `security-reports` | 3 | wyniki SCA/skanerów (bez `*.sarif`) | 30 dni |
 | `code-scanning-sarif` | 3 → 3r | `semgrep.sarif`, `checkov.sarif`, manifest | 30 dni |
 | Code scanning (zakładka GitHub) | 3r | wpisy SARIF w UI repo | — |
+| `test-results-<run_attempt>` | 4 | wyniki testów / telemetria flaky (#349) | 90 dni |
+| `test-reports` | 4 | raporty testów (JUnit itp.) | 14 dni |
 | `coverage` | 4 | kcov (bash), `python-coverage.xml`, podsumowania | 14 dni |
 | `mutation` | 4b | raport mutacji + score | 14 dni |
 | `flaky-detect-*` | 4c | `flaky-detect.json` + JUnit per przebieg | 90 dni |
@@ -378,7 +389,7 @@ bramkujące asercje akceptacji (etap 5, statycznie) = **~506 punktów** (`expect
 | `build-artifacts` | 5a | locki (dryf/SBOM) | 7 dni |
 | `integration-logs-<flavor>` | 5 | logi, artefakty, SBOM, sha256, manifest Packera | 30 dni |
 | `image-sca` | 5 (general) | skan CVE/OVAL obrazu | 30 dni |
-| `perf` | 6a | `results.txt`, `samples.txt`, `summary.md` | — |
+| `perf` | 6a | `results.txt`, `samples.txt`, `summary.md` | 90 dni (domyślna) |
 
 W podsumowaniach jobów (GitHub „Summary") publikowane są też: karta pre-review (`ci/ready.sh`),
 tabela błędów perf, raport Lynis, metryki WLB. Testy akceptacji konwertowane są do **JUnit**
@@ -450,8 +461,9 @@ uprzejmości — realne luki, ryzyka i przypadki skrajne, z konkretną rekomenda
 
 **1. „Zielono" nie znaczy „pulpit działa" — spory obszar niebramkujący.**
 Niebramkujące są: sondy E2E Playwright (`jupyterlab-e2e.py`, `desktop-e2e-novnc.py`, bez
-`WLB_E2E_GATING=1`), etap `4c` flaky-detect, oraz fragmenty `44-copy-lockdown`, `45-pulpit-render`,
-`46-gui-launch`. *Problem:* regresja UX pulpitu (render, schowek, uruchamianie GUI) może przejść przy
+`WLB_E2E_GATING=1`), etap `4c` flaky-detect, matryca kanałów eksportu `46-kanaly-eksportu`
+(`WLB_CHANNEL_GATING=0`), raport Lynis (`WLB_LYNIS_GATING=0`), oraz fragmenty `44-copy-lockdown`,
+`45-pulpit-render`, `46-gui-launch`. *Problem:* regresja UX pulpitu (render, schowek, uruchamianie GUI) może przejść przy
 zielonym `ready`. Dodatkowo **detekcja niestabilności (4c) jest opt-in i niebramkująca** — nowo wprowadzona
 zależność od kolejności testów scala się zielono i **wychodzi dopiero w nocnym buildzie (wt.)**, nawet do
 tygodnia później. *Rekomendacja:* zdefiniować minimalny **gating** podzbiór E2E dla krytycznych ścieżek
@@ -469,11 +481,16 @@ podpowłokach; (b) **reguła lintu** (`ci/lint.sh`) wykrywająca `bash -c '…(a
 
 **3. Bramkowanie po wzorcach plików ma martwe pola.**
 `ci/changes.sh` wyzwala etap 5/6 tylko dla znanych wzorców. *Problem:* zmiana w pliku spoza wzorców
-(np. sama **aparatura pomiarowa** `ci/perf.sh` do niedawna nie wyzwalała 6a — naprawiane dopiero przez
-`perf_change`, #390) przechodzi **bez** testu, który jej dotyczy. Dwa konkretne, realne otwory:
-(a) **`doc_only` przepuszcza wykonywalny skrypt.** Allowlista `doc_only` zawiera `przewodnik-vm.sh`, który
+przechodzi **bez** testu, który jej dotyczy (historycznie sama **aparatura pomiarowa** `ci/perf.sh` nie
+wyzwalała 6a — od `perf_change` wdrożonego **na `main`** (`6e0e912` + `e231fb3`) już wyzwala; ale zasada
+pozostaje). Trzy konkretne, realne otwory:
+(a) **Martwy wzorzec w `storage_change`.** Regexp (`ci/changes.sh`) grepuje `tests/acceptance.d/80-sluza`,
+który **nie istnieje** na `main` — wzorzec nic nie łapie (fałszywe poczucie pokrycia; i odwrotnie: gdyby
+plik kiedyś wrócił pod inną nazwą, nie byłby bramkowany). Patterny bramkowania wymagają okresowego audytu
+względem realnego drzewa.
+(b) **`doc_only` przepuszcza wykonywalny skrypt.** Allowlista `doc_only` zawiera `przewodnik-vm.sh`, który
 na dysku jest **wykonywalnym** (`-rwxr-xr-x`) skryptem ~32 KB. Zmiana jego **zachowania** scala się z
-`image=false` → **bez budowy obrazu i etapu 5**. (b) **Wąskie globy flavorów = regresje flavora niewidoczne
+`image=false` → **bez budowy obrazu i etapu 5**. (c) **Wąskie globy flavorów = regresje flavora niewidoczne
 per-PR.** Flavor bez opt-in „nie jest jobem", a jego globy są wąskie — zmiana we **wspólnej** bazie/obrazie,
 która psuje np. render radiologii, **nie uruchomi** joba radiologia na zwykłym PR (zielono do nocnego
 buildu/etykiety). Projekt reklamuje „brak pustego zielonego" jako czysty plus — druga strona medalu
@@ -489,7 +506,7 @@ krytycznego kodu (firstboot, śluza, provisioning PG) nie ma pętli mutacyjnej. 
 rozszerzać `bash-mutations.tsv` i zakres mutmut na najbardziej ryzykowne skrypty (firstboot, storage).
 
 **5. „Ile jest testów" jest nieostre — i to jest ryzyko komunikacyjne.**
-`634` to liczba **funkcji** `def test_`; 48 `@parametrize` rozwija realnie zebraną liczbę wyżej, a
+`~715` to liczba **funkcji** `def test_`; 48 `@parametrize` rozwija realnie zebraną liczbę wyżej, a
 asercje akceptacji liczone statycznie różnią się od wykonanych w runtime (adaptacja per flavor, pętle po
 `channels.yaml`). *Problem:* nikt nie zna dokładnej liczby wykonanych przypadków per przebieg.
 *Rekomendacja:* publikować w „Summary" liczbę **zebraną** (`pytest --collect-only -q | tail`) i liczbę

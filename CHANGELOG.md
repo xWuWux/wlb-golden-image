@@ -16,8 +16,9 @@ pierwszym Laboratorium na klastrze).
 
 - **Dokumentacja: `docs/testy-pipeline.md` — przewodnik po pipelinie testów CI.** Flowchart (pełny DAG
   etapów + bramki `needs`/`if`), sequence diagram (trigger → `ci/changes.sh` → etapy w czasie),
-  słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (365 bats + 634 pytest +
-  ~506 asercji akceptacji), warunki przejścia, artefakty; mapa bramkowania `changes.sh`; skrót
+  słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (orientacyjnie, stan main:
+  ~388 bats + ~715 pytest + ~468 asercji akceptacji; z komendami do przeliczenia), warunki przejścia,
+  artefakty; mapa bramkowania `changes.sh`; skrót
   odtwarzania lokalnego; zakotwiczenie w praktyce (fail-fast, piramida testów, bramy jakości) oraz
   **krytyczna ocena** luk (obszary niebramkujące, „fałszywy zielony", martwe pola bramkowania). Linkowany
   z `README.md`.
