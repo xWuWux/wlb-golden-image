@@ -14,6 +14,17 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Dokumentacja: `docs/sluza-kontroler.md` — podręcznik Kontrolera eksportu (output checker).** Rola i
+  rozdział obowiązków, słowniczek + mapa katalogów, ingress/egress ze statusem wdrożenia, kryteria decyzji
+  merytorycznej (SDC: identyfikatory bezpośrednie/pośrednie, małe liczności, differencing, modele ML,
+  ukryte dane), limity/fail-stop (#162/IMG-008), ślad audytowy/SIEM. **Jawnie oznaczony stan:** krok
+  zatwierdzania przez Kontrolera NIE jest zbudowany jako software (manifest tylko `pending_review`;
+  operatorskie CLI `wlb-export` `verify→stage→scp`; runbook wydania DRAFT); stany `approved/rejected/published`
+  = PLAN (schema v2, #20/#393). Twierdzenia z `file:line`, zweryfikowane recenzją; nieweryfikowalne i
+  niezrealizowane (np. alarm SIEM na zablokowaną kolejkę) oznaczone `[PLAN]`/`[Niezweryfikowane]`. Perspektywę
+  badacza opisuje osobny `docs/sluza-badacz.md`.
+
+
 - **#271/#369: provisioning PostgreSQL per badacz jest teraz ZDARZENIOWY (po pierwszym spawnie).** Konto
   systemowe `jupyter-uNN` i jego katalog `/workspace/jupyter-uNN` powstają leniwie przy pierwszym spawnie
   serwera badacza (TLJH), więc `wlb-postgres-provision` uruchamiany tylko przy boocie nie zastawał konta i
