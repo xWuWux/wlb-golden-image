@@ -134,7 +134,8 @@ repo_with_base() {
   has_line "radiologia=true"
   has_line "memory=true"
   has_line "histologia=true"
-  has_line 'flavors=["general", "radiologia", "memory", "histologia"]' # pełna macierz (#317/P1-5)
+  has_line "pediatria=true"
+  has_line 'flavors=["general", "radiologia", "memory", "histologia", "pediatria"]' # pełna macierz (#317/P1-5)
 }
 
 @test "ci.yml i changes.sh: NIGHTLY_CRON jest identyczny ze schedule w workflow" {
@@ -159,6 +160,7 @@ repo_with_base() {
   has_line "radiologia=true"
   has_line "memory=true"
   has_line "histologia=true"
+  has_line "pediatria=true"
 }
 
 @test "śluza: PR i merge_group wymagają integracji bez etykiety (#149)" {
@@ -191,6 +193,26 @@ repo_with_base() {
   has_line "radiologia=true"
   has_line "image=true"
   has_line 'flavors=["general", "radiologia"]' # tylko opt-in flavor + general (#317/P1-5)
+}
+
+@test "pediatria: zmiana plików flavora wyzwala build+test pediatrii (#271)" {
+  for file in ansible/roles/postgres/tasks/main.yml ansible/roles/dbeaver/tasks/main.yml \
+    ansible/pediatria.yml packer/wlb-pediatria.pkr.hcl tests/acceptance.d/72-pediatria.sh; do
+    repo_with_base "$file"
+    run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
+    [ "$status" -eq 0 ]
+    has_line "pediatria=true"
+    has_line "image=true" # pediatria layered na bazie — baza musi się zbudować
+  done
+}
+
+@test "pediatria: etykieta build-pediatria wyzwala flavor na żądanie (#271)" {
+  repo_with_base docs/x.md
+  run env EVENT=pull_request LABELS='["build-pediatria"]' bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "pediatria=true"
+  has_line "image=true"
+  has_line 'flavors=["general", "pediatria"]' # tylko opt-in flavor + general (#317/P1-5)
 }
 
 @test "flavors: etap 5 obowiązkowy bez flavora -> macierz tylko general (#317/P1-5)" {
@@ -262,6 +284,39 @@ repo_with_base() {
   run env EVENT=pull_request LABELS='["dokumentacja"]' bash "$CHANGES"
   [ "$status" -eq 0 ]
   has_line "histologia=false"
+}
+
+@test "perf: zmiana aparatury pomiarowej wyzwala 6a bez etykiety — bramka #10/#381" {
+  for file in ci/perf.sh ci/perf-budget.env ci/perf_summary.py tests/perf-remote.sh \
+    tests/lib/local-common.sh tests/lib/remote-common.sh tests/unit/perf-helpers.bats \
+    tests/unit/test_perf_integrity.py tests/unit/test_perf_summary.py; do
+    repo_with_base "$file"
+    for event in pull_request merge_group; do
+      run env EVENT="$event" LABELS='[]' bash "$CHANGES"
+      [ "$status" -eq 0 ]
+      has_line "image=true" # 6a mierzy obraz z etapu 5a — baza musi się zbudować
+      has_line "perf=true"
+    done
+  done
+}
+
+@test "perf: zmiana spoza aparatury (dokumentacja) NIE wyzwala 6a (#10/#86)" {
+  repo_with_base docs/x.md
+  run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "perf=false"
+  has_line "image=false"
+}
+
+@test "perf: zmiana zawartości obrazu (rola base) buduje obraz, ale NIE wyzwala 6a na PR (#10/#86)" {
+  # Świadome zawężenie: perf_change dotyczy tylko aparatury pomiarowej, nie treści obrazu. Zmiana roli base
+  # wymusza image=true (integracja #63), ale 6a na PR zostaje opt-in (etykieta perf) — build nocny i tak
+  # mierzy wydajność całego obrazu; szersza bramka na PR przepalałaby minuty (#86).
+  repo_with_base ansible/roles/base/tasks/main.yml
+  run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "image=true" # treść obrazu → integracja
+  has_line "perf=false" # ale nie benchmark
 }
 
 @test "PR i merge_group: sieć i harness wymagają KVM bez etykiety (#63, #16)" {

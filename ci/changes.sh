@@ -88,12 +88,35 @@ histologia_change() {
   grep -qE '^(ansible/roles/(histo_apps|desktop|rstudio)/|ansible/histologia\.yml$|packer/wlb-histologia\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|47-histologia)\.sh$)' <<<"$changed"
 }
 
+# #271: zmiana flavora wlb-pediatria (postgres/dbeaver/desktop, pediatria.yml/packer, testy flavora)
+# wymaga przebudowy i testu stosu danych (klaster PG na /workspace, połączenie DBeaver/JDBC) na realnym
+# obrazie — init klastra i auth przez .pgpass łapie tylko build/akceptacja, nie test jednostkowy.
+pediatria_change() {
+  local changed
+  [[ -n $1 ]] || return 0
+  changed=$(git diff --name-only "$1" HEAD) || return 0
+  grep -qE '^(ansible/roles/(postgres|dbeaver|desktop)/|ansible/pediatria\.yml$|packer/wlb-pediatria\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|72-pediatria)\.sh$|tests/lib/WlbJdbcPing\.java$)' <<<"$changed"
+}
+
+# #10: zmiana samej APARATURY POMIAROWEJ 6a (skrypt benchmarku, budżety, ewaluator, helpery i ich testy)
+# musi ponownie przejść przez etap 6a na realnym obrazie. Bez tego regresja integralności pomiaru (np.
+# cicha zmiana walidacji próbek z #381) trafia na main BEZ uruchomienia benchmarku — bramka, którą #381
+# wprowadza, nie zadziałałaby na PR dotykającym właśnie tych plików. ZAKRES wąski i świadomy: tylko pliki
+# aparatury. Zmiany ZAWARTOŚCI obrazu (packer/base/desktop/tljh) celowo NIE wyzwalają 6a na PR — pokrywa je
+# build nocny; szersze bramkowanie przepaliłoby budżet minut (#86). Wymusza image=true (6a mierzy obraz 5a).
+perf_change() {
+  local changed
+  [[ -n $1 ]] || return 0
+  changed=$(git diff --name-only "$1" HEAD) || return 0
+  grep -qE '^(ci/perf\.sh$|ci/perf-budget\.env$|ci/perf_summary\.py$|tests/perf-remote\.sh$|tests/lib/(local|remote)-common\.sh$|tests/unit/perf-helpers\.bats$|tests/unit/test_perf_(integrity|summary)\.py$)' <<<"$changed"
+}
+
 # Etap 5: domyślnie NIE (oszczędność minut). Wyjątki wg zdarzenia poniżej.
 image=false
 case $EVENT in
   pull_request | merge_group)
     # Sieć/utwardzenie (#63/#16) oraz limity śluzy (#149) zawsze; pozostałe zmiany na etykietę (#86).
-    if network_change "$BASE" || storage_change || has_label "$INTEGRATION_LABEL" || has_label perf || has_label deploy-test; then
+    if network_change "$BASE" || storage_change || perf_change "$BASE" || has_label "$INTEGRATION_LABEL" || has_label perf || has_label deploy-test; then
       image=true
     fi
     ;;
@@ -159,6 +182,22 @@ case $EVENT in
 esac
 [[ $histologia == true ]] && image=true
 
+# Pediatria (flavor stosu danych: pulpit+PostgreSQL+DBeaver): opt-in etykietą build-pediatria albo
+# zmiana plików flavora na PR; nocny build też go obejmuje. Buduje się na obrazie bazowym -> image=true. #271
+pediatria=false
+case $EVENT in
+  pull_request | merge_group)
+    { has_label build-pediatria || pediatria_change "$BASE"; } && pediatria=true
+    ;;
+  schedule)
+    [[ $SCHEDULE == "$NIGHTLY_CRON" ]] && pediatria=true
+    ;;
+  workflow_dispatch)
+    pediatria=true # ręczny pełny matrix flavorów (#288)
+    ;;
+esac
+[[ $pediatria == true ]] && image=true
+
 # Dynamiczna macierz flavorów etapu 5: tylko warianty, które REALNIE się zbudują i przetestują.
 # general jest zawsze (gdy image=true — bazowa akceptacja MVP); memory/histologia/radiologia dołączają
 # wyłącznie przy opt-in. Dzięki temu job w macierzy = job, który faktycznie buduje — brak fałszywego
@@ -169,6 +208,7 @@ flavors_list=()
 [[ $radiologia == true ]] && flavors_list+=(radiologia)
 [[ $memory == true ]] && flavors_list+=(memory)
 [[ $histologia == true ]] && flavors_list+=(histologia)
+[[ $pediatria == true ]] && flavors_list+=(pediatria)
 # JSON budujemy w czystym bashu (bez zależności od pythona — spójny format ", " jak json.dumps);
 # nazwy flavorów to kontrolowane literały [a-z], więc nie trzeba escapować.
 flavors_json="["
@@ -179,6 +219,8 @@ flavors_json+="]"
 
 perf=false
 { has_label perf || [[ ${IN_PERF:-false} == true ]]; } && perf=true
+# zmiana aparatury pomiarowej na PR/merge_group wymusza 6a — bramka integralności pomiaru (#10/#381)
+[[ $EVENT == pull_request || $EVENT == merge_group ]] && perf_change "$BASE" && perf=true
 # nocny build obejmuje też benchmarki wydajności (wczesne wykrycie regresji wydajności)
 [[ $EVENT == schedule && $SCHEDULE == "$NIGHTLY_CRON" ]] && perf=true
 ephemeral=false
@@ -201,6 +243,7 @@ echo "image=$image"
 echo "radiologia=$radiologia"
 echo "memory=$memory"
 echo "histologia=$histologia"
+echo "pediatria=$pediatria"
 echo "flavors=$flavors_json"
 echo "perf=$perf"
 echo "ephemeral=$ephemeral"
