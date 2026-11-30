@@ -14,6 +14,15 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
+  WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
+  tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne
+  stringi komunikatów (potwierdzenia #208 / odrzucenia #162), limity (#149), co nie przejdzie, błędy+obejścia,
+  diagram Mermaid, „16 punktów czego śluza NIE gwarantuje", mapa źródeł z komendami do weryfikacji. Każde
+  twierdzenie z `file:line`; nieweryfikowalne oznaczone `[Niezweryfikowane]`/`[Wniosek]`. (Perspektywę
+  Kontrolera eksportu opisuje osobny dokument `docs/sluza-kontroler.md`.)
+
+
 - **#271/#369: provisioning PostgreSQL per badacz jest teraz ZDARZENIOWY (po pierwszym spawnie).** Konto
   systemowe `jupyter-uNN` i jego katalog `/workspace/jupyter-uNN` powstają leniwie przy pierwszym spawnie
   serwera badacza (TLJH), więc `wlb-postgres-provision` uruchamiany tylko przy boocie nie zastawał konta i
