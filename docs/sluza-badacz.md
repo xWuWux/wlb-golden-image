@@ -384,7 +384,7 @@ odzyskiwany automatycznie** (`docs/sluza-resources.md:39-44`). Zgłoś to operat
 
 ```mermaid
 sequenceDiagram
-    actor B as Badacz (jupyter-<login>)
+    actor B as Badacz (jupyter-login)
     participant H as ~ (katalog domowy)
     participant SO as /sluza-out (1730)
     participant M as Usługa śluzy (root)

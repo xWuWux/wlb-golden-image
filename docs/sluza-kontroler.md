@@ -41,7 +41,7 @@ Struktura katalogów śluzy oraz uprawnienia są zdefiniowane w konfiguracji Ans
 
 ### Kluczowe definicje:
 * **Mover (`wlb-sluza-out.service`) `[IMPL+TEST]`:** Usługa systemowa działająca jako `root`, monitorująca `/sluza-out` (`inotifywait` + cykliczny przegląd co 30 s, `flock`), zabezpieczona cgroup (#149, `MemoryMax=256M`, `OOMPolicy=stop`).
-* **Pakiet eksportowy (Bundle) `[IMPL+TEST]`:** Podkatalog w kolejce o nazwie formatu `YYYYMMDD_HHMMSS_jupyter-<login>_<nazwa>` (lub z UUID przy kolizji). Zawiera dokładnie dwa elementy: `manifest.json` oraz `payload`.
+* **Pakiet eksportowy (Bundle) `[IMPL+TEST]`:** Podkatalog w kolejce o nazwie formatu `YYYYMMDDTHHMMSSZ_jupyter-<login>_<nazwa>` (lub z UUID przy kolizji). Zawiera dokładnie dwa elementy: `manifest.json` oraz `payload`.
 * **`request_id` `[IMPL+TEST]`:** Identyfikator UUID v4 generowany przez movera. Stanowi jedyną kanoniczną tożsamość wniosku (nazwa pakietu może być skrócona do 120 znaków lub sanitizowana).
 * **Manifest v1 (`manifest.json`) `[IMPL+TEST]`:** Metadane techniczne wniosku o ścisłym schemacie.
 * **Payload `[IMPL+TEST]`:** Kopia danych badacza wykonana na **nowe i-węzły** z prawami `0600` dla plików i `0700` dla katalogów (`root:root`).
@@ -76,7 +76,7 @@ Gdy badacz zapisze wynik w `/sluza-out`:
      > [!WARNING]
      > Fraza *„oczekuje na decyzję Kontrolera”* to **deklaracja procesu organizacyjnego out-of-band**, a **NIE** działający krok w oprogramowaniu.
    - **Odrzucenie techniczne (#162):** W `/sluza-odrzucone/` pojawia się plik `...powod...` (`0640`) zawierający wyłącznie kod błędu technicznego (np. `unsupported_type`, `mixed_owner`, `limit_exceeded`). Treść odrzuconych danych nie jest zwracana.
-   - Awaria zapisu potwierdzenia lub odrzucenia nigdy nie zatrzymuje działania movera ([ansible/roles/storage/files/wlb-sluza-out-mover:25](../ansible/roles/storage/files/wlb-sluza-out-mover#L25)).
+   - Awaria zapisu potwierdzenia lub odrzucenia nigdy nie zatrzymuje działania movera ([ansible/roles/storage/files/wlb-sluza-out-mover:46](../ansible/roles/storage/files/wlb-sluza-out-mover#L46)).
 
 ---
 
@@ -88,7 +88,7 @@ Gdy badacz zapisze wynik w `/sluza-out`:
 > 1. **Brak poleceń w CLI:** [ansible/roles/storage/files/wlb-export:237-250](../ansible/roles/storage/files/wlb-export#L237-L250) posiada tylko `list`, `show`, `verify`, `stage`, `staged-clear`. Brak komend `approve`, `reject`, `release`.
 > 2. **Twarde odrzucenie innych stanów:** Manifest v1 dopuszcza **wyłącznie** `state: Literal["pending_review"]` ([ansible/roles/storage/files/wlb-export-snapshot:37](../ansible/roles/storage/files/wlb-export-snapshot#L37)). Próba wpisania `"approved"` powoduje wyrzucenie wyjątku `SnapshotError("unsupported_manifest")` ([ansible/roles/storage/files/wlb-export-snapshot:102-103](../ansible/roles/storage/files/wlb-export-snapshot#L102-L103)).
 > 3. **Brak panelu UI:** Nie istnieje żaden interfejs graficzny ani panel webowy do klikania zgód.
-> 4. **Stany `approved`/`rejected`/`published`:** Stanowią `[PLAN]` zarezerwowany dla `schema_version: 2` ([IMG-008 pkt 3](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L46-L48)).
+> 4. **Stany `approved`/`rejected`/`published`:** Stanowią `[PLAN]` zarezerwowany dla `schema_version: 2` ([IMG-008 pkt 3](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L34-L35)).
 
 ### Jak Kontroler i Operator działają obecnie (Procedura Interim)
 Dopóki nie powstanie pełny mechanizm #20, wydanie realizowane jest według **procedury zastępczej**:
@@ -165,18 +165,20 @@ Ocena wniosku przez Kontrolera Eksportu bazuje na standardach *Five Safes — Sa
 Decyzje operacyjne dotyczące śluzy reguluje dokument [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md](./adr/IMG-008-decyzje-operacyjne-eksportu.md):
 
 ### Sufity techniczne implementacji `[IMPL+TEST]`
-Wartości zdefiniowane w kodzie [ansible/roles/storage/files/wlb-export-snapshot:73-77](../ansible/roles/storage/files/wlb-export-snapshot#L73-L77) to **sufity techniczne implementacji**, a nie zatwierdzone limity regulaminowe:
+Wartości zdefiniowane w kodzie [ansible/roles/storage/files/wlb-export-snapshot:82-86](../ansible/roles/storage/files/wlb-export-snapshot#L82-L86) to **sufity techniczne implementacji**, a nie zatwierdzone limity regulaminowe:
 * `MAX_BYTES = 100 * 1024**3` (100 GiB na wniosek),
 * `MAX_ENTRIES = 100_000` (maksymalna liczba plików/katalogów),
 * `MAX_DEPTH = 64` (maksymalna głębokość drzewa katalogów),
 * `CHUNK_SIZE = 1024**2` (bufor transferu 1 MiB).
-Przekroczenie któregokolwiek limitu powoduje natychmiastowe odrzucenie całego wniosku (`limit_exceeded`). Wnioski >100 GiB wymagają osobnej procedury operatorskiej poza śluzą ([IMG-008 pkt 1](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L34-L37)).
+Przekroczenie któregokolwiek limitu powoduje natychmiastowe odrzucenie całego wniosku (`limit_exceeded`). Wnioski >100 GiB wymagają osobnej procedury operatorskiej poza śluzą ([IMG-008 pkt 1](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L26-L27)).
 
 ### Polityka Fail-Stop a Kwarantanna `[IMPL vs PLAN]`
 1. **Fail-stop dla `RESEARCHERS_PER_VM = 1` `[IMPL+TEST]`:**  
-   Jeśli proces tworzenia migawki zostanie przerwany (np. restart VM), w kolejce pozostaje tymczasowy katalog roboczy `.incoming.*`. Mover napotykając taką pozostałość **zatrzymuje przetwarzanie kolejnych wniosków (fail-stop)** ([ansible/roles/storage/files/wlb-sluza-out-mover:141-144](../ansible/roles/storage/files/wlb-sluza-out-mover#L141-L144)). Przy 1 badaczu na maszynę zatrzymuje to wyłącznie jego własne transfery i generuje alert SIEM dla operatora ([IMG-008 pkt 2](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L39-L44)).
+   Jeśli proces tworzenia migawki zostanie przerwany (np. restart VM), w kolejce pozostaje tymczasowy katalog roboczy `.incoming.*`. Mover napotykając taką pozostałość **zatrzymuje przetwarzanie kolejnych wniosków (fail-stop)** ([ansible/roles/storage/files/wlb-sluza-out-mover:184-186](../ansible/roles/storage/files/wlb-sluza-out-mover#L184-L186)). Przy 1 badaczu na maszynę blokuje to wyłącznie jego własne transfery.
+   > [!CAUTION]
+   > **[PLAN] — brak sygnału:** w obecnym kodzie zablokowany `.incoming.*` **nie generuje żadnego zdarzenia** — sweep kończy się cicho (`return 0`, mover:184-186). **Alarm SIEM na zablokowaną kolejkę to wymóg jeszcze NIEZREALIZOWANY** (poz. `[ ]` w długu technicznym [IMG-008](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L57), pkt 2, [IMG-008 #L29-L32](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L29-L32)). Zablokowaną kolejkę trzeba wykrywać proaktywnie, nie czekać na alert.
 2. **Kwarantanna per-wniosek `[PLAN]`:**  
-   Dla konfiguracji wieloosobowych (`RESEARCHERS_PER_VM > 1`) fail-stop powodowałby zablokowanie kolejki innym badaczom (Head-of-Line blocking / DoS). Dlatego [IMG-008 pkt 2](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L42-L44) stawia warunek: wdrożenie kwarantanny per-wniosek jest twardym wymogiem przed produkcyjnym uruchomieniem maszyn multi-user.
+   Dla konfiguracji wieloosobowych (`RESEARCHERS_PER_VM > 1`) fail-stop powodowałby zablokowanie kolejki innym badaczom (Head-of-Line blocking / DoS). Dlatego [IMG-008 pkt 2](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L29-L32) stawia warunek: wdrożenie kwarantanny per-wniosek jest twardym wymogiem przed produkcyjnym uruchomieniem maszyn multi-user.
 3. **Częściowe kopie i błędy EXDEV:**  
    Mover i snapshot nigdy nie usuwają automatycznie częściowo skopiowanych danych przy błędzie zapisu/przeniesienia ani nie ponawiają operacji w pętli ([ansible/roles/storage/files/wlb-sluza-out-mover:141](../ansible/roles/storage/files/wlb-sluza-out-mover#L141)). Wymagana jest interwencja operatora.
 
@@ -184,10 +186,10 @@ Przekroczenie któregokolwiek limitu powoduje natychmiastowe odrzucenie całego 
 
 ## 7. Ślad audytowy i obserwowalność (SIEM) `[IMPL]`
 
-Zdarzenia śluzy rejestrowane są przez `logger` w kanale `authpriv.notice` i przekazywane przez `rsyslog` do SIEM ([observability contract](../ci/observability/contract.yml)):
-* `export_request` — przyjęcie do kolejki ([wlb-sluza-out-mover:146](../ansible/roles/storage/files/wlb-sluza-out-mover#L146)),
-* `export_rejected` — odrzucenie techniczne na wejściu ([wlb-sluza-out-mover:47](../ansible/roles/storage/files/wlb-sluza-out-mover#L47)),
-* `snapshot_failed` — awaria tworzenia migawki lub synchronizacji dysku ([wlb-sluza-out-mover:137, 143](../ansible/roles/storage/files/wlb-sluza-out-mover#L137)),
+Zdarzenia śluzy rejestrowane są przez `logger` w kanale `authpriv.notice` i przekazywane przez `rsyslog` do SIEM ([observability contract](../observability/contract.yml)):
+* `export_request` — przyjęcie do kolejki ([wlb-sluza-out-mover:167](../ansible/roles/storage/files/wlb-sluza-out-mover#L167)),
+* `rejected` (kontrakt: `sluza_out.rejected`) — odrzucenie techniczne ([wlb-sluza-out-mover:222](../ansible/roles/storage/files/wlb-sluza-out-mover#L222)),
+* `snapshot_failed` — awaria tworzenia migawki lub synchronizacji dysku ([wlb-sluza-out-mover:142-164](../ansible/roles/storage/files/wlb-sluza-out-mover#L142-L164)),
 * `export_staged` — wyodrębnienie danych do stagingu ([wlb-export:205](../ansible/roles/storage/files/wlb-export#L205)),
 * `export_staged_cleared` — usunięcie plików ze stagingu ([wlb-export:228](../ansible/roles/storage/files/wlb-export#L228)).
 
@@ -220,4 +222,4 @@ Dokument ten jest komplementarny wobec istniejącej dokumentacji repozytorium:
 * [docs/runbooks/RB-sluza-wydanie-tymczasowe.md](./runbooks/RB-sluza-wydanie-tymczasowe.md) — procedura zastępcza (DRAFT) ręcznego wydania eksportu.
 * [docs/runbooks/RB-sluza-zwrot-badaczowi.md](./runbooks/RB-sluza-zwrot-badaczowi.md) — poradnik dla **administratora klienta / helpdesku** jak odpowiadać badaczowi na pytania o status.
 * [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md](./adr/IMG-008-decyzje-operacyjne-eksportu.md) — decyzje architektoniczne dotyczące limitów, fail-stop i kwarantanny (#162).
-* [docs/proposals/20-plan-wydania-eksportu.md](./proposals/20-plan-wydania-eksportu.md) *(gałąź `docs/20-controlled-export-plan`)* — plan etapów E0–E7 docelowego kontrolowanego wydania eksportu (#20).
+* [docs/proposals/20-plan-wydania-eksportu.md](./proposals/20-plan-wydania-eksportu.md) — plan etapów E0–E7 docelowego kontrolowanego wydania eksportu (#20).
