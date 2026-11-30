@@ -15,20 +15,20 @@
 W architekturze WLB rola **Kontrolera** to rola operacyjnego **Kontrolera Eksportu** (*Output Checker*), a **NIE** Administratora Ochrony Danych (IOD / administratora w rozumieniu RODO).
 
 ### Rozdział obowiązków (Separation of Duties)
-Proces eksportu opiera się na rozdziale ról operacyjnych ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:14-23](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-wydanie-tymczasowe.md#L14-L23)):
-1. **Badacz (wnioskodawca):** Konto w systemie o formacie `jupyter-<login>` (np. `jupyter-u01`; docelowy model stanowiskowy `uNN` z [IMG-002](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/adr/IMG-002-model-kont-badaczy.md) jest jeszcze `[PLAN]`). Przygotowuje wyniki badawcze i zgłasza je do śluzy wyjściowej (`/sluza-out`). Nie ma uprawnień do samodzielnego pobrania danych na zewnątrz VM ani wglądu w kolejkę ([docs/runbooks/RB-sluza-zwrot-badaczowi.md:17-24](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-zwrot-badaczowi.md#L17-L24)).
+Proces eksportu opiera się na rozdziale ról operacyjnych ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:14-23](./runbooks/RB-sluza-wydanie-tymczasowe.md#L14-L23)):
+1. **Badacz (wnioskodawca):** Konto w systemie o formacie `jupyter-<login>` (np. `jupyter-u01`; docelowy model stanowiskowy `uNN` z [IMG-002](./adr/IMG-002-model-kont-badaczy.md) jest jeszcze `[PLAN]`). Przygotowuje wyniki badawcze i zgłasza je do śluzy wyjściowej (`/sluza-out`). Nie ma uprawnień do samodzielnego pobrania danych na zewnątrz VM ani wglądu w kolejkę ([docs/runbooks/RB-sluza-zwrot-badaczowi.md:17-24](./runbooks/RB-sluza-zwrot-badaczowi.md#L17-L24)).
 2. **Kontroler Eksportu (recenzent merytoryczny):** Dokonuje merytorycznej oceny zawartości wniosku pod kątem ryzyka reidentyfikacji i ujawnienia danych (Statistical Disclosure Control — SDC). Wydaje formalną decyzję: zatwierdzenie, warunkowa modyfikacja lub odrzucenie wniosku.
-3. **Lider Projektu / Laboratorium:** Udziela zgody na udostępnienie wyników w ramach celów badawczych projektu ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:28-31](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-wydanie-tymczasowe.md#L28-L31)).
-4. **Operator platformy (root / administrator techniczny):** Posiada dostęp administracyjny do VM. Odpowiada za weryfikację techniczną sum kryptograficznych oraz fizyczne wykonanie transferu poza VM wyłącznie na podstawie zatwierdzonej dyspozycji ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:40-69](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-wydanie-tymczasowe.md#L40-L69)).
+3. **Lider Projektu / Laboratorium:** Udziela zgody na udostępnienie wyników w ramach celów badawczych projektu ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:28-31](./runbooks/RB-sluza-wydanie-tymczasowe.md#L28-L31)).
+4. **Operator platformy (root / administrator techniczny):** Posiada dostęp administracyjny do VM. Odpowiada za weryfikację techniczną sum kryptograficznych oraz fizyczne wykonanie transferu poza VM wyłącznie na podstawie zatwierdzonej dyspozycji ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:40-69](./runbooks/RB-sluza-wydanie-tymczasowe.md#L40-L69)).
 
 > [!IMPORTANT]
-> **Zasada zakazu samozatwierdzania:** Nikt nie może zatwierdzić ani wydać własnego wniosku eksportowego ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:15](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-wydanie-tymczasowe.md#L15)). Jeśli Kontroler prowadzi jednocześnie prace badawcze w danym projekcie, jego wniosek musi zostać zrecenzowany przez innego uprawnionego kontrolera (tzw. zasada czterech oczu / *two-person rule*).
+> **Zasada zakazu samozatwierdzania:** Nikt nie może zatwierdzić ani wydać własnego wniosku eksportowego ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:15](./runbooks/RB-sluza-wydanie-tymczasowe.md#L15)). Jeśli Kontroler prowadzi jednocześnie prace badawcze w danym projekcie, jego wniosek musi zostać zrecenzowany przez innego uprawnionego kontrolera (tzw. zasada czterech oczu / *two-person rule*).
 
 ---
 
 ## 2. Słowniczek pojęć operacyjnych i mapa katalogów
 
-Struktura katalogów śluzy oraz uprawnienia są zdefiniowane w konfiguracji Ansible `[IMPL]` ([ansible/group_vars/all.yml:24-41](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/group_vars/all.yml#L24-L41), [ansible/roles/storage/tasks/main.yml:49-78](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/tasks/main.yml#L49-L78)) i weryfikowane testami akceptacyjnymi `[TEST]` ([tests/acceptance-remote.sh:108-166](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/tests/acceptance-remote.sh#L108-L166)):
+Struktura katalogów śluzy oraz uprawnienia są zdefiniowane w konfiguracji Ansible `[IMPL]` ([ansible/group_vars/all.yml:24-41](../ansible/group_vars/all.yml#L24-L41), [ansible/roles/storage/tasks/main.yml:49-78](../ansible/roles/storage/tasks/main.yml#L49-L78)) i weryfikowane testami akceptacyjnymi `[TEST]` ([tests/acceptance-remote.sh:108-166](../tests/acceptance-remote.sh#L108-L166)):
 
 | Ścieżka | Właściciel:Grupa | Prawa | Status | Znaczenie operacyjne |
 |---|---|---|---|---|
@@ -53,16 +53,16 @@ Struktura katalogów śluzy oraz uprawnienia są zdefiniowane w konfiguracji Ans
 ## 3. Ingress i Egress: przepływ danych i stan wdrożenia
 
 ### Ingress (Zewnątrz $\to$ Badacz): `[BRAK KANAŁU / UNKNOWN]`
-W obrazie maszyny **nie ma zaimplementowanej żadnej usługi ani demona importu (ingress)** ([docs/architektura/sluza-eksportu.md:150-151](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/architektura/sluza-eksportu.md#L150-L151)).
+W obrazie maszyny **nie ma zaimplementowanej żadnej usługi ani demona importu (ingress)** ([docs/architektura/sluza-eksportu.md:150-151](./architektura/sluza-eksportu.md#L150-L151)).
 - `/sluza-in` oraz `/data-mart` to statyczne katalogi tylko do odczytu (`0750`).
 - Sposób wprowadzenia danych badawczych do tych katalogów to proces operatorski/infrastrukturalny **całkowicie poza kodem repozytorium**.
-- Jedyne pliki pojawiające się w tych katalogach w repozytorium to syntetyczne pliki testowe tworzone lokalnie podczas pierwszego uruchomienia w trybie testowym ([ansible/roles/lab_config/files/wlb-firstboot:946-949](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/lab_config/files/wlb-firstboot#L946-L949)). Automatyzacja importu to faza `[PLAN]`.
+- Jedyne pliki pojawiające się w tych katalogach w repozytorium to syntetyczne pliki testowe tworzone lokalnie podczas pierwszego uruchomienia w trybie testowym ([ansible/roles/lab_config/files/wlb-firstboot:946-949](../ansible/roles/lab_config/files/wlb-firstboot#L946-L949)). Automatyzacja importu to faza `[PLAN]`.
 
 ### Egress (Badacz $\to$ Kolejka): `[IMPL+TEST]`
 Gdy badacz zapisze wynik w `/sluza-out`:
-1. **Filtrowanie i stabilizacja:** Mover ignoruje pliki tymczasowe (`.tmp`, `.part`, `~`). Czeka na zwolnienie deskryptora zapisu przez proces badacza (dla pojedynczych plików) lub 120 s braku zmian mtime (`DIR_SETTLE_SECONDS=120` dla katalogów, [ansible/roles/storage/files/wlb-sluza-out-mover:18](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-sluza-out-mover#L18)).
+1. **Filtrowanie i stabilizacja:** Mover ignoruje pliki tymczasowe (`.tmp`, `.part`, `~`). Czeka na zwolnienie deskryptora zapisu przez proces badacza (dla pojedynczych plików) lub 120 s braku zmian mtime (`DIR_SETTLE_SECONDS=120` dla katalogów, [ansible/roles/storage/files/wlb-sluza-out-mover:18](../ansible/roles/storage/files/wlb-sluza-out-mover#L18)).
 2. **Atomowe przejęcie:** Mover wykonuje `mv -T` do prywatnego `.incoming.*/source`. **W tym momencie plik bezpowrotnie znika z `/sluza-out`**.
-3. **Migawka i sprawdzenie reguł:** Skrypt `wlb-export-snapshot create` kopiuje bajty na nowe i-węzły. Weryfikuje reguły bezpieczeństwa ([ansible/roles/storage/files/wlb-export-snapshot:173-251](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export-snapshot#L173-L251)):
+3. **Migawka i sprawdzenie reguł:** Skrypt `wlb-export-snapshot create` kopiuje bajty na nowe i-węzły. Weryfikuje reguły bezpieczeństwa ([ansible/roles/storage/files/wlb-export-snapshot:173-251](../ansible/roles/storage/files/wlb-export-snapshot#L173-L251)):
    - Odrzuca dowiązania symboliczne i twarde (`st_nlink != 1`), gniazda, potoki FIFO (`O_NOFOLLOW`).
    - Odrzuca wnioski o mieszanych właścicielach (np. gdy badacz skopiował plik z `/data-mart` należący do `root` bez zmiany uprawnień — błąd `mixed_owner`).
    - Odrzuca wnioski przekraczające sufity implementacji.
@@ -76,24 +76,24 @@ Gdy badacz zapisze wynik w `/sluza-out`:
      > [!WARNING]
      > Fraza *„oczekuje na decyzję Kontrolera”* to **deklaracja procesu organizacyjnego out-of-band**, a **NIE** działający krok w oprogramowaniu.
    - **Odrzucenie techniczne (#162):** W `/sluza-odrzucone/` pojawia się plik `...powod...` (`0640`) zawierający wyłącznie kod błędu technicznego (np. `unsupported_type`, `mixed_owner`, `limit_exceeded`). Treść odrzuconych danych nie jest zwracana.
-   - Awaria zapisu potwierdzenia lub odrzucenia nigdy nie zatrzymuje działania movera ([ansible/roles/storage/files/wlb-sluza-out-mover:25](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-sluza-out-mover#L25)).
+   - Awaria zapisu potwierdzenia lub odrzucenia nigdy nie zatrzymuje działania movera ([ansible/roles/storage/files/wlb-sluza-out-mover:25](../ansible/roles/storage/files/wlb-sluza-out-mover#L25)).
 
 ---
 
 ## 4. Krok zatwierdzania przez Kontrolera: stan faktyczny vs plan docelowy
 
 ### Stan obecny: Krok zatwierdzania NIE JEST zbudowany jako software
-> [!CRITICAL]
+> [!CAUTION]
 > W systemie **NIE MA** mechanizmu programowego, którym Kontroler zatwierdza eksport:
-> 1. **Brak poleceń w CLI:** [ansible/roles/storage/files/wlb-export:237-250](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export#L237-L250) posiada tylko `list`, `show`, `verify`, `stage`, `staged-clear`. Brak komend `approve`, `reject`, `release`.
-> 2. **Twarde odrzucenie innych stanów:** Manifest v1 dopuszcza **wyłącznie** `state: Literal["pending_review"]` ([ansible/roles/storage/files/wlb-export-snapshot:37](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export-snapshot#L37)). Próba wpisania `"approved"` powoduje wyrzucenie wyjątku `SnapshotError("unsupported_manifest")` ([ansible/roles/storage/files/wlb-export-snapshot:102-103](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export-snapshot#L102-L103)).
+> 1. **Brak poleceń w CLI:** [ansible/roles/storage/files/wlb-export:237-250](../ansible/roles/storage/files/wlb-export#L237-L250) posiada tylko `list`, `show`, `verify`, `stage`, `staged-clear`. Brak komend `approve`, `reject`, `release`.
+> 2. **Twarde odrzucenie innych stanów:** Manifest v1 dopuszcza **wyłącznie** `state: Literal["pending_review"]` ([ansible/roles/storage/files/wlb-export-snapshot:37](../ansible/roles/storage/files/wlb-export-snapshot#L37)). Próba wpisania `"approved"` powoduje wyrzucenie wyjątku `SnapshotError("unsupported_manifest")` ([ansible/roles/storage/files/wlb-export-snapshot:102-103](../ansible/roles/storage/files/wlb-export-snapshot#L102-L103)).
 > 3. **Brak panelu UI:** Nie istnieje żaden interfejs graficzny ani panel webowy do klikania zgód.
-> 4. **Stany `approved`/`rejected`/`published`:** Stanowią `[PLAN]` zarezerwowany dla `schema_version: 2` ([IMG-008 pkt 3](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/adr/IMG-008-decyzje-operacyjne-eksportu.md#L46-L48)).
+> 4. **Stany `approved`/`rejected`/`published`:** Stanowią `[PLAN]` zarezerwowany dla `schema_version: 2` ([IMG-008 pkt 3](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L46-L48)).
 
 ### Jak Kontroler i Operator działają obecnie (Procedura Interim)
 Dopóki nie powstanie pełny mechanizm #20, wydanie realizowane jest według **procedury zastępczej**:
 > [!WARNING]
-> Runbook [docs/runbooks/RB-sluza-wydanie-tymczasowe.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-wydanie-tymczasowe.md) posiada formalny status **DRAFT** — wymaga zatwierdzenia przez IOD i Lidera przed użyciem operacyjnym. Nie jest bezpiecznym API ani kanałem sudo.
+> Runbook [docs/runbooks/RB-sluza-wydanie-tymczasowe.md](./runbooks/RB-sluza-wydanie-tymczasowe.md) posiada formalny status **DRAFT** — wymaga zatwierdzenia przez IOD i Lidera przed użyciem operacyjnym. Nie jest bezpiecznym API ani kanałem sudo.
 
 Ścieżka operacyjna (`verify -> stage -> scp -> audyt`):
 1. **Przegląd kolejki (Operator / Kontroler):**
@@ -110,7 +110,7 @@ Dopóki nie powstanie pełny mechanizm #20, wydanie realizowane jest według **p
    ```bash
    sudo wlb-export stage <request_id>
    ```
-   Kopiuje payload do `/var/lib/wlb-export-staging/<request_id>/payload` z uprawnieniami operatora SSH (`SUDO_USER`). Polecenie to **nie podejmuje decyzji o eksporcie**, lecz umożliwia wgląd w treść ([ansible/roles/storage/files/wlb-export:171-172](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export#L171-L172)).
+   Kopiuje payload do `/var/lib/wlb-export-staging/<request_id>/payload` z uprawnieniami operatora SSH (`SUDO_USER`). Polecenie to **nie podejmuje decyzji o eksporcie**, lecz umożliwia wgląd w treść ([ansible/roles/storage/files/wlb-export:171-172](../ansible/roles/storage/files/wlb-export#L171-L172)).
 4. **Merytoryczna ocena Kontrolera (SDC):** Kontroler weryfikuje treść wyodrębnionych plików według kryteriów z Rozdziału 5 (bezpieczny podgląd, bez uruchamiania kodu badacza).
 5. **Decyzja out-of-band:**
    - **Odrzucenie:** Kontroler pisemnie informuje badacza o brakach SDC. Operator czyści staging: `sudo wlb-export staged-clear <request_id>`.
@@ -162,34 +162,34 @@ Ocena wniosku przez Kontrolera Eksportu bazuje na standardach *Five Safes — Sa
 
 ## 6. Limity bezpieczeństwa, fail-stop i obsługa awarii (#162 / IMG-008)
 
-Decyzje operacyjne dotyczące śluzy reguluje dokument [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/adr/IMG-008-decyzje-operacyjne-eksportu.md):
+Decyzje operacyjne dotyczące śluzy reguluje dokument [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md](./adr/IMG-008-decyzje-operacyjne-eksportu.md):
 
 ### Sufity techniczne implementacji `[IMPL+TEST]`
-Wartości zdefiniowane w kodzie [ansible/roles/storage/files/wlb-export-snapshot:73-77](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export-snapshot#L73-L77) to **sufity techniczne implementacji**, a nie zatwierdzone limity regulaminowe:
+Wartości zdefiniowane w kodzie [ansible/roles/storage/files/wlb-export-snapshot:73-77](../ansible/roles/storage/files/wlb-export-snapshot#L73-L77) to **sufity techniczne implementacji**, a nie zatwierdzone limity regulaminowe:
 * `MAX_BYTES = 100 * 1024**3` (100 GiB na wniosek),
 * `MAX_ENTRIES = 100_000` (maksymalna liczba plików/katalogów),
 * `MAX_DEPTH = 64` (maksymalna głębokość drzewa katalogów),
 * `CHUNK_SIZE = 1024**2` (bufor transferu 1 MiB).
-Przekroczenie któregokolwiek limitu powoduje natychmiastowe odrzucenie całego wniosku (`limit_exceeded`). Wnioski >100 GiB wymagają osobnej procedury operatorskiej poza śluzą ([IMG-008 pkt 1](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/adr/IMG-008-decyzje-operacyjne-eksportu.md#L34-L37)).
+Przekroczenie któregokolwiek limitu powoduje natychmiastowe odrzucenie całego wniosku (`limit_exceeded`). Wnioski >100 GiB wymagają osobnej procedury operatorskiej poza śluzą ([IMG-008 pkt 1](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L34-L37)).
 
 ### Polityka Fail-Stop a Kwarantanna `[IMPL vs PLAN]`
 1. **Fail-stop dla `RESEARCHERS_PER_VM = 1` `[IMPL+TEST]`:**  
-   Jeśli proces tworzenia migawki zostanie przerwany (np. restart VM), w kolejce pozostaje tymczasowy katalog roboczy `.incoming.*`. Mover napotykając taką pozostałość **zatrzymuje przetwarzanie kolejnych wniosków (fail-stop)** ([ansible/roles/storage/files/wlb-sluza-out-mover:141-144](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-sluza-out-mover#L141-L144)). Przy 1 badaczu na maszynę zatrzymuje to wyłącznie jego własne transfery i generuje alert SIEM dla operatora ([IMG-008 pkt 2](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/adr/IMG-008-decyzje-operacyjne-eksportu.md#L39-L44)).
+   Jeśli proces tworzenia migawki zostanie przerwany (np. restart VM), w kolejce pozostaje tymczasowy katalog roboczy `.incoming.*`. Mover napotykając taką pozostałość **zatrzymuje przetwarzanie kolejnych wniosków (fail-stop)** ([ansible/roles/storage/files/wlb-sluza-out-mover:141-144](../ansible/roles/storage/files/wlb-sluza-out-mover#L141-L144)). Przy 1 badaczu na maszynę zatrzymuje to wyłącznie jego własne transfery i generuje alert SIEM dla operatora ([IMG-008 pkt 2](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L39-L44)).
 2. **Kwarantanna per-wniosek `[PLAN]`:**  
-   Dla konfiguracji wieloosobowych (`RESEARCHERS_PER_VM > 1`) fail-stop powodowałby zablokowanie kolejki innym badaczom (Head-of-Line blocking / DoS). Dlatego [IMG-008 pkt 2](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/adr/IMG-008-decyzje-operacyjne-eksportu.md#L42-L44) stawia warunek: wdrożenie kwarantanny per-wniosek jest twardym wymogiem przed produkcyjnym uruchomieniem maszyn multi-user.
+   Dla konfiguracji wieloosobowych (`RESEARCHERS_PER_VM > 1`) fail-stop powodowałby zablokowanie kolejki innym badaczom (Head-of-Line blocking / DoS). Dlatego [IMG-008 pkt 2](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L42-L44) stawia warunek: wdrożenie kwarantanny per-wniosek jest twardym wymogiem przed produkcyjnym uruchomieniem maszyn multi-user.
 3. **Częściowe kopie i błędy EXDEV:**  
-   Mover i snapshot nigdy nie usuwają automatycznie częściowo skopiowanych danych przy błędzie zapisu/przeniesienia ani nie ponawiają operacji w pętli ([ansible/roles/storage/files/wlb-sluza-out-mover:141](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-sluza-out-mover#L141)). Wymagana jest interwencja operatora.
+   Mover i snapshot nigdy nie usuwają automatycznie częściowo skopiowanych danych przy błędzie zapisu/przeniesienia ani nie ponawiają operacji w pętli ([ansible/roles/storage/files/wlb-sluza-out-mover:141](../ansible/roles/storage/files/wlb-sluza-out-mover#L141)). Wymagana jest interwencja operatora.
 
 ---
 
 ## 7. Ślad audytowy i obserwowalność (SIEM) `[IMPL]`
 
-Zdarzenia śluzy rejestrowane są przez `logger` w kanale `authpriv.notice` i przekazywane przez `rsyslog` do SIEM ([observability contract](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ci/observability/contract.yml)):
-* `export_request` — przyjęcie do kolejki ([wlb-sluza-out-mover:146](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-sluza-out-mover#L146)),
-* `export_rejected` — odrzucenie techniczne na wejściu ([wlb-sluza-out-mover:47](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-sluza-out-mover#L47)),
-* `snapshot_failed` — awaria tworzenia migawki lub synchronizacji dysku ([wlb-sluza-out-mover:137, 143](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-sluza-out-mover#L137)),
-* `export_staged` — wyodrębnienie danych do stagingu ([wlb-export:205](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export#L205)),
-* `export_staged_cleared` — usunięcie plików ze stagingu ([wlb-export:228](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/wlb-export#L228)).
+Zdarzenia śluzy rejestrowane są przez `logger` w kanale `authpriv.notice` i przekazywane przez `rsyslog` do SIEM ([observability contract](../ci/observability/contract.yml)):
+* `export_request` — przyjęcie do kolejki ([wlb-sluza-out-mover:146](../ansible/roles/storage/files/wlb-sluza-out-mover#L146)),
+* `export_rejected` — odrzucenie techniczne na wejściu ([wlb-sluza-out-mover:47](../ansible/roles/storage/files/wlb-sluza-out-mover#L47)),
+* `snapshot_failed` — awaria tworzenia migawki lub synchronizacji dysku ([wlb-sluza-out-mover:137, 143](../ansible/roles/storage/files/wlb-sluza-out-mover#L137)),
+* `export_staged` — wyodrębnienie danych do stagingu ([wlb-export:205](../ansible/roles/storage/files/wlb-export#L205)),
+* `export_staged_cleared` — usunięcie plików ze stagingu ([wlb-export:228](../ansible/roles/storage/files/wlb-export#L228)).
 
 > [!NOTE]
 > **Zastrzeżenie audytowe:** Zgodnie z analizą bezpieczeństwa sam fakt wywołania polecenia `logger` w kodzie oznacza wysłanie komunikatu do lokalnego demona, a **nie stanowi twardego dowodu odebrania zdarzenia przez centralny SIEM** (w przypadku zaniku sieci lub awarii bufora logów).
@@ -213,10 +213,11 @@ Zdarzenia śluzy rejestrowane są przez `logger` w kanale `authpriv.notice` i pr
 ## 9. Źródła i powiązania w dokumentacji
 
 Dokument ten jest komplementarny wobec istniejącej dokumentacji repozytorium:
-* [docs/architektura/sluza-eksportu.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/architektura/sluza-eksportu.md) — dokumentacja **architektury** (diagramy przepływu Mermaid, słownik ról).
-* [ansible/roles/storage/files/docs-README.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/ansible/roles/storage/files/docs-README.md) (na VM jako `/docs/README.md`) — przewodnik operacyjny dla **badacza**.
-* [docs/runbooks/RB-eksport-kolejka.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-eksport-kolejka.md) — kontrakt techniczny kolejki i komendy niskopoziomowe dla **operatora**.
-* [docs/runbooks/RB-sluza-wydanie-tymczasowe.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-wydanie-tymczasowe.md) — procedura zastępcza (DRAFT) ręcznego wydania eksportu.
-* [docs/runbooks/RB-sluza-zwrot-badaczowi.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/runbooks/RB-sluza-zwrot-badaczowi.md) — poradnik dla **administratora klienta / helpdesku** jak odpowiadać badaczowi na pytania o status.
-* [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/adr/IMG-008-decyzje-operacyjne-eksportu.md) — decyzje architektoniczne dotyczące limitów, fail-stop i kwarantanny (#162).
-* [docs/proposals/20-plan-wydania-eksportu.md](file:///home/wojtek/Projects/WLB-Wirtualne_Laboratoria_Badawcze/wlb-golden-image/docs/proposals/20-plan-wydania-eksportu.md) *(gałąź `docs/20-controlled-export-plan`)* — plan etapów E0–E7 docelowego kontrolowanego wydania eksportu (#20).
+* [docs/sluza-badacz.md](sluza-badacz.md) — **perspektywa badacza** (wniesienie danych, eksport wyniku, komunikaty). Druga połowa tej pary dokumentów.
+* [docs/architektura/sluza-eksportu.md](./architektura/sluza-eksportu.md) — dokumentacja **architektury** (diagramy przepływu Mermaid, słownik ról).
+* [ansible/roles/storage/files/docs-README.md](../ansible/roles/storage/files/docs-README.md) (na VM jako `/docs/README.md`) — przewodnik operacyjny dla **badacza**.
+* [docs/runbooks/RB-eksport-kolejka.md](./runbooks/RB-eksport-kolejka.md) — kontrakt techniczny kolejki i komendy niskopoziomowe dla **operatora**.
+* [docs/runbooks/RB-sluza-wydanie-tymczasowe.md](./runbooks/RB-sluza-wydanie-tymczasowe.md) — procedura zastępcza (DRAFT) ręcznego wydania eksportu.
+* [docs/runbooks/RB-sluza-zwrot-badaczowi.md](./runbooks/RB-sluza-zwrot-badaczowi.md) — poradnik dla **administratora klienta / helpdesku** jak odpowiadać badaczowi na pytania o status.
+* [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md](./adr/IMG-008-decyzje-operacyjne-eksportu.md) — decyzje architektoniczne dotyczące limitów, fail-stop i kwarantanny (#162).
+* [docs/proposals/20-plan-wydania-eksportu.md](./proposals/20-plan-wydania-eksportu.md) *(gałąź `docs/20-controlled-export-plan`)* — plan etapów E0–E7 docelowego kontrolowanego wydania eksportu (#20).

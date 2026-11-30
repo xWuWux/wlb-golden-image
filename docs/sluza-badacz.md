@@ -5,7 +5,7 @@
 > ma **wynieść wynik** z maszyny i nie wie, co się wtedy dzieje. Zakres: **wejście danych do
 > Laboratorium** i **wyjście wyników przez śluzę** oraz **komunikaty zwrotne**, które dostajesz.
 >
-> **Czego tu nie ma.** Perspektywy Kontrolera (decyzja o eksporcie) szukaj w `docs/sluza-kontroler.md`;
+> **Czego tu nie ma.** Perspektywy Kontrolera (decyzja o eksporcie) szukaj w [docs/sluza-kontroler.md](sluza-kontroler.md);
 > architektury i wewnętrznych komend operatorskich — w `docs/architektura/sluza-eksportu.md`
 > i `docs/runbooks/RB-eksport-kolejka.md`.
 >

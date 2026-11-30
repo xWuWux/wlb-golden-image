@@ -14,6 +14,18 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Dokumentacja śluzy z dwóch perspektyw: `docs/sluza-badacz.md` + `docs/sluza-kontroler.md`.** Dla osób
+  z dostępem do WLB bez wcześniejszego kontaktu z projektem. **Badacz:** wniesienie danych (ingress — uczciwie:
+  `/sluza-in`+`/data-mart` tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline,
+  EXDEV/CephFS), dokładne stringi komunikatów (potwierdzenia #208 / odrzucenia #162), limity, co nie przejdzie,
+  „16 punktów czego śluza NIE gwarantuje", diagram Mermaid. **Kontroler eksportu (output checker):** rozdział
+  obowiązków, kryteria SDC (identyfikatory, małe liczności, differencing, ML), limity/fail-stop (#162/IMG-008),
+  audyt/SIEM. **Jawnie oznaczony stan:** krok zatwierdzania przez Kontrolera NIE jest zbudowany jako software
+  (manifest tylko `pending_review`; operatorskie CLI `wlb-export` `verify→stage→scp`; runbook wydania DRAFT);
+  stany `approved/rejected/published` = PLAN (schema v2, #20). Twierdzenia oparte na kodzie (`file:line`),
+  nieweryfikowalne oznaczone `[Niezweryfikowane]`/`[Wniosek]`. Zakotwiczone we wzorcu TRE/Five Safes (safe outputs).
+
+
 - **#271/#369: provisioning PostgreSQL per badacz jest teraz ZDARZENIOWY (po pierwszym spawnie).** Konto
   systemowe `jupyter-uNN` i jego katalog `/workspace/jupyter-uNN` powstają leniwie przy pierwszym spawnie
   serwera badacza (TLJH), więc `wlb-postgres-provision` uruchamiany tylko przy boocie nie zastawał konta i
