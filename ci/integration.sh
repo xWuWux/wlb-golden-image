@@ -456,10 +456,12 @@ PY
 
 kernel_single() {
   # Twarde kryterium #9: dokładnie jedna wersja linux-image/modules/headers/tools w obrazie.
-  # dpkg-status z VM testowej zebrany w acceptance(); logika w ci/kernel_check.py (testowana jednostkowo).
+  # Fail-closed (#9): brak/niepełny dpkg-status to błąd, nie „pomijam" (wzorzec image_sca po #129) —
+  # bez artefaktu kryterium jest nieweryfikowalne. Wywoływane dla general/all i flavorów pochodnych
+  # (memory/histologia/radiologia/pediatria); 10-jedno-jadro.sh zostaje jako kontrola w obrazie.
   [[ -s $ARTIFACTS/dpkg-status ]] || {
-    echo "Brak dpkg-status z VM — pomijam"
-    return 0
+    echo "Brak dpkg-status z VM — kryterium niemożliwe (#9)" >&2
+    return 1
   }
   python3 ci/kernel_check.py "$ARTIFACTS/dpkg-status"
 }
@@ -727,15 +729,19 @@ case $FLAVOR in
     ;;
   memory)
     run_check "Flavor wlb-memory: build + akceptacja (#105)" memory_flavor
+    run_check "Jedno jądro w obrazie (#9)" kernel_single
     ;;
   histologia)
     run_check "Flavor wlb-histologia: build + akceptacja (#108)" histologia_flavor
+    run_check "Jedno jądro w obrazie (#9)" kernel_single
     ;;
   radiologia)
     run_check "Flavor wlb-radiologia: build + akceptacja (#135)" radiologia_flavor
+    run_check "Jedno jądro w obrazie (#9)" kernel_single
     ;;
   pediatria)
     run_check "Flavor wlb-pediatria: build + akceptacja (#271)" pediatria_flavor
+    run_check "Jedno jądro w obrazie (#9)" kernel_single
     ;;
   mirror)
     run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror

@@ -73,5 +73,30 @@ def test_main_kod_wyjscia(tmp_path):
     assert kc.main(["kernel_check.py", str(bad)]) == 1
 
 
-def test_brak_pliku_to_nie_blad(tmp_path):
-    assert kc.main(["kernel_check.py", str(tmp_path / "nie-ma")]) == 0
+def test_brak_pliku_to_blad(tmp_path):
+    # Fail-closed (#9): brak artefaktu nie jest „pomijam" — kryterium jest nieweryfikowalne.
+    assert kc.main(["kernel_check.py", str(tmp_path / "nie-ma")]) == 1
+
+
+def test_pusty_status_to_blad(tmp_path, capsys):
+    p = tmp_path / "empty"
+    p.write_text("", encoding="utf-8")
+    assert kc.main(["kernel_check.py", str(p)]) == 1
+    err = capsys.readouterr().err
+    assert "brak zainstalowanego linux-image" in err
+
+
+def test_brak_linux_image_to_blad(tmp_path, capsys):
+    # Moduły bez linux-image: niepełny dpkg-status albo obraz bez jądra — błąd, nie „OK".
+    p = tmp_path / "no-image"
+    p.write_text(dpkg("linux-modules-6.8.0-142-generic"), encoding="utf-8")
+    assert kc.main(["kernel_check.py", str(p)]) == 1
+    err = capsys.readouterr().err
+    assert "brak zainstalowanego linux-image" in err
+
+
+def test_jedno_jadro_nadal_ok(tmp_path):
+    # Kontrola dodatnia: poprawny obraz nadal przechodzi po utwardzeniu.
+    p = tmp_path / "good"
+    p.write_text(dpkg(*ONE), encoding="utf-8")
+    assert kc.main(["kernel_check.py", str(p)]) == 0

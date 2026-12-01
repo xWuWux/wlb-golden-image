@@ -3,7 +3,11 @@
 
 Czyta kopię /var/lib/dpkg/status z VM testowej (ci/integration.sh zapisuje ją jako dpkg-status) i
 dla każdej rodziny (linux-image/modules/modules-extra/headers/tools) liczy wersje faktycznie
-zainstalowanych pakietów. Zwraca kod !=0, gdy którakolwiek rodzina ma więcej niż jedną wersję.
+zainstalowanych pakietów. Zwraca kod !=0, gdy:
+  (a) dpkg-status jest nieczytelny/brak — fail-closed jak image_sca po #129 (brak artefaktu nie jest
+      „pomijam”: bez niego kryterium jest nieweryfikowalne),
+  (b) brak zainstalowanego linux-image (0 wersji) — obraz bez jądra albo niepełny dpkg-status,
+  (c) którakolwiek rodzina ma więcej niż jedną wersję.
 Meta-pakiety bez wersji (linux-image-virtual, linux-tools-common itd.) są pomijane.
 """
 
@@ -54,14 +58,20 @@ def main(argv: list[str]) -> int:
         with open(argv[1], encoding="utf-8", errors="replace") as fh:
             text = fh.read()
     except OSError as exc:
-        print(f"Brak dpkg-status ({exc.strerror}) — pomijam")
-        return 0
+        print(f"BŁĄD: brak dpkg-status ({exc.strerror}) — kryterium niemożliwe (#9)", file=sys.stderr)
+        return 1
     vers, problems = check(text)
     for fam in FAMILIES:
         v = sorted(vers[fam])
         print(f"{fam}: {', '.join(v) if v else 'brak'}")
     for fam, v in problems:
         print(f"BŁĄD: wiele wersji {fam}: {', '.join(v)}")
+    if not vers["linux-image"]:
+        print(
+            "BŁĄD: brak zainstalowanego linux-image (0 wersji) — obraz bez jądra albo niepełny dpkg-status",
+            file=sys.stderr,
+        )
+        return 1
     return 1 if problems else 0
 
 
