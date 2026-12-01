@@ -103,6 +103,9 @@ EOF
   stub wlb-hub-revoke 0 # odwołanie poświadczeń przy zmianie AUTH_MODE (#18)
   export WLB_HUB_REVOKE_TOOL="$STUBS/wlb-hub-revoke"
   export WLB_HUB_USER_RETRY_SLEEP=0 # ponowienia narzędzia kont (#31) bez czekania
+  # Konsola szeregowa znaczników faz (#400) kierowana do pliku piaskownicy — jedno miejsce
+  # eksportu (jak reszta WLB_*), więc shellcheck nie zgłasza SC2030/SC2031 między @test.
+  export WLB_CONSOLE="$BATS_TEST_TMPDIR/console.log"
   # zasoby VM (#30): domyślnie 16 GiB RAM, 8 vCPU
   meminfo 16384
   stub nproc 0 8
@@ -1615,21 +1618,20 @@ contract_rules() {
 }
 
 @test "znaczniki faz (#400): zapis WLB_FIRSTBOOT_PHASE na konsolę (WLB_CONSOLE)" {
-  local console="$BATS_TEST_TMPDIR/console.log"
-  export WLB_CONSOLE="$console"
+  # WLB_CONSOLE ustawione w setup() na plik piaskownicy.
   run "$FIRSTBOOT"
   [ "$status" -eq 0 ]
-  [ -f "$console" ]
+  [ -f "$WLB_CONSOLE" ]
   local ph
   for ph in accounts_created firewall_phase1_locked hub_db_ready firewall_phase2_open done_written; do
-    grep -qx "WLB_FIRSTBOOT_PHASE=${ph}" "$console" || { echo "brak ${ph} na konsoli"; return 1; }
+    grep -qx "WLB_FIRSTBOOT_PHASE=${ph}" "$WLB_CONSOLE" || { echo "brak ${ph} na konsoli"; return 1; }
   done
 }
 
 @test "znaczniki faz (#400): niezapisywalna konsola nie wywraca firstbootu (set -e)" {
-  # WLB_CONSOLE wskazuje katalog — otwarcie do zapisu zawsze zawodzi (EISDIR), a emit_phase_marker
-  # tłumi błąd i zwraca 0, więc firstboot kończy się sukcesem i bez wycieku błędu do logu.
-  export WLB_CONSOLE="$BATS_TEST_TMPDIR"
+  # Zamieniamy ścieżkę konsoli (z setup()) w KATALOG — otwarcie do zapisu zawsze zawodzi (EISDIR),
+  # a emit_phase_marker tłumi błąd i zwraca 0, więc firstboot kończy się sukcesem bez wycieku do logu.
+  mkdir -p "$WLB_CONSOLE"
   run "$FIRSTBOOT"
   [ "$status" -eq 0 ]
   [[ $output == *"Laboratorium lab-unit01 skonfigurowane"* ]]
