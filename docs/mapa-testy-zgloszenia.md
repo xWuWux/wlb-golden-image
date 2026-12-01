@@ -87,6 +87,7 @@ _Wygenerowano skryptem `ci/mapa-testy.py` z drzewa `tests/` (2026-11-20). Odświ
 - `tests/unit/wlb-firstboot.bats` — `konto huba: trwała blokada bazy przerywa firstboot czytelnym błędem (#31)`
 
 ### #33 — Niedokończone eksporty: śluza może przenieść plik zapisywany w kilku otwarciach  ·  _otwarte_
+- `tests/unit/test_mover_readiness_counterexamples.py` — `test_cooperative_temporary_name_is_ignored_then_accepted`, `test_detected_growth_is_deferred`, `test_pause_longer_than_threshold_does_not_submit_prefix`, `test_reopened_during_sample_is_deferred`, `test_replacement_with_equal_size_and_mtime_is_deferred` — **3 XFAIL (znane luki), 2 dodatnie kontrole; nie dowód kompletności**
 - `tests/unit/wlb-sluza-out-mover.bats` — `plik tymczasowy po zmianie nazwy na docelową trafia do kolejki (#33)`, `pliki tymczasowe/ukryte są pomijane do zmiany nazwy (#33)`
 
 ### #35 — Telemetria CI: walidacja OTLP/JSON oficjalnym schematem w testach  ·  _scalone_
