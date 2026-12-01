@@ -43,6 +43,18 @@ die() {
   exit 1
 }
 
+# emit_phase_marker FAZA — diagnostyczny znacznik etapu firstbootu w logu i na konsoli szeregowej.
+# Konsola pozwala harnessowi CI (tests/lib/qmp_fault.py) wyzwolić reset VM deterministycznie na danej
+# fazie, zamiast zgadywać sleepem (#400). Zapis na konsolę musi przetrwać brak urządzenia (bats/CI bez
+# konsoli szeregowej) oraz set -e — stąd grupa z 2>/dev/null i || true. WLB_CONSOLE pozwala testom
+# skierować zapis do pliku piaskownicy. To zwykły ślad produkcyjny, bez logiki „tylko test".
+emit_phase_marker() {
+  log "WLB_FIRSTBOOT_PHASE=$1"
+  # >> (nie >): na urządzeniu konsoli bez różnicy, ale gdy WLB_CONSOLE to zwykły plik (test), kolejne
+  # znaczniki nie obcinają poprzednich — pełny ślad faz zostaje zachowany.
+  { printf 'WLB_FIRSTBOOT_PHASE=%s\n' "$1" >>"${WLB_CONSOLE:-/dev/console}"; } 2>/dev/null || true
+}
+
 [[ -r $ENV_FILE ]] || die "brak $ENV_FILE (powinien go zapisać cloud-init)"
 if [[ -f $DONE && ${1:-} != --force ]]; then
   log "już wykonane $(cat "$DONE") — pomijam (użyj --force)"
@@ -304,6 +316,8 @@ for home in "$R"/workspace/jupyter-*/; do
   log "odtworzono konto $name (UID $uid) z dysku roboczego"
 done
 shopt -u nullglob
+# Konta systemowe badaczy odtworzone z /workspace (useradd) — punkt odzysku dla testu crashu (#400).
+emit_phase_marker accounts_created
 
 # --- 2a. Źródła czasu (znaczniki czasu audytu i logów, §21) --------------------------
 NTP_CONF=$R/etc/chrony/sources.d/wlb.sources
@@ -553,6 +567,7 @@ trap fail_closed_on_exit EXIT
 
 # Faza 1: zapora bez portu huba (hub zamknięty do potwierdzenia TLS + gotowości).
 write_nftables 0
+emit_phase_marker firewall_phase1_locked
 
 # --- 5. Przekazywanie logów do centralnego SIEM (§21) ------------------------------
 SIEM_CONF=$R/etc/rsyslog.d/60-wlb-siem.conf
@@ -940,6 +955,8 @@ for ((i = 1; i <= RESEARCHER_ACCOUNTS; i++)); do
   account=$(printf 'u%02d' "$i")
   provision_hub_account "$account" "$R/root/wlb-hub-${account}-initial-password"
 done
+# Konta huba (a01 + u01..uNN) zapisane w bazie jupyterhub przez wlb-hub-user — punkt odzysku (#400/#102).
+emit_phase_marker hub_db_ready
 
 # --- 7. Dane przykładowe (wyłącznie lokalny test obrazu) ------------------------------
 if [[ $LOCAL_TEST_MODE == 1 ]]; then
@@ -961,11 +978,13 @@ verify_audit_ready || die "audyt niepotwierdzony w jądrze (enabled=2 + reguły)
 # Flaga PRZED wywołaniem: write_nftables 1 może paść już po zapisaniu otwartej reguły.
 HUB_OPENED=1
 write_nftables 1
+emit_phase_marker firewall_phase2_open
 # Atomowy marker ukończenia: `date >"$DONE"` tworzy plik PRZED uruchomieniem date, więc nieudany
 # zapis zostawiłby puste firstboot.done (a firstboot pomija wtedy kolejne uruchomienie).
 # `|| die`, nie `&&`: w liście `&&` bash z `set -e` NIE kończy skryptu na błędzie nie-last command.
 date -Is >"$DONE.tmp" || die "nie udało się zapisać znacznika ukończenia (firstboot.done)"
 mv "$DONE.tmp" "$DONE"
+emit_phase_marker done_written
 
 # --- 8b. Metryki VM dla sieci monitoringu (#22) -----------------------------------------------
 # Ekspozycja idzie PO opublikowaniu huba i zapisaniu firstboot.done: błąd eksportera nie zostawia
