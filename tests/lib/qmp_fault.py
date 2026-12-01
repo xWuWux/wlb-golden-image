@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Harness iniekcji awarii QMP dla crash-consistency wlb-firstboot (#400).
+"""Bounded QMP fault injection for firstboot (#400).
 
-Helper testowy CI, nie część obrazu produkcyjnego. Śledzi log konsoli szeregowej VM i gdy pojawi
-się znacznik fazy firstbootu (``WLB_FIRSTBOOT_PHASE=<faza>``) wskazanej do przerwania, wysyła przez
-gniazdo QMP ``system_reset`` — deterministyczny twardy reset w DOKŁADNIE znanym punkcie, bez
-zgadywania ``sleep``-em. Każdą fazę przerywa najwyżej raz i w kolejności z ``WLB_CRASH_PHASES``:
-po reboocie firstboot wraca idempotentnie (re-emituje wcześniejsze fazy), więc liczy się tylko
-pierwsza jeszcze-oczekiwana faza. Po wyczerpaniu listy kończy się sukcesem i pozwala VM dokończyć.
+Start BEFORE QEMU writes to a fresh serial log. A marker selects an observed phase,
+not an exact instruction boundary: the guest continues until QEMU handles reset.
+Each injection requires both a matching command reply and a host RESET event.
+Subsequent phases must belong to a different kernel boot_id. Success confirms
+injections only; guest recovery, durability and firewall assertions belong to E2E.
 
-Konfiguracja (CLI lub zmienne środowiskowe):
-  --serial / WLB_SERIAL_LOG     log konsoli szeregowej QEMU (-serial file:...), domyślnie build/test/serial.log
-  --qmp-socket / WLB_QMP_SOCKET gniazdo QMP QEMU (-qmp unix:...,server,nowait), domyślnie build/test/qmp.sock
-  --phases / WLB_CRASH_PHASES   fazy do przerwania, po przecinku; domyślnie accounts_created,hub_db_ready
-  --timeout / WLB_CRASH_TIMEOUT górny limit sekund na wszystkie iniekcje; domyślnie 600
-
-Kody wyjścia: 0 = wszystkie iniekcje wykonane; 1 = timeout przed wykonaniem wszystkich; 2 = błędna
-konfiguracja faz.
+CLI/env: --serial/WLB_SERIAL_LOG, --qmp-socket/WLB_QMP_SOCKET,
+--phases/WLB_CRASH_PHASES (unique comma-separated phase names),
+--timeout/WLB_CRASH_TIMEOUT (finite positive seconds, shared across all I/O).
+Exit: 0 confirmed injections; 1 missing evidence/I/O/protocol/deadline;
+2 invalid configuration. Observed log rotation/truncation is an error, not replay.
+Use a trusted append-only log and an exclusive QMP endpoint: RESET events have
+no command id. This harness is not an authenticity boundary for guest output.
 """
 
 from __future__ import annotations
@@ -23,15 +21,16 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import socket
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
+from uuid import UUID
 
 PHASE_PREFIX = "WLB_FIRSTBOOT_PHASE="
-
-# Kolejność wykonania w wlb-firstboot (emit_phase_marker); używana do walidacji nazw faz.
+MAX_RECORD_BYTES = 64 * 1024
 VALID_PHASES: tuple[str, ...] = (
     "accounts_created",
     "firewall_phase1_locked",
@@ -42,77 +41,135 @@ VALID_PHASES: tuple[str, ...] = (
 
 
 def parse_phase(line: str) -> str | None:
-    """Zwraca nazwę fazy ze znacznika w linii konsoli albo ``None``.
-
-    Dopasowuje OSTATNIE wystąpienie prefiksu (konsola bywa prefiksowana znacznikiem czasu lub
-    nazwą jednostki), bierze pierwszy token po ``=`` i przycina białe znaki oraz CR.
-    """
+    """Return the first token following the last marker prefix, or None."""
     idx = line.rfind(PHASE_PREFIX)
-    if idx < 0:
+    rest = line[idx + len(PHASE_PREFIX) :].strip() if idx >= 0 else ""
+    return rest.split()[0] if rest else None
+
+
+def parse_marker(line: str) -> tuple[str, str] | None:
+    """Require a known phase and canonical kernel boot UUID; legacy markers fail."""
+    phase = parse_phase(line)
+    if phase is None:
         return None
-    rest = line[idx + len(PHASE_PREFIX) :].strip()
-    if not rest:
-        return None
-    return rest.split()[0]
+    fields = line[line.rfind(PHASE_PREFIX) :].split()
+    if phase not in VALID_PHASES or len(fields) != 2 or not fields[1].startswith("boot_id="):
+        raise QmpError("phase marker lacks a valid boot_id")
+    boot = fields[1].removeprefix("boot_id=")
+    try:
+        valid = str(UUID(boot)) == boot
+    except ValueError:
+        valid = False
+    if not valid:
+        raise QmpError("invalid boot_id")
+    return phase, boot
 
 
 def parse_crash_phases(raw: str) -> list[str]:
-    """Parsuje ``WLB_CRASH_PHASES`` (``"a, b ,c"``) do listy; odrzuca nieznane nazwy.
-
-    :raises ValueError: gdy któraś nazwa nie należy do :data:`VALID_PHASES`.
-    """
+    """Parse unique known phases; an empty experiment is a configuration error."""
     phases = [p.strip() for p in raw.split(",") if p.strip()]
     unknown = [p for p in phases if p not in VALID_PHASES]
     if unknown:
-        raise ValueError(f"nieznane fazy w WLB_CRASH_PHASES: {unknown}; dozwolone: {list(VALID_PHASES)}")
+        raise ValueError(f"nieznane fazy w WLB_CRASH_PHASES: {unknown}")
+    if not phases or len(phases) != len(set(phases)):
+        raise ValueError("phases must be nonempty and unique")
     return phases
 
 
+def positive_seconds(raw: str) -> float:
+    value = float(raw)
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("timeout must be finite and positive")
+    return value
+
+
 class QmpError(RuntimeError):
-    """Błąd protokołu QMP (brak odpowiedzi, pole ``error`` w odpowiedzi)."""
+    """Missing or invalid experimental evidence, including QMP protocol errors."""
 
 
 class QmpClient:
-    """Minimalny klient QMP po gnieździe unix: handshake capabilities + wysyłka poleceń."""
+    """One outstanding command; replies correlated by id, shared absolute deadline."""
 
-    def __init__(self, sock: socket.socket) -> None:
+    def __init__(self, sock: socket.socket, deadline: float) -> None:
         self._sock = sock
+        self._deadline = deadline
         self._buf = b""
+        self._command_id = 0
+
+    def _remaining(self) -> float:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise QmpError("QMP deadline exceeded")
+        return remaining
 
     @classmethod
     def connect(cls, path: str, timeout: float = 30.0) -> QmpClient:
-        """Łączy się z gniazdem QMP, czyta powitanie i wykonuje ``qmp_capabilities``."""
+        """Handshake within one finite timeout; close the socket on every failure."""
+        timeout = positive_seconds(str(timeout))
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        sock.connect(path)
-        client = cls(sock)
-        client._read_json()  # powitanie serwera: {"QMP": {...}}
-        client.execute("qmp_capabilities")
-        return client
+        client = cls(sock, time.monotonic() + timeout)
+        try:
+            sock.settimeout(client._remaining())
+            sock.connect(path)
+            if not isinstance(client._read_json().get("QMP"), dict):
+                raise QmpError("invalid QMP greeting")
+            client.execute("qmp_capabilities")
+            return client
+        except BaseException:
+            client.close()
+            raise
 
     def _read_json(self) -> dict:
         while b"\n" not in self._buf:
+            self._sock.settimeout(self._remaining())
             chunk = self._sock.recv(4096)
             if not chunk:
-                raise QmpError("gniazdo QMP zamknięte przed pełną odpowiedzią")
+                raise QmpError("QMP socket closed before evidence was complete")
             self._buf += chunk
+            if len(self._buf.split(b"\n", 1)[0]) > MAX_RECORD_BYTES:
+                raise QmpError("QMP record too large")
+        self._remaining()  # Buffered events cannot extend the deadline.
         line, self._buf = self._buf.split(b"\n", 1)
-        return json.loads(line.decode())
+        try:
+            msg = json.loads(line)
+        except (ValueError, UnicodeError) as exc:
+            raise QmpError("invalid QMP JSON") from exc
+        if not isinstance(msg, dict):
+            raise QmpError("QMP message must be an object")
+        return msg
 
-    def execute(self, command: str) -> dict:
-        """Wysyła polecenie QMP i zwraca zawartość ``return`` (pomijając zdarzenia async)."""
-        self._sock.sendall((json.dumps({"execute": command}) + "\r\n").encode())
-        while True:
+    def execute(self, command: str, *, require_reset: bool = False) -> dict:
+        """Require the matching reply and, for reset, its host RESET event (either order)."""
+        self._command_id += 1
+        command_id = self._command_id
+        self._sock.settimeout(self._remaining())
+        self._sock.sendall((json.dumps({"execute": command, "id": command_id}) + "\r\n").encode())
+        result: dict | None = None
+        reset_seen = not require_reset
+        while result is None or not reset_seen:
             msg = self._read_json()
-            if "event" in msg:  # zdarzenia asynchroniczne (RESET itp.) — pomijamy
+            if "event" in msg:
+                if require_reset and msg["event"] == "RESET":
+                    data = msg.get("data", {})
+                    if (
+                        not isinstance(data, dict)
+                        or data.get("guest") is not False
+                        or data.get("reason") != "host-qmp-system-reset"
+                    ):
+                        raise QmpError("RESET was not caused by the host QMP command")
+                    reset_seen = True
                 continue
+            if type(msg.get("id")) is not int or msg["id"] != command_id:
+                raise QmpError("mismatched QMP response id")
             if "error" in msg:
                 raise QmpError(f"QMP {command} błąd: {msg['error']}")
-            if "return" in msg:
-                return msg["return"]
+            if not isinstance(msg.get("return"), dict):
+                raise QmpError("invalid QMP return")
+            result = msg["return"]
+        return result
 
     def system_reset(self) -> None:
-        self.execute("system_reset")
+        self.execute("system_reset", require_reset=True)
 
     def close(self) -> None:
         with contextlib.suppress(OSError):
@@ -120,88 +177,107 @@ class QmpClient:
 
 
 def follow_lines(path: str, deadline: float, poll: float = 0.2) -> Iterator[str]:
-    """Śledzi plik (jak ``tail -F``) linia po linii aż do ``deadline`` (``time.monotonic``).
-
-    Toleruje brak pliku na starcie (QEMU tworzy go dopiero przy pierwszym zapisie) i wznawia od
-    ostatniej pozycji. Oddaje tylko pełne linie (bez ostatniej niezakończonej ``\\n``).
-    """
+    """Follow a single append-only log with bounded reads, lines and elapsed time."""
     pos = 0
-    pending = ""
+    pending = b""
+    identity: tuple[int, int] | None = None
     while time.monotonic() < deadline:
         try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
+            with open(path, "rb") as fh:
+                stat = os.fstat(fh.fileno())
+                current = (stat.st_dev, stat.st_ino)
+                if identity is not None and (identity != current or stat.st_size < pos):
+                    raise QmpError("serial log replaced or truncated")
+                identity = current
                 fh.seek(pos)
-                data = fh.read()
+                data = fh.read(MAX_RECORD_BYTES)
                 pos = fh.tell()
         except FileNotFoundError:
-            time.sleep(poll)
-            continue
+            if identity is not None:
+                raise QmpError("serial log disappeared") from None
+            data = b""
         if not data:
-            time.sleep(poll)
+            time.sleep(min(poll, max(0, deadline - time.monotonic())))
             continue
         pending += data
-        while "\n" in pending:
-            line, pending = pending.split("\n", 1)
-            yield line
+        while b"\n" in pending:
+            line, pending = pending.split(b"\n", 1)
+            if len(line) > MAX_RECORD_BYTES:
+                raise QmpError("serial line too large")
+            if time.monotonic() >= deadline:
+                return
+            yield line.decode("utf-8", errors="replace")
+        if len(pending) > MAX_RECORD_BYTES:
+            raise QmpError("serial line too large")
 
 
-def inject(
-    lines: Iterable[str],
-    phases: list[str],
-    reset: Callable[[], None],
-) -> list[str]:
-    """Dla strumienia linii wywołuje ``reset`` na każdej kolejnej oczekiwanej fazie.
-
-    Zwraca listę faz, których NIE udało się przerwać (strumień skończył się wcześniej). Logika jest
-    czysta (bez I/O i QMP) — ``reset`` wstrzykuje efekt, co pozwala ją testować jednostkowo.
-    """
-    pending = list(phases)
+def inject(lines: Iterable[str], phases: list[str], reset: Callable[[], None]) -> list[str]:
+    """Reset each requested phase in a distinct boot; return unmet phases on EOF."""
+    pending = parse_crash_phases(",".join(phases))
+    reset_boots: set[str] = set()
     for line in lines:
+        marker = parse_marker(line)
+        if marker is None:
+            continue
+        phase, boot = marker
+        if boot in reset_boots or phase != pending[0]:
+            continue
+        reset()  # Must raise on missing reply/RESET evidence.
+        print(f"qmp_fault: RESET confirmed after observed phase={phase} boot_id={boot}", flush=True)
+        reset_boots.add(boot)
+        pending.pop(0)
         if not pending:
-            break
-        phase = parse_phase(line)
-        if phase is not None and phase == pending[0]:
-            reset()
-            print(f"qmp_fault: reset na fazie {phase}", flush=True)
-            pending.pop(0)
+            return []  # Do not request one more serial line after the last reset.
     return pending
 
 
 def run(serial: str, qmp_socket: str, phases: list[str], timeout: float) -> int:
-    """Pętla produkcyjna: follow serial.log + reset QMP na każdej kolejnej fazie."""
+    """Run before the guest starts writing; fail on stale log or missing evidence."""
+    try:
+        phases = parse_crash_phases(",".join(phases))
+        timeout = positive_seconds(str(timeout))
+    except ValueError as exc:
+        print(f"qmp_fault: {exc}", file=sys.stderr)
+        return 2
     deadline = time.monotonic() + timeout
 
     def reset() -> None:
-        client = QmpClient.connect(qmp_socket)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise QmpError("experiment deadline exceeded")
+        client = QmpClient.connect(qmp_socket, timeout=remaining)
         try:
             client.system_reset()
         finally:
             client.close()
 
-    remaining = inject(follow_lines(serial, deadline), phases, reset)
-    if remaining:
-        print(f"qmp_fault: TIMEOUT, niewykonane fazy: {remaining}", file=sys.stderr)
+    try:
+        if os.path.exists(serial) and os.path.getsize(serial) != 0:
+            raise QmpError("serial log must be fresh; start the harness before the guest")
+        remaining = inject(follow_lines(serial, deadline), phases, reset)
+        if remaining:
+            raise QmpError(f"TIMEOUT, unreached phases: {remaining}")
+    except (OSError, QmpError) as exc:
+        print(f"qmp_fault: {exc}", file=sys.stderr)
         return 1
-    print("qmp_fault: wszystkie iniekcje wykonane", flush=True)
+    print("qmp_fault: all injections confirmed; recovery not checked", flush=True)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Iniekcja twardego resetu QMP na znaczniku fazy wlb-firstboot (#400)")
+    parser = argparse.ArgumentParser(description="QMP reset after an observed firstboot phase (#400)")
     parser.add_argument("--serial", default=os.environ.get("WLB_SERIAL_LOG", "build/test/serial.log"))
     parser.add_argument("--qmp-socket", default=os.environ.get("WLB_QMP_SOCKET", "build/test/qmp.sock"))
     parser.add_argument("--phases", default=os.environ.get("WLB_CRASH_PHASES", "accounts_created,hub_db_ready"))
-    parser.add_argument("--timeout", type=float, default=float(os.environ.get("WLB_CRASH_TIMEOUT", "600")))
+    parser.add_argument("--timeout", default=os.environ.get("WLB_CRASH_TIMEOUT", "600"))
     args = parser.parse_args(argv)
     try:
         phases = parse_crash_phases(args.phases)
+        timeout = positive_seconds(args.timeout)
     except ValueError as exc:
         print(f"qmp_fault: {exc}", file=sys.stderr)
         return 2
-    if not phases:
-        print("qmp_fault: pusta lista faz — nic do zrobienia", file=sys.stderr)
-        return 0
-    return run(args.serial, args.qmp_socket, phases, args.timeout)
+    return run(args.serial, args.qmp_socket, phases, timeout)
 
 
 if __name__ == "__main__":
