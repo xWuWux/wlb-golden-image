@@ -2,7 +2,7 @@
 
 **Rola:** Administrator Platformy / Operator budowy obrazu
 **Odniesienia:** #108 (jamovi / statystyka z GUI), #107 (Calc), #106 (pulpit), #63/#65 (utwardzenie, userns)
-**Co to:** warstwowy obraz `wlb-histologia` = `wlb-general` + pulpit (rola `desktop`) + RStudio (rola `rstudio`) + stos histologii (rola `histo_apps`: LibreOffice Calc, jamovi przez Flatpak). Obraz bazowy zostaje lekki.
+**Co to:** warstwowy obraz `wlb-histologia` = `wlb-general` + pulpit (rola `desktop`) + RStudio (rola `rstudio`) + stos histologii (rola `office_apps`: LibreOffice Calc, jamovi przez Flatpak). Obraz bazowy zostaje lekki.
 
 ## 1. Wymagania wstępne
 
@@ -55,7 +55,7 @@ Zaloguj się do huba, kafelek **„Desktop"** w Launcherze → pulpit XFCE → u
 | Objaw | Przyczyna / naprawa |
 |---|---|
 | task `Instalacja jamovi z Flathub` timeout/sieć | build wymaga dostępu do `flathub.org`/`dl.flathub.org` — dopisz do allowlisty/proxy (patrz §1) |
-| akceptacja: `sandbox bwrap startuje (userns)` FAIL | utwardzenie bazy twardo zablokowało nieuprzywilejowane userns (#63/#65). Potrzebny profil AppArmor dopuszczający `bwrap`/flatpak mimo `apparmor_restrict_unprivileged_userns` — dodać w roli base/histo_apps (follow-up) |
+| akceptacja: `sandbox bwrap startuje (userns)` FAIL | utwardzenie bazy twardo zablokowało nieuprzywilejowane userns (#63/#65). Potrzebny profil AppArmor dopuszczający `bwrap`/flatpak mimo `apparmor_restrict_unprivileged_userns` — dodać w roli base/office_apps (follow-up) |
 | jamovi nie widzi plików z `/workspace` | brak/utrata override — `flatpak override --system --filesystem=/workspace org.jamovi.jamovi` (task w roli) |
 | kafelek jamovi „No such file or directory" w menu | `Exec` nieabsolutny — musi być `/usr/bin/flatpak run org.jamovi.jamovi` (#199) |
 | RStudio: osobna usługa `rstudio-server` aktywna | ma być **wyłączona** (dostęp tylko przez hub); patrz rola `rstudio` |
@@ -65,7 +65,7 @@ Zaloguj się do huba, kafelek **„Desktop"** w Launcherze → pulpit XFCE → u
 
 Flavor jest budowany i testowany w CI (etap 5), ale **tylko na żądanie** — bez kosztu na każdym PR:
 - etykieta **`build-histologia`** na PR, **albo**
-- zmiana plików flavora (`ansible/roles/{histo_apps,desktop,rstudio}`, `ansible/histologia.yml`, `packer/wlb-histologia.pkr.hcl`, `tests/acceptance.d/{40-pulpit,47-histologia}.sh`) — wykrywa `ci/changes.sh` (`histologia_change`), **albo**
+- zmiana plików flavora (`ansible/roles/{office_apps,desktop,rstudio}`, `ansible/histologia.yml`, `packer/wlb-histologia.pkr.hcl`, `tests/acceptance.d/{40-pulpit,47-histologia}.sh`) — wykrywa `ci/changes.sh` (`histologia_change`), **albo**
 - nocny pełny build.
 
 Wtedy po bazie `ci/integration.sh` buduje histologię (`histologia_flavor`) i uruchamia tę samą akceptację. Łapie błędy runtime (instalacja jamovi, start sandboxa userns), których lint nie wykryje. Ręczny build z tego runbooka pozostaje zawsze dostępny.
@@ -73,5 +73,5 @@ Wtedy po bazie `ci/integration.sh` buduje histologię (`histologia_flavor`) i ur
 ## 6. Uwagi
 
 - jamovi niesie **własny, sandboxowany R** (w Flatpaku) — niezależny od CRAN R obrazu używanego przez RStudio. To świadome: dwa niezależne stosy statystyczne, bez kolizji ABI.
-- To warstwa; zmiana aplikacji = edycja roli `histo_apps` + ponowny build warstwy (baza bez zmian).
+- To warstwa; zmiana aplikacji = edycja roli `office_apps` + ponowny build warstwy (baza bez zmian).
 - jamovi/JASP odrzucone na wlb-memory (lekki flavor) jako Flatpak; tu akceptujemy Flatpak, bo flavor ma pulpit i dedykowaną pojemność.

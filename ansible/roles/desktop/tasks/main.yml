@@ -181,7 +181,7 @@
 # dla radiologii; evince przeniesiony z neuro_apps #270; mousepad jako odpowiednik
 # Notepad++ #272). Sam Writer + libreoffice-core/common; bez Impress/Base, żeby nie dublować
 # metapakietu libreoffice. `libreoffice-gtk3` jest tu świadomie, mimo że Calc
-# w memory_apps/histo_apps już go wnosi: desktop ma być samowystarczalny, a *_apps mogą z czasem
+# w memory_apps/office_apps już go wnosi: desktop ma być samowystarczalny, a *_apps mogą z czasem
 # odpaść przy deduplikacji. Pakiety MUSZĄ być zainstalowane PRZED sweepem AppArmor na końcu roli —
 # libreoffice-common i pakiety desktopowe wnoszą profile w complain, a sweep (ostatni task) przełącza je na enforce.
 - name: "Standard biurowy pulpitu — LibreOffice Writer (+ VCL GTK3), evince i mousepad (#269, #270, #272)"

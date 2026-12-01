@@ -105,8 +105,8 @@ desktop_proxy_spec: jupyter-remote-desktop-proxy
 # domyślnie wyłączony (obraz produkcyjny badacza nie ma fixture ani launcherów E2E).
 wlb_enable_e2e_target: false
 
-# --- jamovi (Flatpak, flavor wlb-histologia, #108) --------------------------------
-# jamovi dla Linuksa jest TYLKO jako Flatpak (brak apt/tarballa) — rola histo_apps instaluje go z Flathub
+# --- jamovi (Flatpak, flavor wlb-histologia i wlb-pediatria, #108/#271) --------------------------------
+# jamovi dla Linuksa jest TYLKO jako Flatpak (brak apt/tarballa) — rola office_apps instaluje go z Flathub
 # w czasie budowania (warstwa ma sieć) i uruchamia jako aplikację pulpitową w sesji XFCE (noVNC).
 jamovi_flatpak_id: org.jamovi.jamovi
 jamovi_flathub_repo_url: https://flathub.org/repo/flathub.flatpakrepo

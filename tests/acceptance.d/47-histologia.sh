@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Adaptacyjna: tylko na flavorze wlb-histologia sprawdza stos histologii (rola histo_apps + rstudio);
+# Adaptacyjna: tylko na flavorze wlb-histologia sprawdza stos histologii (rola office_apps + rstudio);
 # na innych flavorach pomija. Lekkość bazy (brak pulpitu/GUI na wlb-general) pilnuje 40-pulpit.sh.
 if grep -qx "WLB_IMAGE_NAME=wlb-histologia" /etc/wlb/image-release 2>/dev/null; then
   echo "== Stos histologii: Calc + RStudio + jamovi (#107/#108) =="

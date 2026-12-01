@@ -14,6 +14,13 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Flavor `wlb-pediatria`: LibreOffice Calc + jamovi (#105/#108/#271).** Rola `histo_apps` wydzielona
+  jako współdzielona `office_apps` (LibreOffice Calc + jamovi-Flatpak) i podłączona do
+  `ansible/pediatria.yml` po `dbeaver`; `wlb-histologia` używa tej samej roli. Dysk pediatrii 40G→50G
+  (Flatpak app + runtime ~2 GB). Akceptacja `72-pediatria.sh` sprawdza Calc (CSV→ODS) oraz jamovi
+  (Flatpak, kafelek, override `/workspace`, sandbox bwrap); `ci/changes.sh` (`pediatria_change`)
+  i `tests/unit/changes.bats` obejmują `office_apps`. Bez zmian w obrazie bazowym.
+
 - **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
   WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
   tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne

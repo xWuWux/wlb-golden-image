@@ -1,13 +1,17 @@
-# Flavor wlb-pediatria (#271): pulpit + lokalny PostgreSQL 16 + klient DBeaver CE na GOTOWYM obrazie
-# wlb-general. Warstwowy build (jak wlb-memory/radiologia): nakłada role desktop + postgres + dbeaver
-# (ansible/pediatria.yml). Obraz bazowy zostaje lekki; tu lądują PG, DBeaver (Java) i sterownik JDBC.
+# Flavor wlb-pediatria (#271): pulpit + lokalny PostgreSQL 16 + klient DBeaver CE + biuro/statystyka
+# GUI (LibreOffice Calc, jamovi-Flatpak) na GOTOWYM obrazie wlb-general. Warstwowy build (jak
+# wlb-memory/radiologia): nakłada role desktop + postgres + dbeaver + office_apps
+# (ansible/pediatria.yml). Obraz bazowy zostaje lekki; tu lądują PG, DBeaver (Java), sterownik JDBC
+# oraz Calc i jamovi (Flatpak app + runtime).
 #
 # packer/base_image, build_cpus/memory, ssh_private_key_file, locals image_date/repo_root oraz
 # packer{}/required_plugins są WSPÓŁDZIELONE z pozostałymi szablonami w katalogu — nie powtarzamy.
 
+# Pulpit + PG + DBeaver + Calc + jamovi-Flatpak (app + runtime org.freedesktop.Platform, ~2 GB)
+# potrzebują więcej miejsca niż baza (30G) i niż sam pulpit wlb-memory (40G); 50G jak histologia.
 variable "pediatria_disk_size" {
   type    = string
-  default = "40G"
+  default = "50G"
 }
 
 locals {

@@ -1,10 +1,11 @@
-# Aplikacje GUI flavora wlb-histologia. Nakładane na warstwę pulpitu (rola desktop) + RStudio (rola
-# rstudio) — analogicznie do memory_apps na wlb-memory i neuro_apps na wlb-radiologia. Stos histologii:
-# arkusz (LibreOffice Calc), statystyka z GUI w przeglądarce (RStudio — osobna rola w histologia.yml)
-# oraz jamovi. jamovi dla Linuksa istnieje WYŁĄCZNIE jako Flatpak (brak apt/tarballa), więc inaczej niż
-# RStudio nie da się go wpiąć przez jupyter-server-proxy natywnie — uruchamiamy go jako aplikację
-# pulpitową w sesji XFCE (dostępnej przez noVNC). Flatpak + app + runtime wchodzą w czasie BUDOWANIA
-# (warstwa ma sieć); w runtime VM (egress zamknięty) jamovi działa lokalnie, bez sieci.
+# Współdzielone aplikacje biurowe i statystyka GUI (rola office_apps): arkusz LibreOffice Calc oraz
+# jamovi (Flatpak) — flavor wlb-histologia (#108) i wlb-pediatria (#271). Nakładane na warstwę pulpitu
+# (rola desktop). RStudio to osobna rola (tylko histologia), nie część tej roli.
+#
+# jamovi dla Linuksa istnieje WYŁĄCZNIE jako Flatpak (brak apt/tarballa), więc inaczej niż RStudio nie
+# da się go wpiąć przez jupyter-server-proxy natywnie — uruchamiamy go jako aplikację pulpitową w sesji
+# XFCE (dostępnej przez noVNC). Flatpak + app + runtime wchodzą w czasie BUDOWANIA (warstwa ma sieć);
+# w runtime VM (egress zamknięty) jamovi działa lokalnie, bez sieci.
 #
 # UWAGA INFRA: build musi mieć dostęp do Flathub (flathub.org / dl.flathub.org) — analogicznie do
 # mirrorów apt/PyPI/CRAN. Przy zamkniętej allowliście budowania trzeba je dopisać.
@@ -12,8 +13,8 @@
 # UWAGA userns (#63/#65): jamovi-Flatpak uruchamia się przez bubblewrap, który potrzebuje
 # nieuprzywilejowanych przestrzeni nazw użytkownika. Ubuntu 24.04 ogranicza je przez AppArmor
 # (kernel.apparmor_restrict_unprivileged_userns); pakiet flatpak dostarcza profil AppArmor dopuszczający
-# bwrap mimo restrykcji. Realny start sandboxa weryfikuje akceptacja (47-histologia smoke) — jeśli
-# utwardzenie bazy zablokuje userns twardo, złapie to build+akceptacja, nie ciche przejście.
+# bwrap mimo restrykcji. Realny start sandboxa weryfikuje akceptacja (47-histologia i 72-pediatria) —
+# jeśli utwardzenie bazy zablokuje userns twardo, złapie to build+akceptacja, nie ciche przejście.
 
 # Cache apt osobno, bez raportowania zmiany (#288) — patrz rola base.
 - name: Odśwież cache apt (#288 — cache to nie stan systemu)
@@ -48,12 +49,12 @@
       - --if-not-exists
       - flathub
       - "{{ jamovi_flathub_repo_url }}"
-  register: histo_apps_flathub_remote
+  register: office_apps_flathub_remote
   changed_when: false # remote-add --if-not-exists jest ciche i idempotentne
 
 - name: Czy jamovi już zainstalowany (Flatpak)
   ansible.builtin.command: flatpak info --system {{ jamovi_flatpak_id }}
-  register: histo_apps_jamovi_info
+  register: office_apps_jamovi_info
   failed_when: false
   changed_when: false
 
@@ -61,11 +62,11 @@
 # jak przy pip/deb w pozostałych rolach. Pomijana, gdy app już jest (idempotencja warstwy).
 - name: Instalacja jamovi z Flathub (systemowo)
   ansible.builtin.command: flatpak install --system --noninteractive --assumeyes flathub {{ jamovi_flatpak_id }}
-  register: histo_apps_jamovi_install
-  until: histo_apps_jamovi_install is succeeded
+  register: office_apps_jamovi_install
+  until: office_apps_jamovi_install is succeeded
   retries: 3
   delay: 30
-  when: histo_apps_jamovi_info.rc != 0
+  when: office_apps_jamovi_info.rc != 0
   changed_when: true
 
 # Sandbox jamovi domyślnie nie widzi katalogów domowych badaczy. Nadanie dostępu do /workspace (tam żyją
@@ -87,8 +88,8 @@
     fi
   args:
     executable: /bin/bash
-  register: histo_apps_jamovi_override
-  changed_when: "'FLATPAK_OVERRIDE_CHANGED' in histo_apps_jamovi_override.stdout"
+  register: office_apps_jamovi_override
+  changed_when: "'FLATPAK_OVERRIDE_CHANGED' in office_apps_jamovi_override.stdout"
 
 # Kafelek w /usr/share/applications z ABSOLUTNYM Exec (#199): sesja XFCE ma /usr/bin w PATH, ale katalog
 # eksportów Flatpaka (/var/lib/flatpak/exports/share/applications) bywa poza XDG_DATA_DIRS spawnera —
@@ -99,10 +100,22 @@
     dest: /usr/share/applications/wlb-jamovi.desktop
     mode: "0644"
 
+# LibreOffice/Flatpak (zależności GUI) potrafią wciągnąć apport z powrotem — rola desktop już go usuwała
+# (#63), bo apport przy starcie ustawia fs.suid_dumpable=2 i niweczy nasz sysctl=0. Pilnujemy ponownie w
+# tej warstwie (idempotentne, jeśli apport już nieobecny). PRZED sweepem AppArmor, żeby sweep był
+# ostatnim taskiem zmieniającym stan profili.
+- name: Ponowne usunięcie apport ewentualnie wciągniętego przez Calc/Flatpak (#63)
+  ansible.builtin.apt:
+    name: apport
+    state: absent
+    purge: true
+
 # libreoffice-common / flatpak dostarczają profile AppArmor w trybie complain, a rola base wymusza enforce
 # PRZED tą warstwą (obraz wlb-general). Bez przełączenia akceptacja 20-apparmor.sh pada na liczniku profili
 # w complain (CIS 1.6.3, #65). Przełączamy wszystkie nowe profile w complain — nie tylko znane z nazwy, bo
 # zależności mogą dołożyć kolejne. (Blok współdzielony wzorcowo z memory_apps.)
+# OSTATNI task roli: w wlb-pediatria idzie po roli dbeaver, więc obejmuje też ewentualne profile wniesione
+# przez DBeavera; w wlb-histologia po roli rstudio — profile RStudio też zostają przełączone.
 - name: Profile AppArmor w trybie enforce po instalacji Calc/Flatpak (#65, CIS 1.6.3)
   ansible.builtin.shell: |
     set -o pipefail
@@ -143,14 +156,5 @@
     echo "WLB_SWITCHED=$switched"
   args:
     executable: /bin/bash
-  register: histo_apps_complain_enforce
-  changed_when: "'WLB_SWITCHED=1' in histo_apps_complain_enforce.stdout"
-
-# LibreOffice/Flatpak (zależności GUI) potrafią wciągnąć apport z powrotem — rola desktop już go usuwała
-# (#63), bo apport przy starcie ustawia fs.suid_dumpable=2 i niweczy nasz sysctl=0. Pilnujemy ponownie w
-# tej warstwie (idempotentne, jeśli apport już nieobecny).
-- name: Ponowne usunięcie apport ewentualnie wciągniętego przez Calc/Flatpak (#63)
-  ansible.builtin.apt:
-    name: apport
-    state: absent
-    purge: true
+  register: office_apps_complain_enforce
+  changed_when: "'WLB_SWITCHED=1' in office_apps_complain_enforce.stdout"

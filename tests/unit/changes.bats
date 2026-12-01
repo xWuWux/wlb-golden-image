@@ -197,6 +197,7 @@ repo_with_base() {
 
 @test "pediatria: zmiana plików flavora wyzwala build+test pediatrii (#271)" {
   for file in ansible/roles/postgres/tasks/main.yml ansible/roles/dbeaver/tasks/main.yml \
+    ansible/roles/office_apps/tasks/main.yml \
     ansible/pediatria.yml packer/wlb-pediatria.pkr.hcl tests/acceptance.d/72-pediatria.sh; do
     repo_with_base "$file"
     run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
@@ -260,7 +261,7 @@ repo_with_base() {
 }
 
 @test "histologia: zmiana plików flavora wyzwala build+test histologii (#108)" {
-  for file in ansible/roles/histo_apps/tasks/main.yml ansible/histologia.yml \
+  for file in ansible/roles/office_apps/tasks/main.yml ansible/histologia.yml \
     packer/wlb-histologia.pkr.hcl tests/acceptance.d/47-histologia.sh \
     ansible/roles/rstudio/tasks/main.yml; do
     repo_with_base "$file"

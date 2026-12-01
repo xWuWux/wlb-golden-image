@@ -78,24 +78,25 @@ memory_change() {
   grep -qE '^(ansible/roles/(memory_apps|desktop)/|ansible/desktop\.yml$|packer/wlb-memory\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|45-memory)\.sh$)' <<<"$changed"
 }
 
-# #108: zmiana flavora wlb-histologia (histo_apps/desktop/rstudio, histologia.yml/packer, testy flavora)
+# #108: zmiana flavora wlb-histologia (office_apps/desktop/rstudio, histologia.yml/packer, testy flavora)
 # wymaga przebudowy i testu flavora (Calc + RStudio + jamovi-Flatpak) na realnym obrazie — sandbox
 # bwrap/userns jamovi łapie tylko realne jądro, nie test jednostkowy.
 histologia_change() {
   local changed
   [[ -n $1 ]] || return 0
   changed=$(git diff --name-only "$1" HEAD) || return 0
-  grep -qE '^(ansible/roles/(histo_apps|desktop|rstudio)/|ansible/histologia\.yml$|packer/wlb-histologia\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|47-histologia)\.sh$)' <<<"$changed"
+  grep -qE '^(ansible/roles/(office_apps|desktop|rstudio)/|ansible/histologia\.yml$|packer/wlb-histologia\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|47-histologia)\.sh$)' <<<"$changed"
 }
 
-# #271: zmiana flavora wlb-pediatria (postgres/dbeaver/desktop, pediatria.yml/packer, testy flavora)
-# wymaga przebudowy i testu stosu danych (klaster PG na /workspace, połączenie DBeaver/JDBC) na realnym
-# obrazie — init klastra i auth przez .pgpass łapie tylko build/akceptacja, nie test jednostkowy.
+# #271: zmiana flavora wlb-pediatria (postgres/dbeaver/office_apps/desktop, pediatria.yml/packer, testy flavora)
+# wymaga przebudowy i testu stosu danych (klaster PG na /workspace, połączenie DBeaver/JDBC) oraz
+# biura/statystyki GUI (Calc, jamovi-Flatpak) na realnym obrazie — init klastra, auth przez .pgpass
+# i sandbox bwrap/userns jamovi łapie tylko build/akceptacja, nie test jednostkowy.
 pediatria_change() {
   local changed
   [[ -n $1 ]] || return 0
   changed=$(git diff --name-only "$1" HEAD) || return 0
-  grep -qE '^(ansible/roles/(postgres|dbeaver|desktop)/|ansible/pediatria\.yml$|packer/wlb-pediatria\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|72-pediatria)\.sh$|tests/lib/WlbJdbcPing\.java$)' <<<"$changed"
+  grep -qE '^(ansible/roles/(postgres|dbeaver|office_apps|desktop)/|ansible/pediatria\.yml$|packer/wlb-pediatria\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|72-pediatria)\.sh$|tests/lib/WlbJdbcPing\.java$)' <<<"$changed"
 }
 
 # #10: zmiana samej APARATURY POMIAROWEJ 6a (skrypt benchmarku, budżety, ewaluator, helpery i ich testy)
