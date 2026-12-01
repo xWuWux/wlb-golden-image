@@ -14,6 +14,15 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
+  WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
+  tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne
+  stringi komunikatów (potwierdzenia #208 / odrzucenia #162), limity (#149), co nie przejdzie, błędy+obejścia,
+  diagram Mermaid, „16 punktów czego śluza NIE gwarantuje", mapa źródeł z komendami do weryfikacji. Każde
+  twierdzenie z `file:line`; nieweryfikowalne oznaczone `[Niezweryfikowane]`/`[Wniosek]`. (Perspektywę
+  Kontrolera eksportu opisuje osobny dokument `docs/sluza-kontroler.md`.)
+
+
 - **Hardening targetu E2E pulpitu — asercje negatywne w obrazie produkcyjnym (#277, S2):**
   dodano bramkujące asercje negatywne `test ! -e` w `tests/acceptance.d/40-pulpit.sh` dla obrazu nie-E2E
   (`wlb-general`), sprawdzające nieobecność 4 ścieżek targetu (`/opt/wlb/e2e`, autostart, kafelek, tmpfiles).
