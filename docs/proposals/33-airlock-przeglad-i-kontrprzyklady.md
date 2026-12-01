@@ -3,9 +3,25 @@
 [Wniosek — raport zawiera ocenę i propozycje, a nie potwierdzenie bezpieczeństwa wdrożenia.]
 
 Przegląd z 2026-11-30. Baza kodu: `019ccc1e68bde73313997cd9a2cbf237d68437a8`.
+Uzupełnienie po recenzji: 2026-12-01, gałąź po aktualizacji z main: `64957a3`.
 Zakres wybrany przez użytkownika: **C — analiza i testy istniejącego mechanizmu**.
 Ten PR nie zmienia kodu produkcyjnego ani uprawnień, nie dodaje Submit i nie zamyka #20/#33.
 Nie wykonano eksportu rzeczywistych danych. Testy używają danych syntetycznych.
+
+## Co dostarcza ten PR
+
+| W zakresie #392 | Poza zakresem #392 |
+|---|---|
+| Raport z oceną kodu i wskazaniem źródeł cytatów | Wybór i wdrożenie protokołu Submit w [#33](https://github.com/xWuWux/wlb-golden-image/issues/33) |
+| Pięć testów: trzy strict XFAIL i dwie kontrole dodatnie | Usunięcie dokumentowanych luk i odbiór na VM/storage |
+| Wpis #33 w mapie testów; archiwum fragmentów porównania użytkownika | Decyzje, autoryzacja i wydanie w [#20](https://github.com/xWuWux/wlb-golden-image/issues/20), projekt [#393](https://github.com/xWuWux/wlb-golden-image/issues/393) |
+
+Kryteria odbioru tego PR-a: cytaty mają wskazane źródło, trzy kontrprzykłady ujawniają
+opisane przedwczesne przyjęcie, pozostałe błędy nie są maskowane przez XFAIL, dwie kontrole
+przechodzą, a diff względem main nie zmienia produkcji. Kryteria przyszłego procesu
+w końcowej części raportu nie są kryteriami ukończenia #392.
+
+## Materiał i granice przeglądu
 
 Sprawdzono zgłoszenia i komentarze, mover, snapshot/resolver, operatorskie CLI, konfigurację
 storage, testy, instrukcje, plan wydania i granice modelu Lean. Nie jest to audyt wszystkich
@@ -13,11 +29,14 @@ komponentów repozytorium. Wersji uruchomionej na research-01, skutecznych ACL u
 zatwierdzenia procedury i kanału odbiorczego **nie mogę tego zweryfikować** na podstawie repozytorium.
 Oryginalnej „Analizy wymagań platformy” z BP-VL-3.3 nie udostępniono; dostępne są cytaty
 w komentarzach. Załączony Regulamin odczytano bez rozstrzygania jego obowiązywania prawnego.
+Porównanie TRE pochodzi natomiast z wiadomości użytkownika; jego krytykowane fragmenty
+zapisano w [osobnym materiale wejściowym U1–U7](33-zrodlo-porownania-tre.md).
+Nie należy przypisywać tej tabeli nieudostępnionej analizie BP-VL-3.3.
 
 ## Ile już obejmują zgłoszenia?
 
 Nie ma uczciwej podstawy do procentu ukończenia: postulaty mają różną wagę, a komentarz nie
-jest wdrożeniem. Poniżej sześć priorytetów z porównania TRE.
+jest wdrożeniem. Poniżej sześć priorytetów z [porównania TRE, U2](33-zrodlo-porownania-tre.md#u2--sześć-priorytetów-dla-wlb).
 
 | Postulat | #20 / #33 — zapis potrzeby | Kod na wskazanym commicie | Pozostała praca |
 |---|---|---|---|
@@ -43,21 +62,22 @@ Nowa lista tych samych funkcji ma mniejszą wartość niż konsolidacja kryteri�
 ## Problemy tekstu i konkretne zamienniki
 
 Poniższe poprawione sformułowania są **propozycjami**, nie podmianą wpisu użytkownika.
+U1–U7 oznaczają fragmenty wiadomości użytkownika. Osobno oznaczono cytaty z komentarzy GitHub.
 
 | Fragment / miejsce | Problem i dowód | Proponowane brzmienie / rozwiązanie |
 |---|---|---|
-| Tabela Azure/WLB: „Heurystyka fuser + (dla katalogów) stabilność mtime”; manifest „już proponowane” | Nieaktualny punkt odniesienia. Mover ma próbkowanie plików; snapshot tworzy manifest v1. PR #379 jest scalony. | „Na main@019ccc1 istnieją manifest i odrębna kopia; pliki przechodzą heurystykę wieku i dwóch próbek. Nadal brakuje jawnego zgłoszenia oraz pełnej autoryzacji wydania”. |
-| Punkt 2: „natychmiast mv + zmiana uprawnień + obliczenie sumy” | Przeniesienie i zmiana praw nie cofają wcześniej otwartego deskryptora. Istniejący `test_open_writer_cannot_modify_snapshot` sprawdza odrębną kopię; proponowany skrót cofałby tę ochronę. | „Zachować kopię na nowych i-węzłach w prywatnej kolejce; decyzje wiązać z manifestem tej kopii. Zweryfikować ponownie bajty przy wydaniu”. |
-| Punkt 1: „Eliminuje problem Thunara / niedokończonych zapisów”; tabela: „deterministyczna kompletność” | Submit deklaruje zamiar. Nadal możliwe: zmiana źródła podczas kopiowania, zbyt wczesny Submit, awaria kopii, kilka niespójnych plików. | „Współpracujący klient udostępnia zgłoszenie dopiero po zakończeniu kopii i utrwaleniu danych. Przyjęcie odnosi się do konkretnego spisu i digestu; semantyczna kompletność badania pozostaje odpowiedzialnością autora”. |
-| Punkt 3 i komentarz #20: „Okno stabilności usuwa przyczynę” | Przerwa dłuższa niż próg i okno próbki nadal przechodzi. Wiek mtime nie jest obserwacją niezmienności przez 20 s. Nowy test pokazuje przyjęcie prefiksu. | „20 s + próbka ogranicza część przedwczesnych przyjęć; nie dowodzi końca zapisu. `.part` + rename jest protokołem współpracy nadawcy, nie zabezpieczeniem przed złośliwym nadawcą”. |
+| [U1/U2](33-zrodlo-porownania-tre.md): tabela „Heurystyka `fuser` + (dla katalogów) stabilność mtime”; manifest „Już proponowane w #20” | Nieaktualny punkt odniesienia. Mover ma próbkowanie plików; snapshot tworzy manifest v1. PR #379 jest scalony. | „Na main@019ccc1 istnieją manifest i odrębna kopia; pliki przechodzą heurystykę wieku i dwóch próbek. Nadal brakuje jawnego zgłoszenia oraz pełnej autoryzacji wydania”. |
+| [U2, pkt 2](33-zrodlo-porownania-tre.md#u2--sześć-priorytetów-dla-wlb): „natychmiast `mv` + zmiana uprawnień + obliczenie sumy” | Przeniesienie i zmiana praw nie cofają wcześniej otwartego deskryptora. Istniejący `test_open_writer_cannot_modify_snapshot` sprawdza odrębną kopię; proponowany skrót cofałby tę ochronę. | „Zachować kopię na nowych i-węzłach w prywatnej kolejce; decyzje wiązać z manifestem tej kopii. Zweryfikować ponownie bajty przy wydaniu”. |
+| [U2/U3](33-zrodlo-porownania-tre.md): „Eliminuje problem Thunara / niedokończonych zapisów”; „Deterministyczna kompletność” | Submit deklaruje zamiar. Nadal możliwe: zmiana źródła podczas kopiowania, zbyt wczesny Submit, awaria kopii, kilka niespójnych plików. | „Współpracujący klient udostępnia zgłoszenie dopiero po zakończeniu kopii i utrwaleniu danych. Przyjęcie odnosi się do konkretnego spisu i digestu; semantyczna kompletność badania pozostaje odpowiedzialnością autora”. |
+| [U2, pkt 3](33-zrodlo-porownania-tre.md#u2--sześć-priorytetów-dla-wlb) oraz [komentarz #20](https://github.com/xWuWux/wlb-golden-image/issues/20#issuecomment-7130757518): „Okno stabilności usuwa przyczynę” | Przerwa dłuższa niż próg i okno próbki nadal przechodzi. Wiek mtime nie jest obserwacją niezmienności przez 20 s. Nowy test pokazuje przyjęcie prefiksu. | „20 s + próbka ogranicza część przedwczesnych przyjęć; nie dowodzi końca zapisu. `.part` + rename jest protokołem współpracy nadawcy, nie zabezpieczeniem przed złośliwym nadawcą”. |
 | Komentarz #33: „Mover ‘nigdy częściowy’”; brak uchwytów przez cały T_settle | Kod pyta fuser jeden raz i próbkuje rozmiar dwukrotnie; nie obserwuje wszystkich stanów między próbkami. Testowanie tego samego modelu z błędnym założeniem nie dowodzi mocniejszej własności. | „Testować osobno obserwowaną stabilność, niezmienność kopii po przyjęciu i zgodność z deklaracją producenta. Dla ostatniej własności wymagać protokołu nadawcy”. |
 | Komentarz #33: „To nie jest luka bezpieczeństwa” | Brak podstaw do wykluczenia skutku bezpieczeństwa. Fragment może utracić kontekst konieczny do SDC; prywatność może zależeć od łącznej historii wydań. Nie wykazano tu eksfiltracji przez ten błąd. | „Potwierdzono błąd integralności procesu; wpływ na poufność należy ocenić dla kontroli wyników i ich łączenia. Nie klasyfikować go wyłącznie jako wygody użytkownika”. |
-| „4-eyes” = dwie osoby zatwierdzają | Nie definiuje ról ani niezależności. AIRAlock opisuje badacza i administratora; OpenSAFELY dwóch niezależnych checkerów. | „WLB osobno wymaga zgody Lidera oraz decyzji Kontrolera dla tej samej wersji wyniku. Regułę łączenia ról i zakaz samozatwierdzania zapisać jawnie”. |
-| „Pełny audit” | Brak zakresu i dowodu trwałości. Sukces lokalnego loggera nie jest potwierdzeniem SIEM. WLB loguje przyjęcie, CLI staging; nie ma produkcyjnego rejestru dwóch zgód. | „Wyliczyć zdarzenia i ich producentów; decyzja i dyspozycja w jednej transakcji, dostarczenie audytu przez outbox, alarm na zaległości, polityka awarii uzgodniona z IMG-007”. |
-| Skan: „Brak (tylko SHA-256)” | Suma jest kontrolą integralności, malware kontrolą złośliwego kodu, SDC kontrolą ujawnienia. Nie zastępują się. | „Oddzielić trzy kontrole i dla każdej określić wynik: pass/fail/unknown, wersję narzędzia/polityki i reakcję na awarię”. |
-| „Opcjonalnie SDC / ACRO, na później” | Automatyzacja może poczekać; merytoryczna kontrola ujawnienia nie powinna być odkładana wraz z biblioteką. | „Od pierwszego rzeczywistego wydania obowiązuje udokumentowana kontrola wyników. ACRO dostarcza dodatkowy raport, a nie zgodę na eksport dowolnego pliku”. |
-| „Google … mniej dojrzałego egress workflow” | Brak metryki porównania, wersji i właściwego zakresu produktu. Cloud, konkretna instalacja TRE i usługa TEE to różne rzeczy. | „Zweryfikowano reguły VPC Service Controls; nie są workflow recenzji wyników. Dojrzałości wszystkich rozwiązań Google względem Azure/AWS nie mogę zweryfikować”. |
-| „Czy wykorzystuje wszystkie powszechnie stosowane praktyki?” | Nie istnieje zamknięta, uniwersalna lista, której odhaczenie dowodzi bezpieczeństwa. | „Ocenić nazwane zagrożenia, niezmienniki, koszty i dowody dla tego wdrożenia. Wymagać traceability: wymaganie → punkt wymuszenia → test”. |
+| [U4](33-zrodlo-porownania-tre.md#u4--aridhia-osoby-zatwierdzające): „4-eyes principle (dwie osoby muszą zatwierdzić).” | Nie definiuje ról ani niezależności. AIRAlock opisuje badacza i administratora; OpenSAFELY dwóch niezależnych checkerów. | „WLB osobno wymaga zgody Lidera oraz decyzji Kontrolera dla tej samej wersji wyniku. Regułę łączenia ról i zakaz samozatwierdzania zapisać jawnie”. |
+| [U5](33-zrodlo-porownania-tre.md#u5--azure-audyt): „Pełny audit” | Brak zakresu i dowodu trwałości. Sukces lokalnego loggera nie jest potwierdzeniem SIEM. WLB loguje przyjęcie, CLI staging; nie ma produkcyjnego rejestru dwóch zgód. | „Wyliczyć zdarzenia i ich producentów; decyzja i dyspozycja w jednej transakcji, dostarczenie audytu przez outbox, alarm na zaległości, polityka awarii uzgodniona z IMG-007”. |
+| [U1](33-zrodlo-porownania-tre.md#u1--tabela-azurewlb), skan: „Brak (tylko SHA-256)” | Suma jest kontrolą integralności, malware kontrolą złośliwego kodu, SDC kontrolą ujawnienia. Nie zastępują się. | „Oddzielić trzy kontrole i dla każdej określić wynik: pass/fail/unknown, wersję narzędzia/polityki i reakcję na awarię”. |
+| [U2, pkt 6](33-zrodlo-porownania-tre.md#u2--sześć-priorytetów-dla-wlb): „Opcjonalnie: SDC / ACRO”, „Na później” | Automatyzacja może poczekać; merytoryczna kontrola ujawnienia nie powinna być odkładana wraz z biblioteką. | „Od pierwszego rzeczywistego wydania obowiązuje udokumentowana kontrola wyników. ACRO dostarcza dodatkowy raport, a nie zgodę na eksport dowolnego pliku”. |
+| [U6](33-zrodlo-porownania-tre.md#u6--google-porównanie-dojrzałości): „mniej dojrzałego egress workflow niż Azure/AWS” | Brak metryki porównania, wersji i właściwego zakresu produktu. Cloud, konkretna instalacja TRE i usługa TEE to różne rzeczy. | „Zweryfikowano reguły VPC Service Controls; nie są workflow recenzji wyników. Dojrzałości wszystkich rozwiązań Google względem Azure/AWS nie mogę zweryfikować”. |
+| [U7](33-zrodlo-porownania-tre.md#u7--pytanie-o-praktyki): „Czy wykorzystuje wszystkie powszechnie stosowane praktyki programistyczne?” | Nie istnieje zamknięta, uniwersalna lista, której odhaczenie dowodzi bezpieczeństwa. | „Ocenić nazwane zagrożenia, niezmienniki, koszty i dowody dla tego wdrożenia. Wymagać traceability: wymaganie → punkt wymuszenia → test”. |
 
 Istotne komentarze: [długa analiza #33](https://github.com/xWuWux/wlb-golden-image/issues/33#issuecomment-5868214867),
 [postulat własności](https://github.com/xWuWux/wlb-golden-image/issues/33#issuecomment-7221209722),
@@ -148,12 +168,53 @@ uniwersalnym certyfikatem braku ujawnienia. Modele ML wymagają osobnej ścieżk
 zarządzanie danymi i zdolności operacyjne. [Wniosek] To lepsza struktura przeglądu niż sama
 lista funkcji storage. Zgodności całego WLB z SATRE w tym przeglądzie nie oceniono.
 
-## Kontynuacja: prostszy zakres i kryteria odbioru
+## Poza zakresem #392: propozycje kontynuacji #20/#33
 
-[Wniosek] Zachować obecny snapshot i manifest v1. Nie dopisywać `approved` do manifestu:
-walidator przyjmuje tylko `pending_review`. Zamiast nowego dużego stosu chmurowego najpierw
+[Wniosek] Zachować obecny snapshot i bajty manifestu v1. Nie dopisywać `approved` do
+**schematu v1**: jego walidator przyjmuje tylko `pending_review`. To rekomendacja
+kompatybilności, nie zakaz zaprojektowania osobnego schematu v2. Zamiast nowego dużego stosu chmurowego najpierw
 ustalić jeden protokół nadawania, jeden rejestr spraw i jeden adapter do zatwierdzonego celu.
 Wybór konkretnego portalu, silnika rejestru i transportu pozostaje otwarty.
+
+### Relacja do propozycji #393
+
+[Zgłoszenie #393](https://github.com/xWuWux/wlb-golden-image/issues/393) proponuje v2;
+[pierwszy komentarz](https://github.com/xWuWux/wlb-golden-image/issues/393#issuecomment-7278445847)
+rozwija ten projekt, a [kolejna krytyka](https://github.com/xWuWux/wlb-golden-image/issues/393#issuecomment-7278950856)
+preferuje osobny artefakt decyzji. Nie traktujemy propozycji jako już wdrożonego kontraktu.
+Model [ExportDecision](../../formal/ExportDecision.lean) określa semantykę atomowej decyzji
+i trwałej dyspozycji; **nie wybiera formatu pliku ani silnika rejestru**.
+
+| Wariant przyszłej implementacji | Konsekwencja i wymagany dowód |
+|---|---|
+| Niezmienny manifest v1 + osobny rejestr decyzji | [Wniosek] Preferowany: dotychczasowe digests manifestu pozostają użyteczne. Trzeba transakcyjnie zapisać decyzję i dyspozycję oraz związać je z request_id, projektem, manifestem i odbiorcą. Sam plik sidecar nie daje tej własności ani odporności na roota. |
+| Manifest v2 ze zmiennym stanem | [Wniosek] Możliwy po zaprojektowaniu wersjonowania, zachowania bazowego dowodu oraz migracji wszystkich czytników. Nowy czytnik akceptujący v1 nie oznacza, że stary czytnik zaakceptuje v2. Nadal wymagane są atomowa dyspozycja, serializacja decyzji i recovery. |
+
+[Wniosek] Przed implementacją #393 trzeba usunąć następujące luki w propozycji:
+
+- `validate_manifest(value)` może ocenić spójność pojedynczego dokumentu, lecz nie historię
+  przejść. Zapis decyzji musi porównywać poprzedni stan w tej samej transakcji/sekcji
+  krytycznej; dwa procesy nie mogą niezależnie zatwierdzić tej samej starej rewizji.
+- `temp+rename` dotyczy jednego pliku; deskryptor katalogu nie serializuje decyzji.
+  Trzeba wskazać punkt trwałego zatwierdzenia decyzji razem z dyspozycją oraz sposób
+  odzyskania po błędzie zapisu, audytu i restarcie. Samo wysłanie do loggera nie jest
+  potwierdzeniem zapisu w SIEM.
+- Pierwszy komentarz podaje dwie różne kolejności `published` i kopii. Należy odróżnić
+  przygotowanie stagingu od potwierdzonego odbioru; terminalny sukces przed kopią jest
+  błędny, a sukces kopii do stagingu nadal nie dowodzi odbioru. Utrata ACK wymaga uzgodnienia
+  stanu z odbiorcą, nie dopisania `published` na podstawie samego uruchomienia komendy.
+- Równość dwóch pól SHA w jednym zapisywalnym dokumencie nie uwierzytelnia zatwierdzającego.
+  Dowolny `--controller` i zmienne środowiskowe są deklaracją, nie niezależnym dowodem osoby.
+  Opcjonalna druga recenzja nie zastępuje wymaganej zgody Lidera i decyzji Kontrolera.
+- Zmiana bajtów manifestu zmienia `manifest_sha256` używany przez obecne verify/stage.
+  Sam hash bazowy bez zachowania weryfikowalnego bazowego dokumentu nie wystarczy do jego
+  późniejszej kontroli. Wariant v2 potrzebuje jawnego kontraktu dowodu i testów migracji.
+
+To są warunki przyszłej implementacji. #392 nie dodaje typów `Decision`/`Published`,
+zmiennych dual-review ani nowych poleceń produkcyjnych; nie rozstrzyga za właściciela
+wyboru formatu w #393.
+
+### Wybór zakresu #33 i przyszłe kryteria procesu
 
 | Decyzja o #33 | Konsekwencja | Stan w tej pracy |
 |---|---|---|
@@ -207,19 +268,34 @@ Nie są pomijane. Błąd setupu, crash lub zła treść kopii jest zwykłą pora
 poprawce nieoczekiwany sukces zatrzyma test (XPASS strict) i wymaga usunięcia odpowiedniego xfail.
 Dwa dodatnie testy kontrolne sprawdzają przyjęcie po temp+rename i odroczenie przy wzroście pliku.
 
-Wyniki na niezmienionym kodzie produkcyjnym:
+Wyniki na niezmienionym kodzie produkcyjnym śluzy, powtórzone 2026-12-01 po aktualizacji
+gałęzi do `64957a3` (pytest i Bats):
 
 - `pytest -q -rxX tests/unit/test_mover_readiness_counterexamples.py tests/unit/test_wlb_export_snapshot.py tests/unit/test_wlb_export_resolve.py`: **108 passed, 3 xfailed**.
 - `pytest --runxfail -q tests/unit/test_mover_readiness_counterexamples.py`: **3 failed, 2 passed** — zamierzone ujawnienie luk, nie wynik zielony.
 - `bats tests/unit/wlb-sluza-out-mover.bats tests/unit/wlb-export.bats`: **45/45 passed**.
 - Ruff check/format nowego pliku: zaliczone.
 
-Lokalne narzędzia: Python 3.12, pytest 9.2.0, Hypothesis 6.170.26 (importowany przez conftest),
-Bats 1.13.0. W środowisku roboczym ustawiono TMPDIR/BATS_TMPDIR na istniejący, kanoniczny
+Wersje są przypisane do środowiska, a nie wspólne dla wszystkich uruchomień:
+
+| Środowisko | Wersje i pochodzenie |
+|---|---|
+| Lokalny venv autora, ponownie sprawdzony 2026-12-01 | Python 3.12.14, pytest 9.2.0, Hypothesis 6.170.26 (importowany przez conftest); Bats 1.13.0 |
+| Środowisko recenzenta | [Niezweryfikowane niezależnie] Hypothesis 6.170.17 według [recenzji](https://github.com/xWuWux/wlb-golden-image/pull/392#issuecomment-7277881742); brak dostępu do tego środowiska |
+
+Polecenie kontroli w aktywnym venv: `python -c 'import sys, pytest, hypothesis; print(sys.version); print(pytest.__version__); print(hypothesis.__version__)'`.
+Nie zamieniamy historycznego wyniku autora wersją pochodzącą z innego środowiska.
+W środowisku roboczym ustawiono TMPDIR/BATS_TMPDIR na istniejący, kanoniczny
 katalog. Pierwsza próba Bats z `..` w ścieżce tymczasowej dała osiem odmów `unsafe_entry`
 w resolverze; po ustawieniu kanonicznej ścieżki wszystkie 45 testów przeszło. Nie zmieniano
-resolvera ani testów, by obejść to sprawdzanie. Nie wykonano pełnego CI, KVM, Lean ani
-pomiaru obciążenia aplikacji w tej sesji. Wyniki nie stanowią odbioru produkcyjnego.
+resolvera ani testów, by obejść to sprawdzanie. Pełnego CI, KVM, Lean ani pomiaru obciążenia
+aplikacji nie wykonano lokalnie. Wyniki nie stanowią odbioru produkcyjnego.
+
+Zdalny przebieg [CI #1418](https://github.com/xWuWux/wlb-golden-image/actions/runs/46418967298)
+dla `64957a3` ma wynik success. Późniejszy [CI #1420](https://github.com/xWuWux/wlb-golden-image/actions/runs/46422346053)
+dla tego samego SHA ma failure: joby security i flaky-detect zakończyły instalację zależności
+błędem połączenia/HTTP 503 do repozytoriów Ubuntu; testy jednostkowe zostały pominięte.
+To zapis historii konkretnych przebiegów, nie wynik CI dla kolejnych commitów tego PR-a.
 
 Kontrola `symbol_refs --scope docs --gate` zgłasza istniejące odwołanie `/var/tmp` w
 `docs/architektura/cykl-wydania-obrazu.md:156`; ten dokument i skaner są niezmienione względem
@@ -227,10 +303,10 @@ bazy. W tym środowisku `/var/tmp` jest niedostępne. Nie oznaczamy całego lint
 Generator mapy testów uruchomiono, lecz bez dostępnych metadanych zgłoszeń usuwał istniejące
 tytuły/statusy. Zachowano je i przeniesiono tylko nowy wpis #33 z jawnym oznaczeniem XFAIL.
 
-## Priorytety
+## Priorytety przyszłych prac — poza kryteriami odbioru #392
 
-1. **P1:** usunąć z aktualnego opisu nieudowodnione obietnice kompletności; opublikować
-   kontrprzykłady i rozdzielić gotowość producenta, integralność kopii oraz zgodę na wydanie.
+1. **P1:** skonsolidować opisy #20/#33, odwołując się do kontrprzykładów z tego PR-a;
+   rozdzielić gotowość producenta, integralność kopii oraz zgodę na wydanie.
 2. **P1:** zdefiniować kontrakt zgłoszenia #33 i wybrać A/B przed wdrożeniem nowej ścieżki;
    późniejszy recheck fuser i pełniejsza sygnatura są tylko ograniczeniem znanych okien.
 3. **P1:** zrealizować rejestr dwóch zgód i dyspozycji #20, tożsamość/projekt i kontrolowany
