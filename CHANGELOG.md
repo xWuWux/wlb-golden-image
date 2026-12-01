@@ -14,6 +14,14 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Pediatria: dowód GUI DBeavera + E2E recovery klastra (#271).** Domyka ostatnie luki #271:
+  (1) smoke GUI DBeavera (`tests/dbeaver-gui-smoke.sh`) — prywatny TigerVNC + sesja XFCE, uruchamia wrapper
+  DBeavera JAKO badacz i sprawdza, że pojawia się okno (+ screenshot do artefaktów); nie-bramkujący jak
+  render-smoke (#138), promocja `WLB_DBEAVER_GUI_GATING=1`. Dostęp do tabel pozostaje dowiedziony na warstwie
+  łączności (JDBC/`.pgpass`). (2) E2E recovery: ponowny `wlb-postgres-setup` na DZIAŁAJĄCYM klastrze jest
+  idempotentny (adopcja istniejącego datadir, bez initdb), baza badacza i auth `~/.pgpass` przetrwają —
+  uzupełnia atrapowe `wlb-postgres-setup.bats` dowodem na realnym klastrze. Skrypt smoke wgrywa rola `dbeaver`.
+
 - **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
   WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
   tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne

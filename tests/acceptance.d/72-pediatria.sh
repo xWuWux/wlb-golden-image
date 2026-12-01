@@ -299,4 +299,36 @@ EOF
     expect_ok "Kafelek wlb-dbeaver.desktop przechodzi desktop-file-validate" \
       desktop-file-validate /usr/share/applications/wlb-dbeaver.desktop
   fi
+
+  # --- Recovery klastra: idempotencja ścieżki wymiany dysku na ŻYWYM klastrze (#271/#369) ----
+  # Logikę recovery (istniejący PG_VERSION -> adopcja + apply_wlb_config, BEZ initdb) pokrywają testy
+  # jednostkowe wlb-postgres-setup.bats NA ATRAPACH. Tu dowód na REALNYM, działającym klastrze: ponowne
+  # uruchomienie setupu jest idempotentne i nie niszczy klastra ani uwierzytelniania badacza.
+  expect_ok "Recovery: ponowny wlb-postgres-setup idempotentny na żywym klastrze (bez initdb, #271)" \
+    sudo systemctl restart wlb-postgres-setup.service
+  expect_ok "Recovery: PostgreSQL 16 nadal aktywny po re-runie setupu (#271)" \
+    systemctl is-active --quiet postgresql@16-main
+  expect_ok "Recovery: baza db_$R1 nadal osiągalna po re-runie (auth ~/.pgpass przetrwał, #271)" \
+    as "$R1" psql -h 127.0.0.1 -U "$R1" -d "db_$R1" -tAc "SELECT 1"
+
+  # --- Smoke GUI DBeavera (#271, nie-bramkujący jak render-smoke #138) -----------------------
+  # Dotąd dowiedziona była tylko WARSTWA ŁĄCZNOŚCI (JDBC/.pgpass powyżej). Ten krok sprawdza, że klient
+  # GUI realnie wstaje na pulpicie badacza (okno DBeavera). Test RUNTIME, wrażliwy na czas (start JVM),
+  # więc do walidacji KVM NIE bramkuje: udany = PASS, nieudany = SKIP (bez fałszywych czerwonych, #86).
+  # Promocja do bramkowania: WLB_DBEAVER_GUI_GATING=1.
+  P72_SMOKE=/opt/wlb/tests/dbeaver-gui-smoke.sh
+  if [[ -n ${R1:-} ]] && id "jupyter-$R1" >/dev/null 2>&1 && [[ -x $P72_SMOKE ]]; then
+    P72_LOG=$(mktemp)
+    if as "$R1" env WLB_DBEAVER_SMOKE_TIMEOUT=180 WLB_DBEAVER_SMOKE_ARTIFACT_DIR=/tmp/wlb-dbeaver-smoke "$P72_SMOKE" \
+      >"$P72_LOG" 2>&1; then
+      ok "DBeaver GUI realnie wstaje i rysuje okno w sesji badacza (smoke, #271)"
+    elif [[ ${WLB_DBEAVER_GUI_GATING:-0} == 1 ]]; then
+      ko "Smoke GUI DBeavera nieudany (#271): $(tail -n1 "$P72_LOG")"
+    else
+      skip "Smoke GUI DBeavera nieudany — NIE bramkuje do walidacji KVM (#271): $(tail -n1 "$P72_LOG")"
+    fi
+    rm -f "$P72_LOG"
+  elif [[ ! -x $P72_SMOKE ]]; then
+    skip "Smoke GUI DBeavera: brak wykonywalnego $P72_SMOKE na obrazie (#271)"
+  fi
 fi

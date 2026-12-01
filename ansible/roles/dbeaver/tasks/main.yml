@@ -95,3 +95,17 @@
     insertafter: "^\\[Desktop Entry\\]"
     line: "NoDisplay=true"
     state: present
+
+# Katalog testów runtime tworzy też rola desktop (#138); zapewniamy go i tutaj, by rola dbeaver była
+# samowystarczalna. Źródło skryptu w repo (tests/) pozostaje kanoniczne — tu tylko kopia na obraz.
+- name: Katalog testów runtime na obrazie (#271)
+  ansible.builtin.file:
+    path: /opt/wlb/tests
+    state: directory
+    mode: "0755"
+
+- name: Smoke GUI DBeavera na obrazie (#271)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../tests/dbeaver-gui-smoke.sh"
+    dest: /opt/wlb/tests/dbeaver-gui-smoke.sh
+    mode: "0755"
