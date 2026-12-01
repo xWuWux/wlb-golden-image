@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# Adaptacyjna: standard biurowy pulpitu (#269, #270, #272) — LibreOffice Writer, czytnik PDF (evince)
-# i edytor tekstu (mousepad) na KAŻDYM flavorze z pulpitem (decyzja PO: Opcja A, bez wyjątku). Dotyczy też
+# Adaptacyjna: standard biurowy pulpitu (#269, #270, #272) — LibreOffice Writer, czytnik PDF (evince),
+# notatnik (mousepad) i edytor kodu w stylu Notepad++ (geany) na KAŻDYM flavorze z pulpitem
+# (decyzja PO: Opcja A, bez wyjątku). Dotyczy też
 # wlb-pediatria (#271): nakłada rolę `desktop`, która dostarcza ten sam zestaw biurowy. wlb-general jest
 # headless, więc nie dotyczy.
 if grep -qxE 'WLB_IMAGE_NAME=wlb-(memory|radiologia|histologia|pediatria)' /etc/wlb/image-release 2>/dev/null; then
@@ -62,4 +63,36 @@ with open(sys.argv[1], \"wb\") as f:
   expect_ok "Edytor tekstu mousepad obecny (binarka, #272)" test -x /usr/bin/mousepad
   expect_ok "Kafelek edytora tekstu w menu XFCE (org.xfce.mousepad.desktop, #272)" \
     test -f /usr/share/applications/org.xfce.mousepad.desktop
+
+  # Edytor kodu w stylu Notepad++ (geany, #272): binarka + stockowy wpis w menu „Applications" XFCE.
+  # Bez własnego kafelka (decyzja PO) — stockowy geany.desktop wystarcza. geany daje numerację linii,
+  # podświetlanie składni i zakładki, czego mousepad nie ma.
+  expect_ok "Edytor kodu geany obecny (binarka, #272)" test -x /usr/bin/geany
+  expect_ok "Wpis geany w menu Applications XFCE (geany.desktop, #272)" \
+    test -f /usr/share/applications/geany.desktop
+
+  # Hardening: edytor dostaje pliki od badacza, więc nie może być wektorem eskalacji uprawnień.
+  expect_ok "geany bez bitu setuid/setgid (#272)" \
+    bash -c '! test -u /usr/bin/geany && ! test -g /usr/bin/geany'
+
+  # Anty-eksfiltracja (#272): geany działa JAKO badacz, bez dodatkowych uprawnień, nie jest setuid
+  # i nie ma zapisu sieciowego — więc „Save/Save As" podlega prawom plików badacza. Testujemy
+  # confinement, który ogranicza KAŻDY zapis edytora (bez sterowania GUI). Kanały śluzy
+  # (/sluza-in, /sluza-out) pokrywa powierzchnia desktop w 46-kanaly-eksportu.sh — tu domykamy dane
+  # wejściowe /data-mart (tylko-odczyt) i katalogi systemowe. Każda odmowa ma kontrolę pozytywną.
+  if [[ -n ${R1:-} ]] && id "jupyter-$R1" >/dev/null 2>&1; then
+    # Kontrola: edytor jest użyteczny — zapis w HOME badacza działa.
+    # shellcheck disable=SC2016  # $HOME i $$ celowo rozwijane w bashu badacza, nie tu
+    expect_ok "geany/badacz: zapis w HOME działa (kontrola użyteczności, #272)" \
+      as "$R1" bash -c 'f="$HOME/.wlb-geany-smoke.$$"; : >"$f" && rm -f "$f"'
+    # Kontrola: /data-mart czytelny (dane wejściowe) — żeby odmowa zapisu niżej coś znaczyła.
+    expect_ok "geany/badacz: /data-mart czytelny (dane wejściowe, kontrola, #272)" \
+      as "$R1" test -r /data-mart
+    # Odmowa: nie da się wynieść kopii danych — zapis do /data-mart (tylko-odczyt) zabroniony i audytowany.
+    expect_fail "geany/badacz: zapis do /data-mart odmówiony — brak eksfiltracji kopii danych (#272)" \
+      as "$R1" touch /data-mart/.wlb-geany-exfil
+    # Odmowa: zapis poza strefę badacza (katalog systemowy) zabroniony.
+    expect_fail "geany/badacz: zapis do /etc odmówiony — brak wynoszenia poza strefę badacza (#272)" \
+      as "$R1" touch /etc/.wlb-geany-exfil
+  fi
 fi

@@ -14,6 +14,14 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Pulpit: edytor kodu `geany` (styl Notepad++) na każdym flavorze z pulpitem (#272).** Rola `desktop`
+  (jak Writer/evince/mousepad — #269/#270): numeracja linii, podświetlanie składni, zakładki; deps tylko
+  GTK3 (już w obrazie przez XFCE). Bez własnego kafelka — stockowy `geany.desktop` w menu „Applications".
+  Testy akceptacji (`41-biuro.sh`): binarka + wpis menu, brak setuid/setgid, oraz anty-eksfiltracja —
+  „Save/Save As" podlega confinementowi badacza (odmowa zapisu do `/data-mart` tylko-odczyt i do katalogów
+  systemowych; kontrole pozytywne: zapis w HOME i odczyt `/data-mart`). `mousepad` zostaje jako najlżejszy
+  notatnik. Kanały śluzy pokrywa powierzchnia desktop w `46-kanaly-eksportu.sh`.
+
 - **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
   WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
   tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne
