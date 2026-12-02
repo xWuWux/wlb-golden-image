@@ -5,7 +5,7 @@ wynikają z odczytu kodu, zgłoszeń, logów CI i opisanych testów. Nie mogę z
 zachowania docelowego CephFS, odzyskania działającej VM ani zapasu zasobów produkcji
 na podstawie dostępnych przebiegów.
 
-Stan przeglądu: 2026-12-01. Repozytorium: `xWuWux/wlb-golden-image`.
+Pierwotny przegląd: 2026-12-01; aktualizacja po recenzji #404: 2026-12-02. Repozytorium: `xWuWux/wlb-golden-image`.
 Pierwotnie oceniany HEAD #403: `2593b2d06f47fed5eb87a1bf76976287624a9e9b`.
 W trakcie przeglądu autor opublikował `31396a7ecc6c3f50b099ce498c9cb44dc2b64421`;
 następnie scalił dokumentacyjny PR #395 z main (HEAD #403: `8871c716bb84040a4f02f6bea4078ffc1fcd2003`).
@@ -37,7 +37,7 @@ blokujące; stub DNS dozwolony; trzy strict XFAIL kompletności śluzy pozostaj�
 |---|---|---|
 | P1, `qmp_fault.py:inject`, „re-emisja faz po reboocie” | Stary kod rozpoznaje tylko nazwę fazy. Bufor zawierający `accounts_created` i `hub_db_ready` z tego samego bootu wywołuje dwa resety. Ignorowanie powtórzonego `accounts_created` nie potwierdza nowego bootu. Regresja odtworzona. | „Każda iniekcja ma znany `boot_id`; następna faza musi pochodzić z bootu, w którym nie wykonano jeszcze resetu”. Zaimplementowane w kontynuacji. |
 | P1, `QmpClient.execute`, sukces po `return` | Pierwotny klient ignoruje wszystkie eventy i nie koreluje odpowiedzi identyfikatorem. Test atrapy potwierdza wysłanie polecenia, nie zdarzenie resetu. | Wymagać odpowiedzi z ID polecenia oraz `RESET` z `guest=false`, `reason=host-qmp-system-reset`, w dowolnej kolejności. Wyłączne gniazdo QMP jest warunkiem testu, bo event nie zawiera ID polecenia. Zaimplementowane. |
-| P1, `run`/`follow_lines`, odczyt od offsetu 0 | Niepusty log poprzedniego eksperymentu może wyzwolić reset nowej VM. Zmiana pliku lub obcięcie nie mają jawnej semantyki. | Nowy pusty log dla każdego eksperymentu; harness startuje przed zapisem gościa. Niepusty log na wejściu, zaobserwowana rotacja/obcięcie lub zniknięcie oznaczają błąd. Zaimplementowane. |
+| P1, `run`/`follow_lines`, odczyt od offsetu 0 | Niepusty log poprzedniego eksperymentu może wyzwolić reset nowej VM. Zmiana pliku lub obcięcie nie mają jawnej semantyki. | Harness tworzy nieistniejący log przez O_EXCL i zachowuje deskryptor; czytnik sprawdza jego device/inode od pierwszego odczytu. Każda istniejąca ścieżka jest błędem. [Testy](../../tests/unit/test_qmp_fault.py): `test_serial_swap_before_first_read_is_rejected`, `test_run_does_not_adopt_existing_serial_path`. Zmienione po recenzji #404. |
 | P1, `QmpClient.connect`, `follow_lines` | Timeout klienta był niezależny od czasu całego eksperymentu; ciągły strumień eventów może przedłużać pracę. Nieograniczone `read()` i bufor niedomkniętej linii powiększają pamięć. | Jeden skończony dodatni budżet czasu, sprawdzany również dla buforowanych eventów; odczyty i rekordy ograniczone do 64 KiB. Brak dowodu = kod 1, błędna konfiguracja = 2. Zaimplementowane. |
 | P2, `inject`, kontrola pustej listy wewnątrz `for` | Po ostatnim resecie pętla prosi iterator o jeszcze jedną linię, zanim zauważy pustą listę. Może czekać do timeoutu mimo zakończenia iniekcji. | Zwrócić wynik od razu po ostatnim potwierdzonym resecie. Regresja i poprawka w kontynuacji. |
 | P1, #400 „deterministycznie na znaczniku”, #403 „deterministycznie na danej fazie” | Obserwacja logu jest asynchroniczna: gość wykonuje dalsze instrukcje między emisją, odczytem i obsługą QMP. Znacznik nie jest barierą wykonania. | „Reset wyzwalany po zaobserwowaniu fazy. Dowód zawiera fazę, boot ID i potwierdzenie QMP; nie dowodzi dokładnego miejsca przerwania”. Do ścisłych granic osobny kontrolowany mechanizm synchronizacji w środowisku testowym; nie dodawać blokującej bariery do produkcji bez projektu. |
@@ -158,28 +158,27 @@ Nie zmieniono reguł zapory, kont, snapshotu śluzy ani polityki CVE.
 |---|---|
 | `emit_phase_marker` | Bash, `$1`: jedna z pięciu nazw faz. Lokalne `boot_id`: string odczytany z `/proc/sys/kernel/random/boot_id`, awaryjnie `unknown`; `marker`: string. Logger i konsola dostają ten sam format. Błąd konsoli pozostaje nieblokujący. |
 | Format | `WLB_FIRSTBOOT_PHASE=<phase> boot_id=<canonical UUID>`. Nie zmieniono znaczeń faz. `unknown` pozwala działać firstboot, ale jest błędem dowodu w harnessie. UUID nie jest sekretem ani uwierzytelnieniem. |
-| `parse_phase(line: str) -> str \| None` | Zachowana funkcja ekstrakcji nazwy; sam jej wynik nie jest dowodem resetu. |
-| `parse_marker(line: str) -> tuple[str, str] \| None` | Znana faza i kanoniczny UUID; zwykła linia → None; rozpoznany niepoprawny znacznik → `QmpError`. Stary format bez UUID nie jest akceptowany do iniekcji. |
-| `parse_crash_phases(raw: str) -> list[str]` | Lista niepusta, unikalna, tylko `VALID_PHASES: tuple[str, ...]`; błędne wartości → ValueError. Celowo odrzucono pusty eksperyment dający wcześniej sukces. |
+| `parse_marker(line: str) -> tuple[str, str] \| None` | Pełny rekord dopasowany przez `MARKER_RE: re.Pattern[str]`; raw, numeryczny timestamp kernela albo `wlb-firstboot:`. Znana faza i kanoniczny UUID; zwykła linia → None; rozpoznany niepoprawny znacznik → `QmpError`. Stary format bez UUID nie jest akceptowany do iniekcji. |
+| `parse_crash_phases(raw: str) -> list[str]` | Lista niepusta, unikalna, tylko `VALID_PHASES: tuple[str, ...]`; błędne wartości → ValueError. `done_written` tylko na końcu. Fazy wcześniejsze mogą wystąpić w dowolnej kolejności między różnymi bootami. Pusty eksperyment jest błędem. |
 | `positive_seconds(raw: str) -> float` | Dodatnia skończona liczba; odrzuca 0, ujemne, NaN, infinity, tekst nienumeryczny. |
 | `QmpClient(sock: socket.socket, deadline: float)` | `deadline` to absolutny czas `time.monotonic()`. `_buf: bytes`, `_command_id: int`, `_deadline: float`. Jeden oczekujący request, tylko kontrolowane komendy capabilities/reset. |
 | `connect(path: str, timeout: float=30.0) -> QmpClient` | Timeout obejmuje connect, greeting i capabilities. Błąd zamyka socket. `run` przekazuje pozostały budżet eksperymentu. |
 | `_remaining() -> float`, `_read_json() -> dict` | Pozostały czas lub QmpError; odczyt obiektu JSON z ograniczeniem rekordu. Niepoprawny JSON/EOF/brak czasu to brak dowodu, nie sukces. |
 | `execute(command: str, *, require_reset: bool=False) -> dict` | Integer ID rośnie w ramach połączenia. Tylko dopasowana odpowiedź; gdy require_reset=True dodatkowo poprawny host RESET. `system_reset() -> None` ustawia tę flagę. `close() -> None` zamyka zasób. |
 | `MAX_RECORD_BYTES: int = 65536` | Limit pojedynczej linii serial i QMP; małe, oczekiwane rekordy kontrolne. Przekroczenie kończy eksperyment błędem, zamiast dowolnego wzrostu bufora. |
-| `follow_lines(path: str, deadline: float, poll: float=0.2) -> Iterator[str]` | `pos: int`, `pending: bytes`, `identity: tuple[int,int] \| None` dla device/inode. Czeka na utworzenie logu, odczytuje porcjami, oddaje pełne linie. Zaufany log append-only jest warunkiem, nie własnością wymuszaną na innych procesach. |
+| `follow_lines(path: str, deadline: float, poll: float=0.2, *, expected: SerialIdentity \| None=None) -> Iterator[str]` | `pos: int`, `pending: bytes`, `SerialIdentity = tuple[int,int]` dla device/inode, `identity` inicjalizowane przez `expected`. W `run` expected jest obowiązkowo przekazywane, FD pozostaje otwarty. Czytnik bez expected może czekać na plik. Poll musi być dodatni i skończony. Zaufany log append-only jest warunkiem, nie własnością wymuszaną na innych procesach. |
 | `inject(lines: Iterable[str], phases: list[str], reset: Callable[[],None]) -> list[str]` | `reset_boots: set[str]`, `pending: list[str]`. Callback musi rzucać przy braku dowodu. Jedna iniekcja na boot; zwrot pustej listy natychmiast po ostatniej iniekcji. Zwrócona lista niepusta oznacza niewykonane fazy. |
-| `run(serial: str, qmp_socket: str, phases: list[str], timeout: float) -> int` | 0 = potwierdzono wszystkie iniekcje, 1 = brak dowodu/błąd I/O/timeout, 2 = błędna konfiguracja. Nie sprawdza recovery. |
+| `run(serial: str, qmp_socket: str, phases: list[str], timeout: float) -> int` | 0 = potwierdzono wszystkie iniekcje, 1 = brak dowodu/błąd I/O/timeout, 2 = błędna konfiguracja. Tworzy log 0600 przez O_EXCL; emituje `serial ready` po fstat. Nie sprawdza rebootu/recovery; pozostawia log jako dowód. |
 | `main(argv: list[str] \| None=None) -> int` | Zachowuje CLI/env: `WLB_SERIAL_LOG`, `WLB_QMP_SOCKET`, `WLB_CRASH_PHASES`, `WLB_CRASH_TIMEOUT`. Domyślnie dwie fazy `accounts_created,hub_db_ready`, 600 s. Żadnej nowej zmiennej środowiskowej. |
 
 Ograniczenia: wymagane pole `RESET.reason` jest dostępne w QEMU od 4.0; brak pola
 oznacza błąd, nie ciche osłabienie dowodu. Harness wymaga zaufanego logu i wyłącznego
 kontrolera QMP. Obcięcie i ponowny zapis ponad poprzedni offset między odczytami
-nie musi zostać wykryte. Orkiestrator etapu 2 musi utworzyć świeży log i potwierdzić
-gotowość harnessu przed uruchomieniem zapisu gościa. Sam proces uruchomiony „w tle”
+nie musi zostać wykryte. Orkiestrator etapu 2 musi podać nową, nieistniejącą ścieżkę w zaufanym katalogu
+i poczekać na `qmp_fault: serial ready` przed uruchomieniem zapisu gościa. Sam proces uruchomiony „w tle”
 nie stanowi takiej bariery. Nie wdrożono jeszcze tego orkiestratora.
 
-## Weryfikacja tej kontynuacji
+## Weryfikacja pierwotnej wersji z 2026-12-01
 
 - Sześć nowych regresji uruchomionych na pierwotnym harnessie zakończyło się błędem:
   stare fazy jednego bootu, dodatkowy odczyt po ostatnim resecie, znacznik bez boot ID,
@@ -209,6 +208,81 @@ shellcheck ansible/roles/lab_config/files/wlb-firstboot tests/unit/wlb-firstboot
 shfmt -d -i 2 -ci ansible/roles/lab_config/files/wlb-firstboot
 git diff --check
 ```
+
+## Aktualizacja po recenzji #404 — 2026-12-02
+
+[Wniosek] Recenzja jest częściowo zasadna. Poniżej rozdzielono odtworzone usterki,
+zmiany kontraktu i zalecenia, których nie uzasadnia aktualny kod.
+
+Korekta: Wcześniej przedstawiłem niezweryfikowane twierdzenie. Było ono nieprawidłowe
+i powinno zostać oznaczone. Chodzi o zbyt szerokie „odrzuca stary log”: wcześniejszy
+test pokrywał log istniejący przed `run`, ale nie podmianę przed pierwszym odczytem.
+
+| Cytat z recenzji / stan | Ocena i konkretna decyzja | Dowód |
+|---|---|---|
+| „wyścig TOCTOU” — poprawione | O_EXCL, odczyt tożsamości przed dopuszczeniem producenta, utrzymany FD do końca eksperymentu. To nie ochrona przed złośliwym autorem tego samego pliku; katalog i producent są zaufane. | [test_qmp_fault.py](../../tests/unit/test_qmp_fault.py): `test_serial_swap_before_first_read_is_rejected`, `test_run_does_not_adopt_existing_serial_path`, `test_run_creates_log_before_writer_and_reports_injection_only` |
+| „Jedna faza nie dowodzi nowego bootu” — doprecyzowanie, wariant C | Zgadza się, ale dotychczasowy kontrakt potwierdzał iniekcję, nie końcowy reboot. Dwie fazy też nie dowodzą rebootu po ostatnim resecie. Wynik jawnie mówi `reboot and recovery not verified`; nie dodano trybu `require_reboot`. Wariant A ogranicza prawidłowe pojedyncze próby, B wymaga innego dowodu po `done_written` i rozszerza zakres o E2E. | `test_last_reset_does_not_consume_another_line`, `test_run_creates_log_before_writer_and_reports_injection_only` |
+| „Parser akceptuje marker w środku dowolnej linii” — poprawione | Jeden parser fullmatch; usunięto nieużywaną poza testami funkcję `parse_phase`. Nieznany envelope, dwa markery, echo i dodatkowa treść to błąd dowodu. Dodano zgodność katalogu faz z emitterami produkcyjnymi. | `test_marker_rejects_embedded_or_ambiguous_evidence`, `test_marker_accepts_only_supported_envelopes`, `test_phase_catalog_matches_production_emitters` |
+| „walidować indeksy … ściśle rosnące” — częściowo odrzucone | `done_written` przed następną fazą odrzucamy. Rosnąca kolejność całej listy nie wynika z algorytmu: każdy następny cel dotyczy innego bootu. Brak dowodu, że ogólna blokada jest potrzebna. | `test_done_written_cannot_precede_another_requested_phase`, `test_reverse_phase_order_can_target_separate_boots` (model algorytmu, nie dowód realnego rebootu) |
+| „MAX_BUFFER_BYTES = 2 * MAX_RECORD_BYTES” — odrzucone | Czytnik nie robi recv, gdy ma pełny rekord; recv pobiera najwyżej 4096 B. Obecny limit jest kontrolowany po każdym odczycie. Dopisano test krótkich rekordów przed zbyt dużym, zamiast drugiej redundantnej stałej. | `test_many_short_qmp_records_do_not_hide_oversized_record` przechodzi również na ocenianej wersji. |
+| „TIMEOUT … także przy EOF serialu” — niepotwierdzone w `run` | `follow_lines` śledzi tymczasowy EOF i kończy generator dopiero przy deadline; brak linii nie kończy eksperymentu natychmiast. Zmieniono tekst diagnostyczny na `deadline reached; unreached phases`. | Istniejące `test_follow_lines_yields_complete_lines`, `test_follow_lines_tolerates_missing_file` |
+| „poll > 0” — poprawione | Walidacja odrzuca 0, liczby ujemne, NaN i infinity; brak cichego korygowania błędnej konfiguracji. | `test_follow_lines_rejects_invalid_poll` |
+| „zmiana schematu … bez testu konsumenta” — dodano próbki | Reguła 100116 jest w `observability/siem/wazuh/wlb_rules.xml` i dopasowuje `wlb.app`. Nie ma w niej zakotwiczenia końca starej linii. Zachowano pojedynczy rekord z boot_id. Dodano syntetyczne próbki root oraz podszycia UID 10000 do istniejącego prawdziwego wazuh-logtest w etapie 3.5. Zewnętrznych modyfikacji SIEM nie mogę zweryfikować. | [siem-sample.log](../../tests/fixtures/siem-sample.log), [reguła](../../observability/siem/wazuh/wlb_rules.xml), [wywołanie CI](../../ci/observability.sh) |
+| „dwa testy Unix … jeśli … deselectowane” — rozstrzygnięte artefaktem | JUnit dla run 46880150181 zawiera 42 przypadki QMP, w tym oba testy Unix bez failure/error/skipped. Nie dodano drugiego uruchomienia tych samych testów w workflow. | Artefakt `test-reports` ID 15603389599, `pytest.xml`: `test_qmp_client_handshake_and_reset`, `test_qmp_client_raises_on_error_response` |
+| „CI czerwone”, „Draft” — opis nieaktualny | Run 46880150181 dla 7acbfd8 zakończył się success, w tym 5a, integracja general i ready. PR jest skierowany do main i nie jest draftem. Opis trzeba odnieść do bieżącego SHA; zielony przebieg sprzed poprawek nie zatwierdza nowego commita. | [run 46880150181](https://github.com/xWuWux/wlb-golden-image/actions/runs/46880150181) |
+| „mapa edytowana ręcznie; brak CHANGELOG” — poprawione | Pełna regeneracja skryptem `--offline`, z zachowaniem nazw/statusów z poprzedniej mapy jako cache, nie bieżącego stanu GitHuba. Dodano CHANGELOG. Nowy globalny gate `--check` pozostaje poza tym PR: wymaga polityki daty i kompletności metadanych. | [test_mapa_testy.py](../../tests/unit/test_mapa_testy.py), `python3 ci/mapa-testy.py --offline` |
+| „Dokument … osobny deliverable” — pozostawiony z jawnym statusem | Użytkownik zamówił analizę i kod; dokument pozostaje. Ta tabela oddziela wdrożone zmiany od odrzuconych sugestii i E2E. Osobny PR zmniejszyłby diff kodu, ale rozdzieliłby dostarczony kontekst. To wybór redakcyjny, nie luka wykonania. | Niniejsza sekcja i nazwy testów w tabeli |
+
+Dodatkowy interfejs generatora: `cached_issues(path: str = DOC) ->
+tuple[dict[int, str], dict[int, str]]` odczytuje wyłącznie display metadata poprzedniej
+mapy; brak pliku daje dwa puste słowniki. `main(argv: list[str] | None = None) -> None`
+obsługuje `--offline` (`bool`, domyślnie false). Offline nie pyta GitHuba, nie pomija
+nowych numerów z testów i nie ogłasza aktualności zachowanych statusów. Brak dostępu
+przez gh automatycznie używa tego samego cache. Nie dodano zmiennych środowiskowych.
+
+### Wyniki i odtwarzanie
+
+- Nowe scenariusze na `7acbfd8`: 14 failed / 1 passed w wybranym zestawie 15 przypadków;
+  trailing text już był odrzucany. Po zmianie wszystkie 15 przechodzi.
+- Cały moduł QMP: 59 przypadków; lokalnie 57 passed, dwa testy socket nadal EPERM.
+- QMP + generator mapy + kontrakty obserwowalności/Wazuh: **99 passed, 2 deselected**.
+  Statyczny kontrakt, Ruff i formatowanie przeszły. Nowe próbki prawdziwego Wazuh wymagają CI.
+- Ponownie odtworzono sześć pierwotnych regresji na `8871c71`: wszystkie sześć failed.
+  Lista: `test_buffered_phases_from_previous_boot_do_not_trigger_reset`,
+  `test_last_reset_does_not_consume_another_line`,
+  `test_marker_without_boot_identity_is_not_reset_evidence`,
+  `test_old_serial_log_is_not_replayed`,
+  `test_changed_serial_log_is_not_replayed[False]` oraz `[True]`.
+- Nie wykonano lokalnego QEMU/KVM E2E. Test producenta piszącego po gotowości używa
+  kontrolowanej atrapy QMP; nie jest testem bootu VM. Nie zamyka etapu 2 #400.
+
+Porównanie testów z historycznym harnessiem bez zmiany kodu roboczego:
+
+```sh
+python3 - <<'PYTEST'
+import subprocess, sys, types
+import pytest
+source = subprocess.check_output(["git", "show", "8871c71:tests/lib/qmp_fault.py"])
+module = types.ModuleType("qmp_fault")
+sys.modules["qmp_fault"] = module
+exec(compile(source, "8871c71:tests/lib/qmp_fault.py", "exec"), module.__dict__)
+raise SystemExit(pytest.main(["-q", "tests/unit/test_qmp_fault.py", "-k",
+    "test_buffered_phases_from_previous_boot_do_not_trigger_reset or "
+    "test_last_reset_does_not_consume_another_line or "
+    "test_marker_without_boot_identity_is_not_reset_evidence or "
+    "test_old_serial_log_is_not_replayed or test_changed_serial_log_is_not_replayed"]))
+PYTEST
+# Oczekiwane: 6 failed na baseline; te same selektory bez podmiany modułu: 6 passed.
+```
+
+[Wniosek] Źródła ponownie sprawdzone przy tej recenzji: QMP spec/reference rozdzielają
+odpowiedź, RESET i stan gościa; `open(2)` dokumentuje O_EXCL i trwałość tożsamości
+otwartego FD; CrashMonkey/ACE bada odzysk stanu po awarii; AWS FIS definiuje warunki
+zatrzymania przez metryki usługi. Z tych wzorców wynika potrzeba osobnych dowodów
+iniekcji, bootu i poprawnego stanu aplikacji, nie potrzeba dodania wszystkich
+proponowanych przełączników do jednego harnessu.
+Źródła: [open(2)](https://man7.org/linux/man-pages/man2/open.2.html), pozostałe linki
+w sekcji badań powyżej. Nie są to wyniki eksperymentów na WLB.
 
 ## Priorytety odbioru
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Bounded QMP fault injection for firstboot (#400).
 
-Start BEFORE QEMU writes to a fresh serial log. A marker selects an observed phase,
+Start BEFORE QEMU writes; the harness exclusively creates a new serial log (0600).
+The parent directory must be trusted. Wait for "serial ready" before starting the
+writer; it must open this same inode and must not replace the path. A marker selects an observed phase,
 not an exact instruction boundary: the guest continues until QEMU handles reset.
 Each injection requires both a matching command reply and a host RESET event.
 Subsequent phases must belong to a different kernel boot_id. Success confirms
@@ -23,6 +25,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import socket
 import sys
 import time
@@ -31,6 +34,11 @@ from uuid import UUID
 
 PHASE_PREFIX = "WLB_FIRSTBOOT_PHASE="
 MAX_RECORD_BYTES = 64 * 1024
+SerialIdentity = tuple[int, int]  # st_dev, st_ino; retained FD prevents inode reuse.
+MARKER_RE = re.compile(
+    r"(?:\[[ \t]*[0-9]+(?:\.[0-9]+)?\][ \t]+|wlb-firstboot:[ \t]+)?"
+    r"WLB_FIRSTBOOT_PHASE=(?P<phase>[a-z0-9_]+)[ \t]+boot_id=(?P<boot>[0-9a-f-]+)"
+)
 VALID_PHASES: tuple[str, ...] = (
     "accounts_created",
     "firewall_phase1_locked",
@@ -40,22 +48,14 @@ VALID_PHASES: tuple[str, ...] = (
 )
 
 
-def parse_phase(line: str) -> str | None:
-    """Return the first token following the last marker prefix, or None."""
-    idx = line.rfind(PHASE_PREFIX)
-    rest = line[idx + len(PHASE_PREFIX) :].strip() if idx >= 0 else ""
-    return rest.split()[0] if rest else None
-
-
 def parse_marker(line: str) -> tuple[str, str] | None:
-    """Require a known phase and canonical kernel boot UUID; legacy markers fail."""
-    phase = parse_phase(line)
-    if phase is None:
+    """Match one complete serial record; reject echoed/ambiguous/legacy markers."""
+    if PHASE_PREFIX not in line:
         return None
-    fields = line[line.rfind(PHASE_PREFIX) :].split()
-    if phase not in VALID_PHASES or len(fields) != 2 or not fields[1].startswith("boot_id="):
-        raise QmpError("phase marker lacks a valid boot_id")
-    boot = fields[1].removeprefix("boot_id=")
+    match = MARKER_RE.fullmatch(line.removesuffix("\n").removesuffix("\r"))
+    if match is None or match["phase"] not in VALID_PHASES:
+        raise QmpError("invalid or ambiguous phase marker")
+    phase, boot = match["phase"], match["boot"]
     try:
         valid = str(UUID(boot)) == boot
     except ValueError:
@@ -73,6 +73,8 @@ def parse_crash_phases(raw: str) -> list[str]:
         raise ValueError(f"nieznane fazy w WLB_CRASH_PHASES: {unknown}")
     if not phases or len(phases) != len(set(phases)):
         raise ValueError("phases must be nonempty and unique")
+    if "done_written" in phases[:-1]:
+        raise ValueError("done_written must be last: firstboot skips subsequent boots")
     return phases
 
 
@@ -176,11 +178,14 @@ class QmpClient:
             self._sock.close()
 
 
-def follow_lines(path: str, deadline: float, poll: float = 0.2) -> Iterator[str]:
+def follow_lines(
+    path: str, deadline: float, poll: float = 0.2, *, expected: SerialIdentity | None = None
+) -> Iterator[str]:
     """Follow a single append-only log with bounded reads, lines and elapsed time."""
+    poll = positive_seconds(str(poll))
     pos = 0
     pending = b""
-    identity: tuple[int, int] | None = None
+    identity = expected
     while time.monotonic() < deadline:
         try:
             with open(path, "rb") as fh:
@@ -212,7 +217,7 @@ def follow_lines(path: str, deadline: float, poll: float = 0.2) -> Iterator[str]
 
 
 def inject(lines: Iterable[str], phases: list[str], reset: Callable[[], None]) -> list[str]:
-    """Reset each requested phase in a distinct boot; return unmet phases on EOF."""
+    """Confirm injections in distinct source boots; do not wait for final reboot/recovery."""
     pending = parse_crash_phases(",".join(phases))
     reset_boots: set[str] = set()
     for line in lines:
@@ -232,7 +237,7 @@ def inject(lines: Iterable[str], phases: list[str], reset: Callable[[], None]) -
 
 
 def run(serial: str, qmp_socket: str, phases: list[str], timeout: float) -> int:
-    """Run before the guest starts writing; fail on stale log or missing evidence."""
+    """Exclusively create the log before the writer starts; confirm injections only."""
     try:
         phases = parse_crash_phases(",".join(phases))
         timeout = positive_seconds(str(timeout))
@@ -252,15 +257,23 @@ def run(serial: str, qmp_socket: str, phases: list[str], timeout: float) -> int:
             client.close()
 
     try:
-        if os.path.exists(serial) and os.path.getsize(serial) != 0:
-            raise QmpError("serial log must be fresh; start the harness before the guest")
-        remaining = inject(follow_lines(serial, deadline), phases, reset)
-        if remaining:
-            raise QmpError(f"TIMEOUT, unreached phases: {remaining}")
+        # Retain this descriptor throughout the experiment so an unlinked inode
+        # cannot be reused while follow_lines validates the path's identity.
+        with os.fdopen(os.open(serial, os.O_RDONLY | os.O_CREAT | os.O_EXCL, 0o600), "rb") as owned:
+            stat = os.fstat(owned.fileno())
+            expected: SerialIdentity = (stat.st_dev, stat.st_ino)
+            print(f"qmp_fault: serial ready dev={expected[0]} ino={expected[1]}", flush=True)
+            remaining = inject(follow_lines(serial, deadline, expected=expected), phases, reset)
+            if remaining:
+                # follow_lines follows temporary EOF; it ends only at deadline.
+                raise QmpError(f"deadline reached; unreached phases: {remaining}")
+    except FileExistsError:
+        print("qmp_fault: serial path already exists; use a new path per experiment", file=sys.stderr)
+        return 1
     except (OSError, QmpError) as exc:
         print(f"qmp_fault: {exc}", file=sys.stderr)
         return 1
-    print("qmp_fault: all injections confirmed; recovery not checked", flush=True)
+    print("qmp_fault: all injections confirmed; reboot and recovery not verified", flush=True)
     return 0
 
 

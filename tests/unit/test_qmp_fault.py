@@ -23,25 +23,10 @@ sys.path.insert(0, str(REPO_ROOT / "tests" / "lib"))
 import qmp_fault  # noqa: E402
 
 
-# --- parse_phase -----------------------------------------------------------------------
-@pytest.mark.parametrize(
-    ("line", "expected"),
-    [
-        ("WLB_FIRSTBOOT_PHASE=accounts_created", "accounts_created"),
-        ("[  12.345678] WLB_FIRSTBOOT_PHASE=hub_db_ready", "hub_db_ready"),
-        ("wlb-firstboot: WLB_FIRSTBOOT_PHASE=done_written\r", "done_written"),
-        (
-            "Nov 30 12:00:00 vm wlb-firstboot[42]: WLB_FIRSTBOOT_PHASE=firewall_phase2_open extra",
-            "firewall_phase2_open",
-        ),
-        ("zwykła linia logu bez znacznika", None),
-        ("WLB_FIRSTBOOT_PHASE=", None),
-        ("", None),
-    ],
-)
-def test_parse_phase(line: str, expected: str | None) -> None:
+@pytest.mark.parametrize("line", ["zwykła linia logu", "", "wlb-firstboot: configuring"])
+def test_parse_marker_ignores_nonmarkers(line: str) -> None:
     # #400
-    assert qmp_fault.parse_phase(line) == expected
+    assert qmp_fault.parse_marker(line) is None
 
 
 # --- parse_crash_phases ----------------------------------------------------------------
@@ -374,3 +359,152 @@ def test_invalid_timeout_environment_is_configuration_error(monkeypatch: pytest.
     # #400
     monkeypatch.setenv("WLB_CRASH_TIMEOUT", "not-a-number")
     assert qmp_fault.main([]) == 2
+
+
+# --- Review regressions (#400) ------------------------------------------------
+@pytest.mark.parametrize("prefix", ["", "[  12.345] ", "wlb-firstboot: "])
+def test_marker_accepts_only_supported_envelopes(prefix: str) -> None:
+    # #400
+    assert qmp_fault.parse_marker(prefix + marker("accounts_created") + "\r\n") == ("accounts_created", BOOT_A)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "error: " + marker("accounts_created"),
+        "+ echo " + marker("accounts_created"),
+        marker("accounts_created") + " " + marker("hub_db_ready"),
+        marker("accounts_created") + " trailing",
+        "[not a timestamp] " + marker("accounts_created"),
+        marker("accounts_created") + "\n" + marker("hub_db_ready"),
+    ],
+)
+def test_marker_rejects_embedded_or_ambiguous_evidence(line: str) -> None:
+    # #400
+    with pytest.raises(qmp_fault.QmpError):
+        qmp_fault.parse_marker(line)
+
+
+def test_done_written_cannot_precede_another_requested_phase() -> None:
+    # #400
+    with pytest.raises(ValueError, match="done_written"):
+        qmp_fault.parse_crash_phases("done_written,accounts_created")
+
+
+def test_reverse_phase_order_can_target_separate_boots() -> None:
+    # #400: phase order within a boot does not order separate experiments.
+    phases = qmp_fault.parse_crash_phases("hub_db_ready,accounts_created")
+    calls: list[str] = []
+    assert (
+        qmp_fault.inject(
+            [marker("hub_db_ready"), marker("accounts_created", BOOT_B)], phases, lambda: calls.append("reset")
+        )
+        == []
+    )
+    assert calls == ["reset", "reset"]
+
+
+def test_phase_catalog_matches_production_emitters() -> None:
+    # #400
+    import re
+
+    source = (REPO_ROOT / "ansible/roles/lab_config/files/wlb-firstboot").read_text()
+    assert tuple(re.findall(r"^emit_phase_marker ([a-z0-9_]+)$", source, re.M)) == qmp_fault.VALID_PHASES
+
+
+def test_serial_swap_before_first_read_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # #400: reproduce the window between run's admission and the first read.
+    log = tmp_path / "serial"
+    follow = qmp_fault.follow_lines
+    resets: list[str] = []
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        qmp_fault.QmpClient,
+        "connect",
+        lambda *a, **k: SimpleNamespace(system_reset=lambda: resets.append("reset"), close=lambda: None),
+    )
+
+    def swap(*args, **kwargs):
+        if log.exists():
+            log.rename(tmp_path / "retained-original")
+        log.write_text(marker("accounts_created") + "\n")
+        yield from follow(*args, **kwargs)
+
+    monkeypatch.setattr(qmp_fault, "follow_lines", swap)
+    assert qmp_fault.run(str(log), "unused", ["accounts_created"], 1) == 1
+    assert resets == []
+
+
+@pytest.mark.parametrize("existing", ["empty", "symlink"])
+def test_run_does_not_adopt_existing_serial_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: str
+) -> None:
+    # #400
+    log = tmp_path / "serial"
+    if existing == "empty":
+        log.touch()
+    else:
+        log.symlink_to(tmp_path / "missing-target")
+    monkeypatch.setattr(qmp_fault, "follow_lines", lambda *a, **k: pytest.fail("adopted existing path"))
+    assert qmp_fault.run(str(log), "unused", ["accounts_created"], 1) == 1
+
+
+def test_run_creates_log_before_writer_and_reports_injection_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    # #400: controlled producer, not a QEMU/guest recovery test.
+    from types import SimpleNamespace
+
+    log = tmp_path / "serial"
+    follow = qmp_fault.follow_lines
+    resets: list[str] = []
+    closed: list[bool] = []
+    monkeypatch.setattr(
+        qmp_fault.QmpClient,
+        "connect",
+        lambda *a, **k: SimpleNamespace(system_reset=lambda: resets.append("reset"), close=lambda: closed.append(True)),
+    )
+
+    def writer(*args, **kwargs):
+        stat = log.stat()
+        assert (stat.st_dev, stat.st_ino) == kwargs["expected"]
+        assert stat.st_mode & 0o777 == 0o600
+        # Model the existing-file open used by a controlled serial writer.
+        log.write_text(marker("done_written") + "\n")
+        yield from follow(*args, **kwargs)
+
+    monkeypatch.setattr(qmp_fault, "follow_lines", writer)
+    assert qmp_fault.run(str(log), "unused", ["done_written"], 1) == 0
+    assert resets == ["reset"] and closed == [True]
+    output = capsys.readouterr().out
+    assert "serial ready" in output
+    assert "reboot and recovery not verified" in output
+    assert log.exists()  # Preserve evidence after completion.
+
+
+@pytest.mark.parametrize("poll", [0, -1, float("nan"), float("inf")])
+def test_follow_lines_rejects_invalid_poll(tmp_path: Path, poll: float) -> None:
+    # #400
+    with pytest.raises(ValueError, match="positive"):
+        list(qmp_fault.follow_lines(str(tmp_path / "missing"), time.monotonic() + 0.01, poll=poll))
+
+
+def test_many_short_qmp_records_do_not_hide_oversized_record() -> None:
+    # #400: test existing receive bound; no new MAX_BUFFER_BYTES is necessary.
+    class ChunkSocket:
+        payload = b'{"event":"STOP"}\n' * 1000 + b"x" * (qmp_fault.MAX_RECORD_BYTES + 1) + b"\n"
+
+        def settimeout(self, value):
+            pass
+
+        def recv(self, size):
+            chunk, self.payload = self.payload[:size], self.payload[size:]
+            return chunk
+
+    client = qmp_fault.QmpClient(ChunkSocket(), time.monotonic() + 1)
+    for _ in range(1000):
+        assert client._read_json() == {"event": "STOP"}
+        assert len(client._buf) <= qmp_fault.MAX_RECORD_BYTES + 4096
+    with pytest.raises(qmp_fault.QmpError, match="too large"):
+        client._read_json()

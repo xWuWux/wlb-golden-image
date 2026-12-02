@@ -14,6 +14,11 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Harness QMP (#400/#404):** znaczniki firstboot zawierają `boot_id`; iniekcja wymaga ID odpowiedzi
+  i hostowego `RESET`. Harness tworzy log wyłącznie (`O_EXCL`), kontroluje inode przed odczytem,
+  waliduje pełny rekord i końcową pozycję `done_written`. Wynik nie potwierdza rebootu ani recovery.
+  Dodano regresje, próbki konsumenta Wazuh i regenerację mapy `--offline` z zachowaniem metadanych.
+
 - **Dokumentacja: `docs/sluza-kontroler.md` — podręcznik Kontrolera eksportu (output checker).** Rola i
   rozdział obowiązków, słowniczek + mapa katalogów, ingress/egress ze statusem wdrożenia, kryteria decyzji
   merytorycznej (SDC: identyfikatory bezpośrednie/pośrednie, małe liczności, differencing, modele ML,
