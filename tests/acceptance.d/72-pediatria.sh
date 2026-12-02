@@ -300,16 +300,18 @@ EOF
       desktop-file-validate /usr/share/applications/wlb-dbeaver.desktop
   fi
 
-  # --- Recovery klastra: idempotencja ścieżki wymiany dysku na ŻYWYM klastrze (#271/#369) ----
-  # Logikę recovery (istniejący PG_VERSION -> adopcja + apply_wlb_config, BEZ initdb) pokrywają testy
-  # jednostkowe wlb-postgres-setup.bats NA ATRAPACH. Tu dowód na REALNYM, działającym klastrze: ponowne
-  # uruchomienie setupu jest idempotentne i nie niszczy klastra ani uwierzytelniania badacza.
-  expect_ok "Recovery: ponowny wlb-postgres-setup idempotentny na żywym klastrze (bez initdb, #271)" \
-    sudo systemctl restart wlb-postgres-setup.service
-  expect_ok "Recovery: PostgreSQL 16 nadal aktywny po re-runie setupu (#271)" \
-    systemctl is-active --quiet postgresql@16-main
-  expect_ok "Recovery: baza db_$R1 nadal osiągalna po re-runie (auth ~/.pgpass przetrwał, #271)" \
-    as "$R1" psql -h 127.0.0.1 -U "$R1" -d "db_$R1" -tAc "SELECT 1"
+  # Recovery klastra (wymiana dysku systemowego: istniejący PG_VERSION -> adopcja datadir +
+  # apply_wlb_config, BEZ initdb) jest pokryty JEDNOSTKOWO w tests/unit/wlb-postgres-setup.bats
+  # (3 przypadki, w tym adopcja bez CONFDIR — #369 P1). Na żywym obrazie recovery-istotny niezmiennik,
+  # czyli klaster na TRWAŁYM /workspace/pgdata, potwierdza asercja "Klaster PostgreSQL zainicjalizowany
+  # na /workspace/pgdata" powyżej (dane przeżywają wymianę dysku systemowego, bo leżą na /workspace).
+  #
+  # USUNIĘTO błędny test E2E "ponowny setup na żywym klastrze": drop-in 60-wlb.conf nadaje
+  # postgresql@16-main `Requires=wlb-postgres-setup.service`, więc `systemctl restart wlb-postgres-setup`
+  # ZATRZYMUJE PostgreSQL — stop propaguje się przez Requires= do jednostki wymagającej, a start
+  # wymaganej nie wznawia wymagającej. Re-run setupu NIE jest więc nieinwazyjny; mój pierwotny test był
+  # błędny (potwierdził to CI: PG nieaktywny po re-runie). Pełny E2E recovery = scenariusz wymiany dysku
+  # (migration z zaślepką PG-data), osobny PR — tu nie udajemy go inwazyjnym restartem.
 
   # --- Smoke GUI DBeavera (#271, nie-bramkujący jak render-smoke #138) -----------------------
   # Dotąd dowiedziona była tylko WARSTWA ŁĄCZNOŚCI (JDBC/.pgpass powyżej). Ten krok sprawdza, że klient
