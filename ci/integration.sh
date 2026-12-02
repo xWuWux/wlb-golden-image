@@ -551,6 +551,20 @@ hardening_report() {
 # Flavor wlb-radiologia (#135): opt-in (etykieta build-radiologia / zmiana plików flavora / nocny build —
 # workflow ustawia WLB_BUILD_RADIOLOGIA=1). Buduje warstwowo na obrazie bazowym i uruchamia tę samą
 # akceptację (adaptacyjne 70-radiologia + 40-pulpit wykryją flavor). Łapie błędy runtime (np. installer FSL).
+# #409 P3: pobrania zewnętrzne buildu FLAVORA (FSL z fsl.fmrib.ox.ac.uk, apt z *.ubuntu.com, Flathub)
+# bywają niedostępne niezależnie od zmiany w PR. Decyzja właściciela: „na razie niech przechodzi" —
+# awaria POBRANIA ZEWNĘTRZNEGO w buildzie flavora jest tolerowana (SKIP+ostrzeżenie), żeby czkawka
+# serwera trzeciego nie blokowała PR-ów (np. pediatrii przez siostrzaną radiologię). UWAGA: tolerowany
+# build = obraz NIEKOMPLETNY — do realnie działającej VM potrzebny czysty przebieg (re-run). Realny błąd
+# buildu (nie-sieciowy) nadal FAIL. Bazy (wlb-general) NIE tolerujemy — pediatria buduje się na niej.
+# Wyłączenie tolerancji: WLB_TOLERATE_EXTERNAL_BUILD=0.
+_external_fetch_failure() { # $1=ścieżka logu packera
+  local log=$1
+  [[ -r $log ]] || return 1
+  grep -qiE 'fsl\.fmrib\.ox\.ac\.uk|archive\.ubuntu\.com|security\.ubuntu\.com|flathub\.org|dl\.flathub' "$log" &&
+    grep -qiE 'Connection refused|Connection timed out|Network is unreachable|Temporary failure|Failed to fetch|handshake|timed out|Could not connect|URLError|ConnectionRefusedError' "$log"
+}
+
 radiologia_flavor() {
   [[ ${WLB_BUILD_RADIOLOGIA:-0} == 1 ]] || {
     if [[ ${FLAVOR:-all} == radiologia ]]; then
@@ -573,6 +587,10 @@ radiologia_flavor() {
     -var "git_commit=$GIT_COMMIT" -var "git_describe=$GIT_DESCRIBE" \
     -var "git_dirty=$GIT_DIRTY" -var "build_run=$BUILD_RUN" -var "base_image=$IMAGE" \
     -var "wlb_build_profile=test" -var "wlb_enable_e2e_target=true" packer/; then
+    if [[ ${WLB_TOLERATE_EXTERNAL_BUILD:-1} == 1 ]] && _external_fetch_failure "$LOGS/packer-radiologia.log"; then
+      echo "OSTRZEŻENIE (#409 P3): build wlb-radiologia padł na POBRANIU ZEWNĘTRZNYM (FSL/apt/Flathub) — toleruję, SKIP (nie blokuję PR). Obraz NIEKOMPLETNY; do działającej VM potrzebny re-run. WLB_TOLERATE_EXTERNAL_BUILD=0 wymusza FAIL. Log: packer-radiologia.log."
+      return 0
+    fi
     echo "build flavora wlb-radiologia nieudany (packer-radiologia.log w artefaktach etapu 5)"
     return 1
   fi

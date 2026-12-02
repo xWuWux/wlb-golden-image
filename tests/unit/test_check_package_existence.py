@@ -115,10 +115,12 @@ def test_verify_flags_hallucination_and_respects_github_fallback():
     assert all("halucynacja" in f.reason for f in findings)
 
 
-def test_verify_failclosed_on_unreachable_registry():
+def test_verify_marks_unreachable_registry_as_infra():
+    # #409 P1: rejestr nieosiągalny -> Finding.infra=True (nie blokuje), nie fail-closed.
     findings = verify([Pkg("PyPI", "x", "env", "R/x")], lambda _u: 503)
     assert len(findings) == 1
-    assert "fail-closed" in findings[0].reason
+    assert findings[0].infra is True
+    assert "nieosiągalny" in findings[0].reason
 
 
 def test_read_snapshot_from_group_vars(tmp_path):
@@ -380,7 +382,8 @@ def test_main_linux_detects_hallucination(tmp_path, monkeypatch, capsys):
     assert "zmyslony-pakiet-xyz" in capsys.readouterr().err
 
 
-def test_main_linux_index_failure_is_fail_closed(tmp_path, monkeypatch, capsys):
+def test_main_linux_index_failure_soft_skips_infra(tmp_path, monkeypatch, capsys):
+    # #409 P1: niedostępny indeks apt = awaria infra, nie halucynacja — pomijamy apt, NIE blokujemy.
     _write(tmp_path, "ansible/roles/base/tasks/main.yml", "- apt:\n    name: nginx\n")
 
     def boom():
@@ -388,8 +391,43 @@ def test_main_linux_index_failure_is_fail_closed(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(cpe, "load_linux_index", boom)
     rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "linux"])
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "indeks Ubuntu nieosiągalny" in err
+    assert "NIE blokuję" in err
+
+
+def test_main_real_missing_blocks(monkeypatch, capsys):
+    # #409 P1: realnie zmyślony pakiet (indeks pobrany, brak wpisu) nadal blokuje.
+    pkg = Pkg("PyPI", "zmyslone", "env", "https://pypi.org/zmyslone")
+    monkeypatch.setattr(cpe, "collect", lambda *a, **k: [pkg])
+    monkeypatch.setattr(cpe, "verify", lambda _p, _f: [cpe.Finding(pkg, "nie istnieje w rejestrze", infra=False)])
+    rc = cpe.main(["--root", ".", "--ecosystems", "python"])
     assert rc == 1
-    assert "indeksu Ubuntu" in capsys.readouterr().err
+    assert "blokuję" in capsys.readouterr().err
+
+
+def test_main_infra_only_passes(monkeypatch, capsys):
+    # #409 P1: same awarie infra (bez realnych braków) -> pass + głośne ostrzeżenie.
+    pkg = Pkg("PyPI", "x", "env", "https://pypi.org/x")
+    monkeypatch.setattr(cpe, "collect", lambda *a, **k: [pkg])
+    monkeypatch.setattr(cpe, "verify", lambda _p, _f: [cpe.Finding(pkg, "rejestr nieosiągalny", infra=True)])
+    rc = cpe.main(["--root", ".", "--ecosystems", "python"])
+    assert rc == 0
+    assert "NIE blokuję" in capsys.readouterr().err
+
+
+def test_main_mixed_real_and_infra_blocks(monkeypatch):
+    # #409 P1: realny brak dominuje nad infra -> FAIL.
+    real = Pkg("PyPI", "zmyslone", "env", "https://pypi.org/zmyslone")
+    infra = Pkg("PyPI", "x", "env", "https://pypi.org/x")
+    monkeypatch.setattr(cpe, "collect", lambda *a, **k: [real, infra])
+    monkeypatch.setattr(
+        cpe,
+        "verify",
+        lambda _p, _f: [cpe.Finding(real, "nie istnieje", infra=False), cpe.Finding(infra, "nieosiągalny", infra=True)],
+    )
+    assert cpe.main(["--root", ".", "--ecosystems", "python"]) == 1
 
 
 def test_parse_packages_index_package_and_virtual_provides():

@@ -93,6 +93,9 @@ class Pkg:
 class Finding:
     pkg: Pkg
     reason: str
+    # infra=True: rejestr/indeks nieosiągalny (awaria infra) — NIE blokuje (#409 P1); infra=False:
+    # realny brak w rejestrze (możliwa halucynacja LLM) — blokuje.
+    infra: bool = False
 
 
 def default_fetch(url: str, timeout: float = 10.0) -> int:
@@ -409,7 +412,7 @@ def verify(pkgs: list[Pkg], fetch: Fetch) -> list[Finding]:
         if result is True:
             continue
         if result is None:
-            findings.append(Finding(pkg, "rejestr nieosiągalny po ponowieniach (fail-closed)"))
+            findings.append(Finding(pkg, "rejestr nieosiągalny po ponowieniach", infra=True))
             continue
         # Brak w rejestrze głównym — zanim uznamy za halucynację, sprawdź fallback (GitHub dla HADES).
         if pkg.fallback_url is not None:
@@ -417,7 +420,7 @@ def verify(pkgs: list[Pkg], fetch: Fetch) -> list[Finding]:
             if fb is True:
                 continue
             if fb is None:
-                findings.append(Finding(pkg, "fallback (GitHub) nieosiągalny (fail-closed)"))
+                findings.append(Finding(pkg, "fallback (GitHub) nieosiągalny", infra=True))
                 continue
         findings.append(Finding(pkg, "nie istnieje w rejestrze — możliwa halucynacja LLM"))
     return findings
@@ -472,26 +475,48 @@ def main(argv: list[str] | None = None) -> int:
         print("Brak zadeklarowanych pakietów do sprawdzenia (sprawdź --root/--ecosystems).", file=sys.stderr)
         return 1
     fetch: Fetch = default_fetch
-    if any(pkg.ecosystem == "apt" for pkg in pkgs):
+    infra_notes: list[str] = []
+    apt_pkgs = [p for p in pkgs if p.ecosystem == "apt"]
+    if apt_pkgs:
         try:
             index = load_linux_index()
+            fetch = linux_fetch(index, default_fetch)
         except LinuxIndexError as exc:
-            print(f"BŁĄD: nie udało się pobrać indeksu Ubuntu: {exc}", file=sys.stderr)
-            return 1
-        fetch = linux_fetch(index, default_fetch)
+            # P1 (#409): indeks Ubuntu nieosiągalny = AWARIA INFRA, nie halucynacja LLM. Nie blokujemy
+            # (decyzja właściciela: „na razie niech przechodzi") — pomijamy weryfikację apt, dalej
+            # sprawdzamy python/r. Realny zmyślony pakiet apt może wtedy przejść TYLKO gdy mirror jest
+            # niedostępny; ostrzegamy głośno (margines bezpieczeństwa zachowany dla halucynacji, która
+            # wymaga pobranego indeksu).
+            infra_notes.append(f"indeks Ubuntu nieosiągalny ({exc}) — pominięto {len(apt_pkgs)} pakietów apt")
+            pkgs = [p for p in pkgs if p.ecosystem != "apt"]
     findings = verify(pkgs, fetch)
 
     eco_str = ", ".join(sorted(ecosystems))
     crans = f"; snapshot CRAN={snapshot}" if "r" in ecosystems else ""
     print(f"Sprawdzono {len(pkgs)} zadeklarowanych pakietów ({eco_str}){crans}")
-    for finding in findings:
+    real = [f for f in findings if not f.infra]
+    infra_notes += [f"[{f.pkg.ecosystem}] {f.pkg.name} ({f.pkg.source}): {f.reason}" for f in findings if f.infra]
+    for finding in real:
         print(
             f"  BŁĄD [{finding.pkg.ecosystem}] {finding.pkg.name} ({finding.pkg.source}): {finding.reason}",
             file=sys.stderr,
         )
-    if findings:
-        print(f"Nieistniejące/nierozwiązane: {len(findings)} — blokuję (fail-closed).", file=sys.stderr)
+    if real:
+        # Realny brak (indeks/rejestr POBRANY, pakietu nie ma) — blokujemy: możliwa halucynacja LLM.
+        print(f"Nieistniejące pakiety: {len(real)} — blokuję (możliwa halucynacja LLM).", file=sys.stderr)
         return 1
+    if infra_notes:
+        # Tylko awarie infra (brak realnie zmyślonych pakietów) — NIE blokujemy (#409 P1).
+        print(
+            f"OSTRZEŻENIE (#409 P1): {len(infra_notes)} pozycji NIEZWERYFIKOWANYCH — niedostępność "
+            "rejestru/indeksu (awaria infra, NIE halucynacja). NIE blokuję:",
+            file=sys.stderr,
+        )
+        for note in infra_notes[:20]:
+            print(f"  - {note}", file=sys.stderr)
+        if len(infra_notes) > 20:
+            print(f"  ... i {len(infra_notes) - 20} więcej", file=sys.stderr)
+        return 0
     print("Wszystkie zadeklarowane pakiety istnieją w rejestrach.")
     return 0
 
