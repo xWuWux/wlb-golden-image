@@ -21,6 +21,15 @@ pierwszym Laboratorium na klastrze).
   (Flatpak, kafelek, override `/workspace`, sandbox bwrap); `ci/changes.sh` (`pediatria_change`)
   i `tests/unit/changes.bats` obejmują `office_apps`. Bez zmian w obrazie bazowym.
 
+- **Dokumentacja: `docs/testy-pipeline.md` — przewodnik po pipelinie testów CI.** Flowchart (pełny DAG
+  etapów + bramki `needs`/`if`), sequence diagram (trigger → `ci/changes.sh` → etapy w czasie),
+  słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (orientacyjnie, stan main:
+  ~388 bats + ~715 pytest + ~468 asercji akceptacji; z komendami do przeliczenia), warunki przejścia,
+  artefakty; mapa bramkowania `changes.sh`; skrót
+  odtwarzania lokalnego; zakotwiczenie w praktyce (fail-fast, piramida testów, bramy jakości) oraz
+  **krytyczna ocena** luk (obszary niebramkujące, „fałszywy zielony", martwe pola bramkowania). Linkowany
+  z `README.md`.
+
 - **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
   WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
   tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne

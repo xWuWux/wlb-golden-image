@@ -15,6 +15,7 @@ zmieniamy ręcznie.
 - [CHANGELOG.md](CHANGELOG.md) — stan obecny projektu i historia istotnych zmian.
 - [docs/przewodnik-administratora.md](docs/przewodnik-administratora.md) — konta badaczy i administracja obrazem.
 - [docs/pierwsze-uruchomienie.md](docs/pierwsze-uruchomienie.md) — budowa i pierwszy test obrazu (WSL2/KVM).
+- [docs/testy-pipeline.md](docs/testy-pipeline.md) — jak działa pipeline testów CI: etapy, bramki, liczby testów, wyniki (flowchart + sequence diagram, dla nowicjusza).
 - [docs/adr/](docs/adr/) — decyzje architektoniczne (IMG-001…007); [docs/runbooks/](docs/runbooks/) — procedury operacyjne, w tym [wersjonowany prefiks Pythona M0](docs/runbooks/RB-python-prefix-m0.md).
 
 ## Struktura
