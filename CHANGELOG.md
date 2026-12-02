@@ -14,6 +14,26 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Dokumentacja: `docs/sluza-kontroler.md` — podręcznik Kontrolera eksportu (output checker).** Rola i
+  rozdział obowiązków, słowniczek + mapa katalogów, ingress/egress ze statusem wdrożenia, kryteria decyzji
+  merytorycznej (SDC: identyfikatory bezpośrednie/pośrednie, małe liczności, differencing, modele ML,
+  ukryte dane), limity/fail-stop (#162/IMG-008), ślad audytowy/SIEM. **Jawnie oznaczony stan:** krok
+  zatwierdzania przez Kontrolera NIE jest zbudowany jako software (manifest tylko `pending_review`;
+  operatorskie CLI `wlb-export` `verify→stage→scp`; runbook wydania DRAFT); stany `approved/rejected/published`
+  = PLAN (schema v2, #20/#393). Twierdzenia z `file:line`, zweryfikowane recenzją; nieweryfikowalne i
+  niezrealizowane (np. alarm SIEM na zablokowaną kolejkę) oznaczone `[PLAN]`/`[Niezweryfikowane]`. Perspektywę
+  badacza opisuje osobny `docs/sluza-badacz.md`.
+
+
+- **Dokumentacja: `docs/testy-pipeline.md` — przewodnik po pipelinie testów CI.** Flowchart (pełny DAG
+  etapów + bramki `needs`/`if`), sequence diagram (trigger → `ci/changes.sh` → etapy w czasie),
+  słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (orientacyjnie, stan main:
+  ~388 bats + ~715 pytest + ~468 asercji akceptacji; z komendami do przeliczenia), warunki przejścia,
+  artefakty; mapa bramkowania `changes.sh`; skrót
+  odtwarzania lokalnego; zakotwiczenie w praktyce (fail-fast, piramida testów, bramy jakości) oraz
+  **krytyczna ocena** luk (obszary niebramkujące, „fałszywy zielony", martwe pola bramkowania). Linkowany
+  z `README.md`.
+
 - **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
   WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
   tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne
