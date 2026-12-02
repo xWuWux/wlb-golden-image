@@ -1598,11 +1598,11 @@ contract_rules() {
 }
 
 # --- Znaczniki faz i brudne stany (crash-consistency, #400) ---------------------------
-# Znaczniki faz zasilają deterministyczny reset QMP w CI (tests/lib/qmp_fault.py); tu — bez KVM —
+# Znaczniki faz zasilają reset QMP po obserwacji w CI (tests/lib/qmp_fault.py); tu — bez KVM —
 # sprawdzamy, że produkcja emituje je poprawnie i że firstboot odtwarza się z częściowych stanów.
-# UWAGA: odzysk GORĄCEGO DZIENNIKA bazy huba (sqlite_hot_journal.py) jest pokryty tam, gdzie firstboot
-# go deleguje — tests/unit/wlb-hub-db-restore.bats (#306). Tu wlb-hub-user jest atrapą, więc dodatkowy
-# test hot-journal nic by nie dowiódł — celowo NIE duplikujemy.
+# UWAGA: tests/unit/wlb-hub-db-restore.bats (#306) bada restore z backupu i obsługę starego
+# dziennika. To inna ścieżka niż odzysk bazy przy zwykłym firstboot po resecie. Tutaj
+# wlb-hub-user jest atrapą; realna baza i jej recovery pozostają do sprawdzenia w E2E.
 
 @test "znaczniki faz (#400): 5 faz w kolejności wykonania (log/SIEM)" {
   run "$FIRSTBOOT"
@@ -1624,7 +1624,7 @@ contract_rules() {
   [ -f "$WLB_CONSOLE" ]
   local ph
   for ph in accounts_created firewall_phase1_locked hub_db_ready firewall_phase2_open done_written; do
-    grep -qx "WLB_FIRSTBOOT_PHASE=${ph}" "$WLB_CONSOLE" || { echo "brak ${ph} na konsoli"; return 1; }
+    grep -qx "WLB_FIRSTBOOT_PHASE=${ph} boot_id=$(cat /proc/sys/kernel/random/boot_id)" "$WLB_CONSOLE" || { echo "brak ${ph} na konsoli"; return 1; }
   done
 }
 
@@ -1663,7 +1663,7 @@ contract_rules() {
   run "$FIRSTBOOT"
   [ "$status" -eq 0 ]
   [ -s "$SANDBOX/var/lib/wlb/firstboot.done" ]
-  # Konto u01 nie zdublowane, hasło bez zmian (wlb-hub-user --if-missing / pwfile istnieje).
+  # Hasło u01 bez zmian. Ten test z atrapą nie dowodzi braku duplikatów w realnej bazie.
   [ "$(hub_password u01)" = "$pw_before" ]
   # Znaczniki faz emitowane także w ponowionym przebiegu.
   called -F 'WLB_FIRSTBOOT_PHASE=done_written'

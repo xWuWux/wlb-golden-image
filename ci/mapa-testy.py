@@ -6,11 +6,13 @@ Skanuje drzewo tests/ w poszukiwaniu znaczników #NN w tytułach testów
 każdy znacznik z nadrzędną jednostką testu. Tytuły i stan zgłoszeń pobiera z
 GitHuba przez `gh` (jeśli dostępny; bez niego degraduje się łagodnie).
 
-Uruchom z katalogu repozytorium:  python3 ci/mapa-testy.py
+Uruchom z katalogu repozytorium: python3 ci/mapa-testy.py
+Offline: python3 ci/mapa-testy.py --offline (metadane z poprzedniej mapy, nie status live).
 """
 
 from __future__ import annotations
 
+import argparse
 import collections
 import datetime
 import glob
@@ -81,9 +83,26 @@ def gh_issues() -> tuple[dict[int, str], dict[int, str]]:
     return ({r["number"]: r["title"] for r in rows}, {r["number"]: r["state"] for r in rows})
 
 
-def main() -> None:
+def cached_issues(path: str = DOC) -> tuple[dict[int, str], dict[int, str]]:
+    """Preserve existing display metadata offline; this is not a live GitHub status."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rows = re.findall(r"^### #(\d+) — (.*?)  ·  _(.*?)_$", fh.read(), re.M)
+    except FileNotFoundError:
+        return {}, {}
+    states = {"otwarte": "OPEN", "scalone": "CLOSED"}
+    return ({int(n): title for n, title, _ in rows}, {int(n): states.get(state, "") for n, _, state in rows})
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="zachowaj metadane z istniejącej mapy, bez GitHuba")
+    args = parser.parse_args(argv)
     data = scan()
-    titles, states = gh_issues()
+    titles, states = ({}, {}) if args.offline else gh_issues()
+    authoritative = bool(titles)
+    if not titles:
+        titles, states = cached_issues()
     badge = {"OPEN": "otwarte", "CLOSED": "scalone"}
 
     def fmt(u: str) -> str:
@@ -100,12 +119,18 @@ def main() -> None:
         f"_Wygenerowano skryptem `ci/mapa-testy.py` z drzewa `tests/` "
         f"({datetime.date.today().isoformat()}). Odśwież: `python3 ci/mapa-testy.py`._",
         "",
+        (
+            "Metadane zgłoszeń: pobrane z GitHuba w tym przebiegu."
+            if authoritative
+            else "Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w GitHubie."
+        ),
+        "",
         "## Pokrycie wg zgłoszeń",
         "",
     ]
     for issue in sorted(data):
         # pomijamy numery, które nie są zgłoszeniami (np. numery PR bez tytułu)
-        if titles and issue not in titles:
+        if authoritative and issue not in titles:
             continue
         title = titles.get(issue, "")
         state = badge.get(states.get(issue), "—")
@@ -132,7 +157,7 @@ def main() -> None:
     ]
     with open(DOC, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
-    print(f"zapisano {DOC}: {len([i for i in data if not titles or i in titles])} zgłoszeń")
+    print(f"zapisano {DOC}: {len([i for i in data if not authoritative or i in titles])} odwołań")
 
 
 if __name__ == "__main__":
