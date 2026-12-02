@@ -407,6 +407,37 @@ def test_main_real_missing_blocks(monkeypatch, capsys):
     assert "blokuję" in capsys.readouterr().err
 
 
+def test_load_linux_index_http4xx_is_not_infra():
+    # #410 re-review: HTTPError 4xx w load_linux_index -> LinuxIndexError.infra=False (serwer
+    # odpowiedział, fail-closed). Pokrywa gałąź HTTPError (łapana PRZED URLError, bo jest jej podklasą).
+    def fetch_bytes(_url):
+        raise urllib.error.HTTPError("http://x", 403, "Forbidden", {}, None)
+
+    with pytest.raises(cpe.LinuxIndexError) as exc:
+        cpe.load_linux_index(fetch_bytes)
+    assert exc.value.infra is False
+
+
+def test_load_linux_index_http5xx_is_infra():
+    # 5xx/429 w _TRANSIENT po wyczerpaniu retry -> infra=True (traktujemy jak niedostępność mirrora).
+    def fetch_bytes(_url):
+        raise urllib.error.HTTPError("http://x", 503, "Unavailable", {}, None)
+
+    with pytest.raises(cpe.LinuxIndexError) as exc:
+        cpe.load_linux_index(fetch_bytes)
+    assert exc.value.infra is True
+
+
+def test_load_linux_index_transport_is_infra():
+    # Błąd transportowy (timeout/connection) -> infra=True (gałąź URLError/TimeoutError/OSError).
+    def fetch_bytes(_url):
+        raise TimeoutError("timed out")
+
+    with pytest.raises(cpe.LinuxIndexError) as exc:
+        cpe.load_linux_index(fetch_bytes)
+    assert exc.value.infra is True
+
+
 def test_main_linux_index_http4xx_blocks(tmp_path, monkeypatch, capsys):
     # #410 review: 4xx na indeksie apt = serwer ODPOWIEDZIAŁ, NIE awaria mirrora -> fail-closed (BLOKUJE).
     # Zamyka dziurę: jeden 403/404 na 1 z 12 indeksów nie może wyłączyć całej weryfikacji apt z exit 0.

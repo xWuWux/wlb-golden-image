@@ -589,11 +589,13 @@ hardening_report() {
 _external_fetch_failure() { # $1=ścieżka logu packera
   local log=$1
   [[ -r $log ]] || return 1
-  # KRYTYCZNE (review #410): dopasowanie MUSI być na POJEDYNCZEJ linii zawierającej JEDNOCZEŚNIE host
-  # zewnętrzny I twardy błąd połączenia — inaczej fałszywe pozytywy wyłączają bramkę. W szczególności
-  # PACKER_LOG=1 loguje '[DEBUG] handshake complete!' na SUKCESIE, więc 'handshake' i samo 'timed out'
-  # są ZAKAZANE jako sygnały. Implementacja: linie z twardym błędem -> z nich tylko te z hostem.
-  grep -iE 'Connection refused|Network is unreachable|Temporary failure resolving|Failed to fetch|Could not connect|ConnectionRefusedError|Unable to download FSL' "$log" 2>/dev/null |
+  # Review #410 (dwie iteracje): fałszywy POZYTYW i fałszywy NEGATYW. Rozwiązanie:
+  # (a) analizujemy TYLKO linie UI packera (prefiks ' ui: ') — to odcina surowe '[DEBUG] handshake
+  #     complete!' z PACKER_LOG=1 (fałszywy pozytyw), więc wzorce timeout/urlopen są znów bezpieczne;
+  # (b) OKNO ±2 linii wokół twardego błędu MUSI zawierać host — ansible get_url wypisuje `msg:` (błąd)
+  #     i `url:` (host) w OSOBNYCH liniach YAML (#405/#410 miały je w 2 liniach; #407 w jednej, oba łapie).
+  grep -aE ' ui: ' "$log" 2>/dev/null |
+    grep -iE -B2 -A2 'Connection refused|Network is unreachable|Temporary failure resolving|Failed to fetch|Could not connect|ConnectionRefusedError|Unable to download FSL|<urlopen error[^>]*>|The handshake operation timed out' |
     grep -qiE 'fsl\.fmrib\.ox\.ac\.uk|archive\.ubuntu\.com|security\.ubuntu\.com|flathub\.org|dl\.flathub'
 }
 
