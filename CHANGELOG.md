@@ -21,6 +21,17 @@ pierwszym Laboratorium na klastrze).
   (Flatpak, kafelek, override `/workspace`, sandbox bwrap); `ci/changes.sh` (`pediatria_change`)
   i `tests/unit/changes.bats` obejmują `office_apps`. Bez zmian w obrazie bazowym.
 
+- **Dokumentacja: `docs/sluza-kontroler.md` — podręcznik Kontrolera eksportu (output checker).** Rola i
+  rozdział obowiązków, słowniczek + mapa katalogów, ingress/egress ze statusem wdrożenia, kryteria decyzji
+  merytorycznej (SDC: identyfikatory bezpośrednie/pośrednie, małe liczności, differencing, modele ML,
+  ukryte dane), limity/fail-stop (#162/IMG-008), ślad audytowy/SIEM. **Jawnie oznaczony stan:** krok
+  zatwierdzania przez Kontrolera NIE jest zbudowany jako software (manifest tylko `pending_review`;
+  operatorskie CLI `wlb-export` `verify→stage→scp`; runbook wydania DRAFT); stany `approved/rejected/published`
+  = PLAN (schema v2, #20/#393). Twierdzenia z `file:line`, zweryfikowane recenzją; nieweryfikowalne i
+  niezrealizowane (np. alarm SIEM na zablokowaną kolejkę) oznaczone `[PLAN]`/`[Niezweryfikowane]`. Perspektywę
+  badacza opisuje osobny `docs/sluza-badacz.md`.
+
+
 - **Dokumentacja: `docs/testy-pipeline.md` — przewodnik po pipelinie testów CI.** Flowchart (pełny DAG
   etapów + bramki `needs`/`if`), sequence diagram (trigger → `ci/changes.sh` → etapy w czasie),
   słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (orientacyjnie, stan main:
