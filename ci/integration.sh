@@ -179,6 +179,19 @@ EOF
   return $rc
 }
 
+# #9/#129: pobiera dpkg-status atomowo. Usuwa poprzedni artefakt PRZED pobraniem, żeby po nieudanym
+# `cat`/`mv` nie pozostał stary plik, który kernel_single/image_sca mogłyby uznać za nowy wynik.
+fetch_dpkg_status() {
+  rm -f "$ARTIFACTS/dpkg-status" "$ARTIFACTS/dpkg-status.tmp"
+  if "${SSH[@]}" 'cat /var/lib/dpkg/status' >"$ARTIFACTS/dpkg-status.tmp" &&
+    mv "$ARTIFACTS/dpkg-status.tmp" "$ARTIFACTS/dpkg-status"; then
+    return 0
+  fi
+  rm -f "$ARTIFACTS/dpkg-status.tmp" "$ARTIFACTS/dpkg-status"
+  echo "BŁĄD: nie udało się pobrać/zapisać dpkg-status z VM — artefakt usunięty (#9)" >&2
+  return 1
+}
+
 acceptance() {
   # $1 obraz (domyślnie baza), $2 nazwa logu — reużywane dla flavora wlb-radiologia (#135)
   local img=${1:-$IMAGE} logname=${2:-acceptance}
@@ -294,15 +307,9 @@ acceptance() {
     # #288 (klasa 5): E2E UI samego JupyterLaba — ten sam venv i ta sama bramka co pulpit.
     jupyterlab_e2e "$logname" || rc=1
     # pakiety systemowe faktycznie zainstalowane w obrazie (dla skanu podatności).
-    # #9/#129: zapis atomowy — nieudany `cat` nie może zostawić częściowego pliku, który wygląda na
-    # poprawny (kernel_single/image_sca czytają ten sam artefakt). Błąd pobrania = twardy błąd.
-    if "${SSH[@]}" 'cat /var/lib/dpkg/status' >"$ARTIFACTS/dpkg-status.tmp"; then
-      mv "$ARTIFACTS/dpkg-status.tmp" "$ARTIFACTS/dpkg-status"
-    else
-      rm -f "$ARTIFACTS/dpkg-status.tmp" "$ARTIFACTS/dpkg-status"
-      echo "BŁĄD: nie udało się pobrać dpkg-status z VM — artefakt usunięty (#9)" >&2
-      rc=1
-    fi
+    # #9/#129: atomowy zapis w fetch_dpkg_status(); nieudany `cat`/`mv` usuwa artefakt i ustawia rc=1,
+    # żeby częściowy albo stary plik nie wyglądał na poprawny wynik nowego obrazu.
+    fetch_dpkg_status || rc=1
     # tozsamosc systemu z TEJ SAMEJ VM co dpkg-status (#129): osv-scanner ekosystem pakietow
     # deb wnosi z /etc/os-release WLASNEGO procesu, nie z obrazu; bez tej pary raport SCA/SBOM
     # moze dotyczyc zlego wydania po cichu.
@@ -466,13 +473,23 @@ kernel_single() {
   # Twarde kryterium #9: dokładnie jedna wersja linux-image/modules/headers/tools w obrazie.
   # Fail-closed (#9): brak/niepełny dpkg-status to błąd, nie „pomijam" (wzorzec image_sca po #129) —
   # bez artefaktu kryterium jest nieweryfikowalne. Wywoływane dla general/all i flavorów pochodnych
-  # (memory/histologia/radiologia/pediatria); w trybie `all` także po każdym zbudowanym flavorze.
+  # (memory/histologia/radiologia/pediatria); kontrola flavora jest w acceptance_with_kernel().
   # 10-jedno-jadro.sh zostaje jako kontrola w obrazie.
   [[ -s $ARTIFACTS/dpkg-status ]] || {
     echo "Brak dpkg-status z VM — kryterium niemożliwe (#9)" >&2
     return 1
   }
   python3 ci/kernel_check.py "$ARTIFACTS/dpkg-status"
+}
+
+# Akceptacja flavora + kontrola jądra TEGO obrazu (#9). acceptance() zapisuje dpkg-status z VM
+# danego flavora, a kernel_single() czyta ten sam artefakt. Dzięki temu kontrola nie może odczytać
+# statusu poprzedniego obrazu ani wystartować po pominiętym buildzie (flavor functions zwracają
+# wtedy 0 przed acceptance_with_kernel).
+acceptance_with_kernel() {
+  local img=$1 logname=$2
+  acceptance "$img" "$logname" || return 1
+  kernel_single || return 1
 }
 
 image_sca() {
@@ -589,7 +606,7 @@ radiologia_flavor() {
   fi
   ci/image-size-report.sh "$rad_img" "$rad_full" || return 1
   echo "== Akceptacja wlb-radiologia =="
-  WLB_E2E_DESKTOP=required acceptance "$rad_img" acceptance-radiologia
+  WLB_E2E_DESKTOP=required acceptance_with_kernel "$rad_img" acceptance-radiologia
 }
 
 # Flavor wlb-pediatria (#271): opt-in (etykieta build-pediatria / zmiana plików flavora / nocny build —
@@ -620,7 +637,7 @@ pediatria_flavor() {
   fi
   ci/image-size-report.sh "$ped_img" "$ped_full" || return 1
   echo "== Akceptacja wlb-pediatria =="
-  WLB_E2E_DESKTOP=required acceptance "$ped_img" acceptance-pediatria
+  WLB_E2E_DESKTOP=required acceptance_with_kernel "$ped_img" acceptance-pediatria
 }
 
 # Flavor wlb-memory (#105): opt-in (etykieta build-memory / zmiana plików flavora / nocny build —
@@ -650,7 +667,7 @@ memory_flavor() {
     return 1
   fi
   echo "== Akceptacja wlb-memory =="
-  WLB_E2E_DESKTOP=required acceptance "$mem_img" acceptance-memory
+  WLB_E2E_DESKTOP=required acceptance_with_kernel "$mem_img" acceptance-memory
 }
 
 # Flavor wlb-histologia (#108): opt-in (etykieta build-histologia / zmiana plików flavora / nocny build —
@@ -681,7 +698,7 @@ histologia_flavor() {
   fi
   ci/image-size-report.sh "$his_img" "$his_full" || return 1
   echo "== Akceptacja wlb-histologia =="
-  WLB_E2E_DESKTOP=required acceptance "$his_img" acceptance-histologia
+  WLB_E2E_DESKTOP=required acceptance_with_kernel "$his_img" acceptance-histologia
 }
 
 # Wariant cloud-init: mirror pakietów (#288 klasa 4, IMG-004/#16).
@@ -739,19 +756,15 @@ flavor_dispatch() {
       ;;
     memory)
       run_check "Flavor wlb-memory: build + akceptacja (#105)" memory_flavor
-      run_check "Jedno jądro w obrazie (#9)" kernel_single
       ;;
     histologia)
       run_check "Flavor wlb-histologia: build + akceptacja (#108)" histologia_flavor
-      run_check "Jedno jądro w obrazie (#9)" kernel_single
       ;;
     radiologia)
       run_check "Flavor wlb-radiologia: build + akceptacja (#135)" radiologia_flavor
-      run_check "Jedno jądro w obrazie (#9)" kernel_single
       ;;
     pediatria)
       run_check "Flavor wlb-pediatria: build + akceptacja (#271)" pediatria_flavor
-      run_check "Jedno jądro w obrazie (#9)" kernel_single
       ;;
     mirror)
       run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror
@@ -766,11 +779,8 @@ flavor_dispatch() {
       run_check "Jedno jądro w obrazie (#9)" kernel_single
       run_check "Utwardzenie systemu (Lynis, raport; bramka z WLB_LYNIS_GATING=1)" hardening_report
       run_check "Flavor wlb-radiologia: build + akceptacja (#135)" radiologia_flavor
-      run_check "Jedno jądro w obrazie (wlb-radiologia, #9)" kernel_single
       run_check "Flavor wlb-memory: build + akceptacja (#105)" memory_flavor
-      run_check "Jedno jądro w obrazie (wlb-memory, #9)" kernel_single
       run_check "Flavor wlb-histologia: build + akceptacja (#108)" histologia_flavor
-      run_check "Jedno jądro w obrazie (wlb-histologia, #9)" kernel_single
       ;;
   esac
 }
