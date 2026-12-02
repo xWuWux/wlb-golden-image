@@ -21,6 +21,20 @@ pierwszym Laboratorium na klastrze).
   (Flatpak, kafelek, override `/workspace`, sandbox bwrap); `ci/changes.sh` (`pediatria_change`)
   i `tests/unit/changes.bats` obejmują `office_apps`. Bez zmian w obrazie bazowym.
 
+- **Utwardzenie „jedno jądro w obrazie" (#9):** `ci/kernel_check.py` jest fail-closed — brak/nieczytelny
+  `dpkg-status` (w tym niepoprawne UTF-8 — bez `errors="replace"`), pusty plik albo zero wersji
+  `linux-image` to błąd (wcześniej „pomijam" = 0), tak jak `image_sca` po #129. Rozpoznawane są też
+  warianty `linux-image-unsigned-*`; meta-pakiety z polem `Version` nadal są ignorowane.
+  `kernel_single()` w `ci/integration.sh` zwraca 1 przy braku artefaktu; kontrola flavorów
+  (memory/histologia/radiologia/pediatria) biegnie w `acceptance_with_kernel()` — PO `acceptance()`
+  tego samego obrazu, więc pominięty build nie czyta starego `dpkg-status`. `fetch_dpkg_status()`
+  pobiera artefakt atomowo: usuwa poprzedni plik przed pobraniem, a nieudany `cat` albo `mv` usuwa
+  tmp i cel i kończy akceptację błędem (`rc=1`).
+  `10-jedno-jadro.sh` zostaje jako kontrola w obrazie. Testy: `test_kernel_check.py` (brak pliku, pusty
+  status, zero `linux-image`, zły UTF-8, `unsigned`, meta z `Version`, niekompletny stanza) +
+  `test_kernel_single_gating.py` (fail-closed, kolejność acceptance→kernel, nieudany `cat`/`mv`
+  przy istniejącym starym artefakcie, dispatch flavorów na atrapach).
+
 - **Dokumentacja: `docs/sluza-kontroler.md` — podręcznik Kontrolera eksportu (output checker).** Rola i
   rozdział obowiązków, słowniczek + mapa katalogów, ingress/egress ze statusem wdrożenia, kryteria decyzji
   merytorycznej (SDC: identyfikatory bezpośrednie/pośrednie, małe liczności, differencing, modele ML,
