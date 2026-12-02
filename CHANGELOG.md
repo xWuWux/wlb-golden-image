@@ -21,6 +21,15 @@ pierwszym Laboratorium na klastrze).
   `10-jedno-jadro.sh` zostaje jako kontrola w obrazie. Testy: `test_kernel_check.py` (brak pliku, pusty
   status, zero `linux-image`) + `test_kernel_single_gating.py` (fail-closed i gating flavorów).
 
+- **Dokumentacja: `docs/testy-pipeline.md` — przewodnik po pipelinie testów CI.** Flowchart (pełny DAG
+  etapów + bramki `needs`/`if`), sequence diagram (trigger → `ci/changes.sh` → etapy w czasie),
+  słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (orientacyjnie, stan main:
+  ~388 bats + ~715 pytest + ~468 asercji akceptacji; z komendami do przeliczenia), warunki przejścia,
+  artefakty; mapa bramkowania `changes.sh`; skrót
+  odtwarzania lokalnego; zakotwiczenie w praktyce (fail-fast, piramida testów, bramy jakości) oraz
+  **krytyczna ocena** luk (obszary niebramkujące, „fałszywy zielony", martwe pola bramkowania). Linkowany
+  z `README.md`.
+
 - **Dokumentacja: `docs/sluza-badacz.md` — przewodnik po śluzie dla badacza.** Dla osoby z dostępem do
   WLB bez wcześniejszego kontaktu z projektem: wniesienie danych (ingress — uczciwie: `/sluza-in`+`/data-mart`
   tylko-do-odczytu, kanał wnoszenia poza obrazem), eksport krok po kroku (timeline, EXDEV/CephFS), dokładne
