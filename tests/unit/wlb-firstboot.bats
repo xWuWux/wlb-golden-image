@@ -103,6 +103,9 @@ EOF
   stub wlb-hub-revoke 0 # odwołanie poświadczeń przy zmianie AUTH_MODE (#18)
   export WLB_HUB_REVOKE_TOOL="$STUBS/wlb-hub-revoke"
   export WLB_HUB_USER_RETRY_SLEEP=0 # ponowienia narzędzia kont (#31) bez czekania
+  # Konsola szeregowa znaczników faz (#400) kierowana do pliku piaskownicy — jedno miejsce
+  # eksportu (jak reszta WLB_*), więc shellcheck nie zgłasza SC2030/SC2031 między @test.
+  export WLB_CONSOLE="$BATS_TEST_TMPDIR/console.log"
   # zasoby VM (#30): domyślnie 16 GiB RAM, 8 vCPU
   meminfo 16384
   stub nproc 0 8
@@ -1592,4 +1595,86 @@ contract_rules() {
 @test "kontrakt reguł firstboot HTTPS" {
   # #340
   contract_rules 1 '{ 80, 443 }'
+}
+
+# --- Znaczniki faz i brudne stany (crash-consistency, #400) ---------------------------
+# Znaczniki faz zasilają deterministyczny reset QMP w CI (tests/lib/qmp_fault.py); tu — bez KVM —
+# sprawdzamy, że produkcja emituje je poprawnie i że firstboot odtwarza się z częściowych stanów.
+# UWAGA: odzysk GORĄCEGO DZIENNIKA bazy huba (sqlite_hot_journal.py) jest pokryty tam, gdzie firstboot
+# go deleguje — tests/unit/wlb-hub-db-restore.bats (#306). Tu wlb-hub-user jest atrapą, więc dodatkowy
+# test hot-journal nic by nie dowiódł — celowo NIE duplikujemy.
+
+@test "znaczniki faz (#400): 5 faz w kolejności wykonania (log/SIEM)" {
+  run "$FIRSTBOOT"
+  [ "$status" -eq 0 ]
+  # Kolejność wg numerów linii w $CALLS (logger jest atrapą): tak jak test kolejności audytu (#251).
+  local prev=0 line
+  for ph in accounts_created firewall_phase1_locked hub_db_ready firewall_phase2_open done_written; do
+    line=$(grep -nF "WLB_FIRSTBOOT_PHASE=$ph" "$CALLS" | head -1 | cut -d: -f1)
+    [[ -n $line ]] || { echo "brak znacznika fazy ${ph} w logu"; return 1; }
+    [[ $line -gt $prev ]] || { echo "faza ${ph} poza kolejnością (linia ${line} <= ${prev})"; return 1; }
+    prev=$line
+  done
+}
+
+@test "znaczniki faz (#400): zapis WLB_FIRSTBOOT_PHASE na konsolę (WLB_CONSOLE)" {
+  # WLB_CONSOLE ustawione w setup() na plik piaskownicy.
+  run "$FIRSTBOOT"
+  [ "$status" -eq 0 ]
+  [ -f "$WLB_CONSOLE" ]
+  local ph
+  for ph in accounts_created firewall_phase1_locked hub_db_ready firewall_phase2_open done_written; do
+    grep -qx "WLB_FIRSTBOOT_PHASE=${ph}" "$WLB_CONSOLE" || { echo "brak ${ph} na konsoli"; return 1; }
+  done
+}
+
+@test "znaczniki faz (#400): niezapisywalna konsola nie wywraca firstbootu (set -e)" {
+  # Zamieniamy ścieżkę konsoli (z setup()) w KATALOG — otwarcie do zapisu zawsze zawodzi (EISDIR),
+  # a emit_phase_marker tłumi błąd i zwraca 0, więc firstboot kończy się sukcesem bez wycieku do logu.
+  mkdir -p "$WLB_CONSOLE"
+  run "$FIRSTBOOT"
+  [ "$status" -eq 0 ]
+  [[ $output == *"Laboratorium lab-unit01 skonfigurowane"* ]]
+  [ -s "$SANDBOX/var/lib/wlb/firstboot.done" ]
+  refute grep -qiE 'Is a directory|cannot create|nie można' <<<"$output"
+}
+
+@test "brudny stan (#400): niekompletne /etc/nftables.conf jest w pełni nadpisane" {
+  # Crash między fazą 1 a 2 zostawia częściowy ruleset; ponowny firstboot odtwarza komplet.
+  mkdir -p "$SANDBOX/etc"
+  printf 'table inet wlb {\n  chain input {\n' >"$SANDBOX/etc/nftables.conf"
+  run "$FIRSTBOOT"
+  [ "$status" -eq 0 ]
+  local nftcfg="$SANDBOX/etc/nftables.conf"
+  grep -q 'meta skuid 10000-59999 jump researcher_egress' "$nftcfg"
+  grep -q 'ip saddr 10.10.1.0/24 tcp dport { 80, 443 } accept' "$nftcfg"
+  calls | grep -q "nft -c -f $nftcfg"
+  [ -s "$SANDBOX/var/lib/wlb/firstboot.done" ]
+}
+
+@test "brudny stan (#400): brak firstboot.done po częściowym przebiegu — ponowienie idempotentne" {
+  run "$FIRSTBOOT"
+  [ "$status" -eq 0 ]
+  [ -s "$SANDBOX/var/lib/wlb/firstboot.done" ]
+  local pw_before; pw_before=$(hub_password u01)
+  # Crash po utworzeniu kont, przed TRWAŁYM znacznikiem: usuwamy firstboot.done (bez --force).
+  rm -f "$SANDBOX/var/lib/wlb/firstboot.done"
+  : >"$CALLS"
+  run "$FIRSTBOOT"
+  [ "$status" -eq 0 ]
+  [ -s "$SANDBOX/var/lib/wlb/firstboot.done" ]
+  # Konto u01 nie zdublowane, hasło bez zmian (wlb-hub-user --if-missing / pwfile istnieje).
+  [ "$(hub_password u01)" = "$pw_before" ]
+  # Znaczniki faz emitowane także w ponowionym przebiegu.
+  called -F 'WLB_FIRSTBOOT_PHASE=done_written'
+}
+
+@test "brudny stan (#400): obcięta wartość w lab.env jest odrzucana fail-closed" {
+  # cloud-init przerwany w połowie zapisu: HUB_ALLOWED_CIDR z urwanym prefiksem.
+  sed -i '/^HUB_ALLOWED_CIDR=/d' "$SANDBOX/etc/wlb/lab.env"
+  echo 'HUB_ALLOWED_CIDR=10.10.1.0/' >>"$SANDBOX/etc/wlb/lab.env"
+  run "$FIRSTBOOT"
+  [ "$status" -ne 0 ]
+  refute grep -Fq 'ip saddr 10.10.1.0/24 tcp dport' "$SANDBOX/etc/nftables.conf"
+  [ ! -e "$SANDBOX/var/lib/wlb/firstboot.done" ]
 }
