@@ -110,6 +110,36 @@ if grep -qx "WLB_IMAGE_NAME=wlb-pediatria" /etc/wlb/image-release 2>/dev/null; t
   expect_ok "Wrapper /usr/local/bin/dbeaver wykonywalny" \
     test -x /usr/local/bin/dbeaver
 
+  # --- Bramka gotowości poświadczeń end-to-end (#406) ------------------------------------
+  # .pgpass bywa obecne na starcie (wait-loop wyżej), ale ZNIKA zanim biegną testy DBeaver/JDBC
+  # (zaobserwowano w DIAG: "No such file"; mechanizm usunięcia nieustalony — osobne śledztwo VM z
+  # inotify/auditd). Dlatego TUŻ PRZED testami poświadczeń czekamy, aż .pgpass będzie obecne I
+  # rzeczywiście AUTORYZUJE rolę przez TCP/SCRAM (nie tylko istnieje), a potem wymuszamy świeży
+  # data-sources.json: wrapper tworzy profil TYLKO gdy nieobecny (cache), więc stare PUSTE hasło
+  # (zapisane, gdy .pgpass chwilowo zniknęło) zostałoby na stałe i wywracało asercje niżej.
+  # shellcheck disable=SC2016  # $HOME i awk \$5 rozwijane w powłoce badacza (sudo -H), nie lokalnie
+  pg_auth_ready() { # $1=login badacza (uNN) — 0 gdy .pgpass autoryzuje rolę przez TCP/SCRAM
+    as "$1" bash -c '
+      p="$HOME/.pgpass"
+      [ -s "$p" ] || exit 1
+      pw=$(awk -F: "{print \$5}" "$p" 2>/dev/null)
+      [ -n "$pw" ] || exit 1
+      PGPASSWORD="$pw" psql -h 127.0.0.1 -p 5432 -U "'"$1"'" -d "db_'"$1"'" -tAc "SELECT 1" >/dev/null 2>&1
+    '
+  }
+  pg_ready=0
+  for _ in $(seq 1 30); do
+    if pg_auth_ready "$R1"; then
+      pg_ready=1
+      break
+    fi
+    sleep 2
+  done
+  expect_ok "Poświadczenia PG badacza $R1 gotowe end-to-end: .pgpass autoryzuje rolę TCP/SCRAM (#406)" \
+    test "$pg_ready" -eq 1
+  # shellcheck disable=SC2016  # $HOME rozwijane w powłoce badacza, nie lokalnie
+  as "$R1" bash -c 'rm -f "$HOME/.local/share/DBeaverData/workspace6/General/.dbeaver/data-sources.json"' 2>/dev/null || true
+
   # Test wrappera: uruchomienie jako badacz $R1 (w trybie SKIP_EXEC) generuje data-sources.json
   # shellcheck disable=SC2016
   expect_ok "Wrapper dbeaver instancjonuje data-sources.json dla badacza $R1" \
