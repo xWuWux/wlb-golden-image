@@ -22,6 +22,17 @@ pierwszym Laboratorium na klastrze).
   idempotentny (adopcja istniejącego datadir, bez initdb), baza badacza i auth `~/.pgpass` przetrwają —
   uzupełnia atrapowe `wlb-postgres-setup.bats` dowodem na realnym klastrze. Skrypt smoke wgrywa rola `dbeaver`.
 
+- **Dokumentacja: `docs/sluza-kontroler.md` — podręcznik Kontrolera eksportu (output checker).** Rola i
+  rozdział obowiązków, słowniczek + mapa katalogów, ingress/egress ze statusem wdrożenia, kryteria decyzji
+  merytorycznej (SDC: identyfikatory bezpośrednie/pośrednie, małe liczności, differencing, modele ML,
+  ukryte dane), limity/fail-stop (#162/IMG-008), ślad audytowy/SIEM. **Jawnie oznaczony stan:** krok
+  zatwierdzania przez Kontrolera NIE jest zbudowany jako software (manifest tylko `pending_review`;
+  operatorskie CLI `wlb-export` `verify→stage→scp`; runbook wydania DRAFT); stany `approved/rejected/published`
+  = PLAN (schema v2, #20/#393). Twierdzenia z `file:line`, zweryfikowane recenzją; nieweryfikowalne i
+  niezrealizowane (np. alarm SIEM na zablokowaną kolejkę) oznaczone `[PLAN]`/`[Niezweryfikowane]`. Perspektywę
+  badacza opisuje osobny `docs/sluza-badacz.md`.
+
+
 - **Dokumentacja: `docs/testy-pipeline.md` — przewodnik po pipelinie testów CI.** Flowchart (pełny DAG
   etapów + bramki `needs`/`if`), sequence diagram (trigger → `ci/changes.sh` → etapy w czasie),
   słowniczek dla nowicjusza, per etap: co uruchamia, pliki testowe + liczby (orientacyjnie, stan main:
