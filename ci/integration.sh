@@ -293,8 +293,16 @@ acceptance() {
     fi
     # #288 (klasa 5): E2E UI samego JupyterLaba — ten sam venv i ta sama bramka co pulpit.
     jupyterlab_e2e "$logname" || rc=1
-    # pakiety systemowe faktycznie zainstalowane w obrazie (dla skanu podatności)
-    "${SSH[@]}" 'cat /var/lib/dpkg/status' >"$ARTIFACTS/dpkg-status" || true
+    # pakiety systemowe faktycznie zainstalowane w obrazie (dla skanu podatności).
+    # #9/#129: zapis atomowy — nieudany `cat` nie może zostawić częściowego pliku, który wygląda na
+    # poprawny (kernel_single/image_sca czytają ten sam artefakt). Błąd pobrania = twardy błąd.
+    if "${SSH[@]}" 'cat /var/lib/dpkg/status' >"$ARTIFACTS/dpkg-status.tmp"; then
+      mv "$ARTIFACTS/dpkg-status.tmp" "$ARTIFACTS/dpkg-status"
+    else
+      rm -f "$ARTIFACTS/dpkg-status.tmp" "$ARTIFACTS/dpkg-status"
+      echo "BŁĄD: nie udało się pobrać dpkg-status z VM — artefakt usunięty (#9)" >&2
+      rc=1
+    fi
     # tozsamosc systemu z TEJ SAMEJ VM co dpkg-status (#129): osv-scanner ekosystem pakietow
     # deb wnosi z /etc/os-release WLASNEGO procesu, nie z obrazu; bez tej pary raport SCA/SBOM
     # moze dotyczyc zlego wydania po cichu.
@@ -458,7 +466,8 @@ kernel_single() {
   # Twarde kryterium #9: dokładnie jedna wersja linux-image/modules/headers/tools w obrazie.
   # Fail-closed (#9): brak/niepełny dpkg-status to błąd, nie „pomijam" (wzorzec image_sca po #129) —
   # bez artefaktu kryterium jest nieweryfikowalne. Wywoływane dla general/all i flavorów pochodnych
-  # (memory/histologia/radiologia/pediatria); 10-jedno-jadro.sh zostaje jako kontrola w obrazie.
+  # (memory/histologia/radiologia/pediatria); w trybie `all` także po każdym zbudowanym flavorze.
+  # 10-jedno-jadro.sh zostaje jako kontrola w obrazie.
   [[ -s $ARTIFACTS/dpkg-status ]] || {
     echo "Brak dpkg-status z VM — kryterium niemożliwe (#9)" >&2
     return 1
@@ -716,48 +725,54 @@ echo "Uruchamiam testy integracji dla wariantu: $FLAVOR"
 step "Budowanie obrazu $FULL"
 build_image
 endstep
-case $FLAVOR in
-  general)
-    run_check "Kryteria akceptacji MVP" acceptance
-    run_check "Obserwowalność: zdarzenia z kontraktu w logu centralnym (SIEM)" siem_delivery
-    run_check "Wazuh: dekodery i reguły na logu z SIEM (#17)" siem_wazuh
-    run_check "Migracja na istniejącym dysku roboczym" migration
-    run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror
-    run_check "Dryf zamrożonych wersji (envs/*.lock vs obraz)" lock_drift
-    run_check "Jedno jądro w obrazie (#9)" kernel_single
-    run_check "Utwardzenie systemu (Lynis, raport; bramka z WLB_LYNIS_GATING=1)" hardening_report
-    ;;
-  memory)
-    run_check "Flavor wlb-memory: build + akceptacja (#105)" memory_flavor
-    run_check "Jedno jądro w obrazie (#9)" kernel_single
-    ;;
-  histologia)
-    run_check "Flavor wlb-histologia: build + akceptacja (#108)" histologia_flavor
-    run_check "Jedno jądro w obrazie (#9)" kernel_single
-    ;;
-  radiologia)
-    run_check "Flavor wlb-radiologia: build + akceptacja (#135)" radiologia_flavor
-    run_check "Jedno jądro w obrazie (#9)" kernel_single
-    ;;
-  pediatria)
-    run_check "Flavor wlb-pediatria: build + akceptacja (#271)" pediatria_flavor
-    run_check "Jedno jądro w obrazie (#9)" kernel_single
-    ;;
-  mirror)
-    run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror
-    ;;
-  all | *)
-    run_check "Kryteria akceptacji MVP" acceptance
-    run_check "Obserwowalność: zdarzenia z kontraktu w logu centralnym (SIEM)" siem_delivery
-    run_check "Wazuh: dekodery i reguły na logu z SIEM (#17)" siem_wazuh
-    run_check "Migracja na istniejącym dysku roboczym" migration
-    run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror
-    run_check "Dryf zamrożonych wersji (envs/*.lock vs obraz)" lock_drift
-    run_check "Jedno jądro w obrazie (#9)" kernel_single
-    run_check "Utwardzenie systemu (Lynis, raport; bramka z WLB_LYNIS_GATING=1)" hardening_report
-    run_check "Flavor wlb-radiologia: build + akceptacja (#135)" radiologia_flavor
-    run_check "Flavor wlb-memory: build + akceptacja (#105)" memory_flavor
-    run_check "Flavor wlb-histologia: build + akceptacja (#108)" histologia_flavor
-    ;;
-esac
+flavor_dispatch() {
+  case $FLAVOR in
+    general)
+      run_check "Kryteria akceptacji MVP" acceptance
+      run_check "Obserwowalność: zdarzenia z kontraktu w logu centralnym (SIEM)" siem_delivery
+      run_check "Wazuh: dekodery i reguły na logu z SIEM (#17)" siem_wazuh
+      run_check "Migracja na istniejącym dysku roboczym" migration
+      run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror
+      run_check "Dryf zamrożonych wersji (envs/*.lock vs obraz)" lock_drift
+      run_check "Jedno jądro w obrazie (#9)" kernel_single
+      run_check "Utwardzenie systemu (Lynis, raport; bramka z WLB_LYNIS_GATING=1)" hardening_report
+      ;;
+    memory)
+      run_check "Flavor wlb-memory: build + akceptacja (#105)" memory_flavor
+      run_check "Jedno jądro w obrazie (#9)" kernel_single
+      ;;
+    histologia)
+      run_check "Flavor wlb-histologia: build + akceptacja (#108)" histologia_flavor
+      run_check "Jedno jądro w obrazie (#9)" kernel_single
+      ;;
+    radiologia)
+      run_check "Flavor wlb-radiologia: build + akceptacja (#135)" radiologia_flavor
+      run_check "Jedno jądro w obrazie (#9)" kernel_single
+      ;;
+    pediatria)
+      run_check "Flavor wlb-pediatria: build + akceptacja (#271)" pediatria_flavor
+      run_check "Jedno jądro w obrazie (#9)" kernel_single
+      ;;
+    mirror)
+      run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror
+      ;;
+    all | *)
+      run_check "Kryteria akceptacji MVP" acceptance
+      run_check "Obserwowalność: zdarzenia z kontraktu w logu centralnym (SIEM)" siem_delivery
+      run_check "Wazuh: dekodery i reguły na logu z SIEM (#17)" siem_wazuh
+      run_check "Migracja na istniejącym dysku roboczym" migration
+      run_check "Wariant cloud-init: mirror pakietów (#288 klasa 4)" acceptance_mirror
+      run_check "Dryf zamrożonych wersji (envs/*.lock vs obraz)" lock_drift
+      run_check "Jedno jądro w obrazie (#9)" kernel_single
+      run_check "Utwardzenie systemu (Lynis, raport; bramka z WLB_LYNIS_GATING=1)" hardening_report
+      run_check "Flavor wlb-radiologia: build + akceptacja (#135)" radiologia_flavor
+      run_check "Jedno jądro w obrazie (wlb-radiologia, #9)" kernel_single
+      run_check "Flavor wlb-memory: build + akceptacja (#105)" memory_flavor
+      run_check "Jedno jądro w obrazie (wlb-memory, #9)" kernel_single
+      run_check "Flavor wlb-histologia: build + akceptacja (#108)" histologia_flavor
+      run_check "Jedno jądro w obrazie (wlb-histologia, #9)" kernel_single
+      ;;
+  esac
+}
+flavor_dispatch
 finish

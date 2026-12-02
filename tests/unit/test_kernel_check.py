@@ -95,6 +95,42 @@ def test_brak_linux_image_to_blad(tmp_path, capsys):
     assert "brak zainstalowanego linux-image" in err
 
 
+def test_unsigned_image_jest_rozpoznawany(tmp_path, capsys):
+    # Canonical publikuje też warianty bez podpisu; brak rozpoznania dawałby fałszywy FAIL.
+    p = tmp_path / "unsigned"
+    p.write_text(dpkg("linux-image-unsigned-6.8.0-142-generic"), encoding="utf-8")
+    assert kc.main(["kernel_check.py", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert "linux-image: 6.8.0-142" in out
+
+
+def test_meta_pakiet_z_wersja_nie_liczy_sie():
+    # `linux-image-generic` ma pole Version, ale nie jest jądrem (meta-pakiet) — nie może
+    # dodać wersji ani zamaskować braku linux-image.
+    text = "Package: linux-image-generic\nStatus: install ok installed\nVersion: 6.8.0-142.142\n"
+    vers, problems = kc.check(text)
+    assert vers["linux-image"] == set()
+    assert problems == []
+
+
+def test_niepoprawny_utf8_to_blad(tmp_path, capsys):
+    # Wcześniej errors="replace" maskowało uszkodzone bajty i plik mógł wyglądać na poprawny.
+    p = tmp_path / "bad-utf8"
+    p.write_bytes(b"Package: linux-image-6.8.0-142-generic\nStatus: install ok installed\nVersion: 1\n\xff\xfe")
+    assert kc.main(["kernel_check.py", str(p)]) == 1
+    err = capsys.readouterr().err
+    assert "nieczytelny dpkg-status" in err
+
+
+def test_niekompletny_stanza_jest_ignorowany(tmp_path, capsys):
+    # Rekord bez Status nie jest zainstalowanym pakietem; brak linux-image => fail-closed.
+    p = tmp_path / "partial"
+    p.write_text("Package: linux-image-6.8.0-142-generic\n", encoding="utf-8")
+    assert kc.main(["kernel_check.py", str(p)]) == 1
+    err = capsys.readouterr().err
+    assert "brak zainstalowanego linux-image" in err
+
+
 def test_jedno_jadro_nadal_ok(tmp_path):
     # Kontrola dodatnia: poprawny obraz nadal przechodzi po utwardzeniu.
     p = tmp_path / "good"

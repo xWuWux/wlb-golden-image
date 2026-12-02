@@ -15,11 +15,15 @@ pierwszym Laboratorium na klastrze).
 ## Niewydane
 
 - **Utwardzenie „jedno jądro w obrazie" (#9):** `ci/kernel_check.py` jest fail-closed — brak/nieczytelny
-  `dpkg-status`, pusty plik albo zero wersji `linux-image` to błąd (wcześniej „pomijam" = 0), tak jak
-  `image_sca` po #129. `kernel_single()` w `ci/integration.sh` zwraca 1 przy braku artefaktu i jest
-  wołany także dla flavorów pochodnych (memory/histologia/radiologia/pediatria), nie tylko general/all;
+  `dpkg-status` (w tym niepoprawne UTF-8 — bez `errors="replace"`), pusty plik albo zero wersji
+  `linux-image` to błąd (wcześniej „pomijam" = 0), tak jak `image_sca` po #129. Rozpoznawane są też
+  warianty `linux-image-unsigned-*`; meta-pakiety z polem `Version` nadal są ignorowane.
+  `kernel_single()` w `ci/integration.sh` zwraca 1 przy braku artefaktu i jest wołany także dla flavorów
+  pochodnych (memory/histologia/radiologia/pediatria), a w trybie `all` po zbudowaniu każdego flavora;
+  `dpkg-status` jest pobierany atomowo (nieudany `cat` usuwa artefakt i kończy akceptację błędem).
   `10-jedno-jadro.sh` zostaje jako kontrola w obrazie. Testy: `test_kernel_check.py` (brak pliku, pusty
-  status, zero `linux-image`) + `test_kernel_single_gating.py` (fail-closed i gating flavorów).
+  status, zero `linux-image`, zły UTF-8, `unsigned`, meta z `Version`, niekompletny stanza) +
+  `test_kernel_single_gating.py` (fail-closed i zachowanie dispatchu flavorów na atrapach).
 
 - **Dokumentacja: `docs/sluza-kontroler.md` — podręcznik Kontrolera eksportu (output checker).** Rola i
   rozdział obowiązków, słowniczek + mapa katalogów, ingress/egress ze statusem wdrożenia, kryteria decyzji
