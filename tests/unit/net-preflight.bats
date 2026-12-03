@@ -75,6 +75,22 @@ STUBEOF
   [[ $output == *"błąd serwera"* ]]
 }
 
+@test "net-preflight: HTTP 429 (limit zapytań) => degradacja, NIE reachable (#405 Maven)" {
+  printf 'rad.test\t429\t0\n' >"$STUB_MAP"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ $output == *"limit zapytań"* ]]
+  # 429 nie może być zaraportowane jako w pełni osiągalne
+  [[ $output != *"Wszystkie źródła w zakresie są osiągalne"* ]]
+}
+
+@test "net-preflight: HTTP 408 (timeout żądania) => degradacja" {
+  printf 'base.test\t408\t0\n' >"$STUB_MAP"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ $output == *"limit zapytań/timeout"* ]]
+}
+
 @test "net-preflight: 404 liczy się jako osiągalne (host odpowiedział)" {
   printf 'base.test\t404\t0\n' >"$STUB_MAP"
   run bash "$SCRIPT"

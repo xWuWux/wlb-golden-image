@@ -67,6 +67,12 @@ probe() { # $1=url
   if [[ $code == 000 ]]; then
     P_STATUS=unreachable
     P_DETAIL="transport (curl rc=$rc: DNS/TLS/odmowa/timeout)"
+  elif [[ $code == 429 || $code == 408 ]]; then
+    # 429 (limit zapytań) / 408 (timeout żądania): host żyje, ale ODMAWIA obsługi —
+    # dokładnie tryb, który zatrzymał pobranie pgJDBC z Maven Central (#405 pediatria).
+    # NIE klasyfikujemy jako reachable, bo pobieranie komponentu i tak by padło.
+    P_STATUS=degraded
+    P_DETAIL="HTTP $code (limit zapytań/timeout — pobieranie komponentu może paść)"
   elif [[ $code =~ ^5[0-9][0-9]$ ]]; then
     P_STATUS=degraded
     P_DETAIL="HTTP $code (błąd serwera)"

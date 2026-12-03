@@ -21,7 +21,10 @@ pierwszym Laboratorium na klastrze).
   w `ci/net-sources.txt` (`tier<TAB>url<TAB>opis`). Niebramkujący dla źródeł zewnętrznych
   (adnotacja + podsumowanie runu, zgodnie z #409/#410); twardy błąd tylko gdy host referencyjny
   (`api.github.com`) jest nieosiągalny = runner bez egresu. Job `net-preflight` działa równolegle
-  od startu i nie blokuje innych etapów. Daje szybki zwrot przyczyny, zanim etap 5 padnie na pobraniu.
+  od startu i nie blokuje innych etapów (nie jest w `needs:` joba `ready`). Daje szybki zwrot
+  przyczyny, zanim etap 5 padnie na pobraniu. HTTP 429/408 klasyfikowane jako degradacja (nie
+  reachable) — to tryb, który zatrzymał pgJDBC z Maven Central na #405 pediatria; manifest obejmuje
+  `repo1.maven.org` i wydania DBeavera.
 
 - **Refresh locka: tornado 6.6.1→6.6.2 (odblokowanie etapu 5):** `envs/python/environment.lock.yml`
   pinował `tornado==6.6.1`, a świeży build rozwiązuje `6.6.2` (tornado nie jest pinowane w

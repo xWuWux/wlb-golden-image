@@ -67,6 +67,9 @@ jobs:
     # (decyzja #409/#410). Wartość: w ~30 s zwraca przyczynę (który host padł) do podsumowania
     # runu i adnotacji, zamiast czekać na kryptyczny błąd etapu 5. Twardy błąd tylko, gdy
     # host referencyjny jest nieosiągalny = runner bez egresu.
+    # Świadomie: ten job NIE jest w `needs:` joba `ready` ("Gotowe do code review") ani nie jest
+    # wymaganym status checkiem — więc czerwony net-preflight (brak egresu/rc1) zaczerwieni
+    # workflow informacyjnie, ale NIE zablokuje mergu wymaganego checka.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

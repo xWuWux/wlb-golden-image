@@ -21,8 +21,10 @@ base	https://security.ubuntu.com/	apt — aktualizacje bezpieczeństwa
 base	https://cloud-images.ubuntu.com/	bazowy obraz cloud (Packer)
 base	https://pypi.org/	pip/uv — pakiety Pythona
 base	https://releases.hashicorp.com/	Packer — narzędzie budowy obrazu
-base	https://flathub.org/	Flatpak — aplikacje pulpitu (jamovi, histo_apps)
+base	https://flathub.org/	Flatpak — aplikacje pulpitu (jamovi, office_apps)
 radiologia	https://fsl.fmrib.ox.ac.uk/	FSL/FSLeyes — rola neuro_apps
 radiologia	https://slicer-packages.kitware.com/	3D Slicer — rola neuro_apps
 pediatria	https://cloud.r-project.org/	CRAN — pakiety R (rola r_env)
 pediatria	https://packagemanager.posit.co/	Posit PM — binarne pakiety R
+pediatria	https://repo1.maven.org/maven2/	Maven Central — pgJDBC 42.7.14 (sterownik PostgreSQL, rola dbeaver)
+pediatria	https://github.com/dbeaver/dbeaver/releases/	DBeaver CE .deb (rola dbeaver; host github już w base)
