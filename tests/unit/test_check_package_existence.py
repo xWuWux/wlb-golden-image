@@ -116,6 +116,8 @@ def test_verify_flags_hallucination_and_respects_github_fallback():
 
 
 def test_verify_failclosed_on_unreachable_registry():
+    # #410 review: rejestr nieosiągalny/niejednoznaczny (503 -> None po retry) -> fail-closed (BLOKUJE),
+    # NIE soft-skip — inaczej halucynacja przy rate-limicie (403/429) by przeszła.
     findings = verify([Pkg("PyPI", "x", "env", "R/x")], lambda _u: 503)
     assert len(findings) == 1
     assert "fail-closed" in findings[0].reason
@@ -380,7 +382,8 @@ def test_main_linux_detects_hallucination(tmp_path, monkeypatch, capsys):
     assert "zmyslony-pakiet-xyz" in capsys.readouterr().err
 
 
-def test_main_linux_index_failure_is_fail_closed(tmp_path, monkeypatch, capsys):
+def test_main_linux_index_failure_soft_skips_infra(tmp_path, monkeypatch, capsys):
+    # #409 P1: niedostępny indeks apt = awaria infra, nie halucynacja — pomijamy apt, NIE blokujemy.
     _write(tmp_path, "ansible/roles/base/tasks/main.yml", "- apt:\n    name: nginx\n")
 
     def boom():
@@ -388,8 +391,65 @@ def test_main_linux_index_failure_is_fail_closed(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(cpe, "load_linux_index", boom)
     rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "linux"])
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "indeks Ubuntu nieosiągalny" in err
+    assert "NIE blokuję" in err
+
+
+def test_main_real_missing_blocks(monkeypatch, capsys):
+    # #409 P1: realnie zmyślony pakiet (indeks pobrany, brak wpisu) nadal blokuje.
+    pkg = Pkg("PyPI", "zmyslone", "env", "https://pypi.org/zmyslone")
+    monkeypatch.setattr(cpe, "collect", lambda *a, **k: [pkg])
+    monkeypatch.setattr(cpe, "verify", lambda _p, _f: [cpe.Finding(pkg, "nie istnieje w rejestrze")])
+    rc = cpe.main(["--root", ".", "--ecosystems", "python"])
     assert rc == 1
-    assert "indeksu Ubuntu" in capsys.readouterr().err
+    assert "blokuję" in capsys.readouterr().err
+
+
+def test_load_linux_index_http4xx_is_not_infra():
+    # #410 re-review: HTTPError 4xx w load_linux_index -> LinuxIndexError.infra=False (serwer
+    # odpowiedział, fail-closed). Pokrywa gałąź HTTPError (łapana PRZED URLError, bo jest jej podklasą).
+    def fetch_bytes(_url):
+        raise urllib.error.HTTPError("http://x", 403, "Forbidden", {}, None)
+
+    with pytest.raises(cpe.LinuxIndexError) as exc:
+        cpe.load_linux_index(fetch_bytes)
+    assert exc.value.infra is False
+
+
+def test_load_linux_index_http5xx_is_infra():
+    # 5xx/429 w _TRANSIENT po wyczerpaniu retry -> infra=True (traktujemy jak niedostępność mirrora).
+    def fetch_bytes(_url):
+        raise urllib.error.HTTPError("http://x", 503, "Unavailable", {}, None)
+
+    with pytest.raises(cpe.LinuxIndexError) as exc:
+        cpe.load_linux_index(fetch_bytes)
+    assert exc.value.infra is True
+
+
+def test_load_linux_index_transport_is_infra():
+    # Błąd transportowy (timeout/connection) -> infra=True (gałąź URLError/TimeoutError/OSError).
+    def fetch_bytes(_url):
+        raise TimeoutError("timed out")
+
+    with pytest.raises(cpe.LinuxIndexError) as exc:
+        cpe.load_linux_index(fetch_bytes)
+    assert exc.value.infra is True
+
+
+def test_main_linux_index_http4xx_blocks(tmp_path, monkeypatch, capsys):
+    # #410 review: 4xx na indeksie apt = serwer ODPOWIEDZIAŁ, NIE awaria mirrora -> fail-closed (BLOKUJE).
+    # Zamyka dziurę: jeden 403/404 na 1 z 12 indeksów nie może wyłączyć całej weryfikacji apt z exit 0.
+    _write(tmp_path, "ansible/roles/base/tasks/main.yml", "- apt:\n    name: nginx\n")
+
+    def boom():
+        raise cpe.LinuxIndexError("403 Forbidden", infra=False)
+
+    monkeypatch.setattr(cpe, "load_linux_index", boom)
+    rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "linux"])
+    assert rc == 1
+    assert "odrzucił żądanie HTTP" in capsys.readouterr().err
 
 
 def test_parse_packages_index_package_and_virtual_provides():

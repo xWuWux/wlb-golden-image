@@ -255,7 +255,17 @@ def _read_linux_allowlist(root: Path) -> set[str]:
 
 
 class LinuxIndexError(Exception):
-    """Nie udało się pobrać/odczytać indeksu Ubuntu — fail-closed."""
+    """Nie udało się pobrać/odczytać indeksu Ubuntu.
+
+    infra=True (domyślnie): przyczyna TRANSPORTOWA — timeout/connection/sieć/5xx/429 po ponowieniach,
+    albo błąd dekompresji — czyli genuine niedostępność mirrora (#409 P1: soft-skip apt, nie blokuj).
+    infra=False: serwer ODPOWIEDZIAŁ błędem HTTP 4xx (np. 403/404) — to NIE awaria mirrora, więc
+    fail-closed (BLOKUJ); inaczej jeden 4xx na 1 z 12 indeksów przepuszczałby cały apt (dziura #410).
+    """
+
+    def __init__(self, message: str, *, infra: bool = True) -> None:
+        super().__init__(message)
+        self.infra = infra
 
 
 def _default_bytes(url: str, timeout: float = 60.0, retries: int = 4, backoff: float = 2.0) -> bytes:
@@ -318,7 +328,12 @@ def load_linux_index(fetch_bytes: Callable[[str], bytes] = _default_bytes) -> se
         try:
             raw = fetch_bytes(url)
             text = lzma.decompress(raw).decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            # Serwer ODPOWIEDZIAŁ HTTP. 4xx (np. 403/404) nie jest awarią mirrora -> fail-closed;
+            # 5xx/429 (w _TRANSIENT) po wyczerpaniu retry traktujemy jak niedostępność -> infra.
+            raise LinuxIndexError(f"{url}: {exc}", infra=exc.code in _TRANSIENT) from exc
         except (urllib.error.URLError, TimeoutError, OSError, lzma.LZMAError) as exc:
+            # Transport/timeout/sieć/dekompresja -> genuine niedostępność mirrora -> infra (soft-skip).
             raise LinuxIndexError(f"{url}: {exc}") from exc
         names |= parse_packages_index(text)
     return names
@@ -409,15 +424,22 @@ def verify(pkgs: list[Pkg], fetch: Fetch) -> list[Finding]:
         if result is True:
             continue
         if result is None:
-            findings.append(Finding(pkg, "rejestr nieosiągalny po ponowieniach (fail-closed)"))
+            # Nierozwiązane po ponowieniach LUB niejednoznaczna odpowiedź serwera (np. 401/403/422 —
+            # `exists` zwraca None dla kodów spoza _PRESENT/_ABSENT/_TRANSIENT). fail-closed: BLOKUJEMY.
+            # NIE traktujemy tego jak awarii infra — serwer odpowiedział, więc „nie wiemy" nie może
+            # przepuszczać potencjalnej halucynacji (regresja #409 P1 wykryta w review #410).
+            findings.append(Finding(pkg, "rejestr nieosiągalny/odrzucił po ponowieniach (fail-closed)"))
             continue
-        # Brak w rejestrze głównym — zanim uznamy za halucynację, sprawdź fallback (GitHub dla HADES).
+        # Brak w rejestrze głównym (404) — zanim uznamy za halucynację, sprawdź fallback (GitHub dla HADES).
         if pkg.fallback_url is not None:
             fb = exists(pkg.fallback_url, fetch)
             if fb is True:
                 continue
+            # Rejestr główny powiedział 404; fallback NIE potwierdził istnienia (404 albo nieosiągalny).
+            # fail-closed: BLOKUJEMY — nie przepuszczamy pakietu nieobecnego u źródła tylko dlatego, że
+            # fallback był niedostępny/rate-limitowany (dziura #410 review: CRAN 404 + GitHub 403/429).
             if fb is None:
-                findings.append(Finding(pkg, "fallback (GitHub) nieosiągalny (fail-closed)"))
+                findings.append(Finding(pkg, "brak w rejestrze (404), fallback (GitHub) nie potwierdził (fail-closed)"))
                 continue
         findings.append(Finding(pkg, "nie istnieje w rejestrze — możliwa halucynacja LLM"))
     return findings
@@ -472,13 +494,25 @@ def main(argv: list[str] | None = None) -> int:
         print("Brak zadeklarowanych pakietów do sprawdzenia (sprawdź --root/--ecosystems).", file=sys.stderr)
         return 1
     fetch: Fetch = default_fetch
-    if any(pkg.ecosystem == "apt" for pkg in pkgs):
+    infra_notes: list[str] = []
+    apt_pkgs = [p for p in pkgs if p.ecosystem == "apt"]
+    if apt_pkgs:
         try:
             index = load_linux_index()
+            fetch = linux_fetch(index, default_fetch)
         except LinuxIndexError as exc:
-            print(f"BŁĄD: nie udało się pobrać indeksu Ubuntu: {exc}", file=sys.stderr)
-            return 1
-        fetch = linux_fetch(index, default_fetch)
+            if not exc.infra:
+                # HTTP 4xx na indeksie — serwer ODPOWIEDZIAŁ, to NIE awaria mirrora. fail-closed:
+                # jeden 403/404 na 1 z 12 indeksów nie może wyłączyć całej weryfikacji apt (dziura #410).
+                print(
+                    f"BŁĄD: indeks Ubuntu odrzucił żądanie HTTP ({exc}) — blokuję (fail-closed, nie awaria mirrora).",
+                    file=sys.stderr,
+                )
+                return 1
+            # JEDYNY soft-skip (#409 P1): indeks genuine niedostępny transportowo (timeout/connection/5xx
+            # po retry) — decyzja właściciela „na razie niech przechodzi". python/r sprawdzamy dalej.
+            infra_notes.append(f"indeks Ubuntu nieosiągalny ({exc}) — pominięto {len(apt_pkgs)} pakietów apt")
+            pkgs = [p for p in pkgs if p.ecosystem != "apt"]
     findings = verify(pkgs, fetch)
 
     eco_str = ", ".join(sorted(ecosystems))
@@ -490,8 +524,17 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
     if findings:
-        print(f"Nieistniejące/nierozwiązane: {len(findings)} — blokuję (fail-closed).", file=sys.stderr)
+        # Każdy finding z verify() = fail-closed (brak / odrzucony / niepotwierdzony fallback) — blokujemy.
+        print(f"Nieistniejące/nierozwiązane pakiety: {len(findings)} — blokuję (fail-closed).", file=sys.stderr)
         return 1
+    if infra_notes:
+        # Soft-skip tylko dla genuine niedostępnego indeksu apt (transport). Reszta ekosystemów — OK.
+        notes = "; ".join(infra_notes)
+        print(
+            f"OSTRZEŻENIE (#409 P1): {notes} (awaria mirrora, NIE halucynacja). NIE blokuję.",
+            file=sys.stderr,
+        )
+        return 0
     print("Wszystkie zadeklarowane pakiety istnieją w rejestrach.")
     return 0
 
