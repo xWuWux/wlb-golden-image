@@ -112,9 +112,9 @@ else:
     fi
 
     # --- geany GUI-smoke: otwiera i zapisuje plik tekstowy jako badacz (#272) ---
-    # Adaptacyjny, domyślnie NIE-bramkujący (wzorzec 46-gui-launch.sh):
-    # uruchamia prywatną sesję X/VNC jako badacz z tymczasowym HOME, otwiera plik tekstowy w geany,
-    # dopisuje znacznik i zapisuje (Ctrl+S), a następnie weryfikuje treść na dysku i sprząta sesję.
+    # Adaptacyjny, domyślnie NIE-bramkujący (wzorzec desktop-render-smoke.sh: bezpośredni start
+    # TigerVNC z prywatnym Unix socketem i tymczasowym HOME badacza): otwiera plik tekstowy w geany,
+    # dopisuje znacznik i zapisuje (Ctrl+S) przez XTest, weryfikuje treść na dysku i sprząta sesję.
     # Promocja po walidacji KVM: WLB_GEANY_GUI_GATING=1 zamienia wynik niejednoznaczny na FAIL.
     W41_GEANY_GATING=${WLB_GEANY_GUI_GATING:-0}
     w41_geany_verdict() {
@@ -128,15 +128,13 @@ else:
       fi
     }
 
+    W41_VNCSERVER=$(command -v tigervncserver || command -v vncserver || true)
     W41_TOOLS_OK=1
-    for W41_C in vncserver Xtigervnc xauth xdpyinfo xwininfo wmctrl dbus-launch xfwm4 python3; do
+    for W41_C in Xtigervnc xauth xdpyinfo xwininfo wmctrl dbus-launch xfwm4 setsid python3; do
       command -v "$W41_C" >/dev/null 2>&1 || W41_TOOLS_OK=0
     done
-    if ! /opt/tljh/user/bin/python -c "import jupyter_remote_desktop_proxy" 2>/dev/null ||
-      [ ! -x /opt/wlb/desktop/wlb-desktop-xstartup ]; then
-      skip "geany GUI-smoke: brak jupyter-remote-desktop-proxy/wlb-desktop-xstartup (pominięto)"
-    elif [ "$W41_TOOLS_OK" -ne 1 ]; then
-      skip "geany GUI-smoke: brak narzędzi X/VNC (vncserver/xauth/xwininfo/wmctrl/xfwm4) — test pominięty"
+    if [ -z "$W41_VNCSERVER" ] || [ "$W41_TOOLS_OK" -ne 1 ]; then
+      skip "geany GUI-smoke: brak narzędzi X/VNC (tigervncserver/xauth/xwininfo/wmctrl/xfwm4) — test pominięty"
     else
       W41_TMP=$(mktemp -d /tmp/wlb-geany272.XXXXXX 2>/dev/null || true)
       if [ -z "$W41_TMP" ]; then
@@ -145,6 +143,9 @@ else:
         chmod 755 "$W41_TMP"
         W41_HOME=$W41_TMP/home
         mkdir -m 700 "$W41_HOME"
+        W41_XAUTH_VAL=$W41_HOME/.Xauthority
+        : >"$W41_XAUTH_VAL"
+        chmod 600 "$W41_XAUTH_VAL"
         W41_FILE=$W41_TMP/smoke.txt
         printf 'wlb-init\n' >"$W41_FILE"
         W41_PROBE_ENV=$W41_TMP/probe.env
@@ -156,69 +157,60 @@ else:
         W41_PROBE=$W41_TMP/probe-xstartup
         cat >"$W41_PROBE" <<EOF
 #!/bin/sh
+export GTK_USE_PORTAL=0
 echo "XAUTHORITY=\${XAUTHORITY-UNSET}" >"$W41_PROBE_ENV"
 echo "DISPLAY=\${DISPLAY-UNSET}" >>"$W41_PROBE_ENV"
 exec dbus-launch --exit-with-session sh -c '
   xfwm4 --daemon >/dev/null 2>&1 || true
-  geany --new-instance --no-session "\$1" >"\$2" 2>&1 &
+  GTK_USE_PORTAL=0 geany --new-instance --no-session "\$1" >"\$2" 2>&1 &
   echo \$! >"\$3"
   exec sleep 120
 ' sh "$W41_FILE" "$W41_GEANY_LOG" "$W41_GEANY_PIDFILE"
 EOF
         chmod 755 "$W41_PROBE"
-
-        W41_PYSTUB=$W41_TMP/tljh-python
-        cat >"$W41_PYSTUB" <<EOF
-#!/bin/sh
-cat >/dev/null
-printf '%s\n' "$W41_PROBE"
-EOF
-        chmod 755 "$W41_PYSTUB"
         chown -R "jupyter-$R1" "$W41_TMP" 2>/dev/null || true
 
-        W41_PROXY_CMD=$(
-          as "$R1" env HOME="$W41_HOME" \
-            /opt/tljh/user/bin/python - <<'PY' 2>/dev/null
-from jupyter_remote_desktop_proxy.setup_websockify import setup_websockify
-
-print(setup_websockify()["command"][-1])
-PY
-        )
+        W41_N=""
+        for W41_CAND in $(seq 99 199); do
+          if [ ! -e "/tmp/.X${W41_CAND}-lock" ] && [ ! -e "/tmp/.X11-unix/X${W41_CAND}" ]; then
+            W41_N=$W41_CAND
+            break
+          fi
+        done
 
         W41_SOCK=$W41_TMP/rfb.sock
-        W41_N=
         W41_VNC_JOB=
-        if [ -z "$W41_PROXY_CMD" ]; then
-          skip "geany GUI-smoke: nie udało się pobrać komendy startowej jrdp"
+        if [ -z "$W41_N" ]; then
+          skip "geany GUI-smoke: brak wolnego displayu w zakresie :99..:199"
         else
-          W41_RUN_CMD=${W41_PROXY_CMD//\{unix_socket\}/$W41_SOCK}
           W41_VNC_LOG=$W41_TMP/vnc.log
-          as "$R1" env HOME="$W41_HOME" \
-            JUPYTER_REMOTE_DESKTOP_PROXY_XSTARTUP=/opt/wlb/desktop/wlb-desktop-xstartup \
-            WLB_TLJH_PYTHON="$W41_PYSTUB" \
-            bash -c "$W41_RUN_CMD" >"$W41_VNC_LOG" 2>&1 &
+          as "$R1" env HOME="$W41_HOME" XAUTHORITY="$W41_XAUTH_VAL" \
+            "$W41_VNCSERVER" ":$W41_N" -geometry 1280x800 -depth 24 \
+            -SecurityTypes None -localhost yes \
+            -rfbunixpath "$W41_SOCK" -rfbunixmode 0600 -rfbport -1 \
+            -xstartup "$W41_PROBE" -fg >"$W41_VNC_LOG" 2>&1 &
           W41_VNC_JOB=$!
 
           for _ in $(seq 1 80); do
-            [ -S "$W41_SOCK" ] && break
+            if [ -S "$W41_SOCK" ] &&
+              as "$R1" env HOME="$W41_HOME" DISPLAY=":$W41_N" XAUTHORITY="$W41_XAUTH_VAL" \
+                xdpyinfo >/dev/null 2>&1; then
+              break
+            fi
             sleep 0.25
           done
-          W41_N=$(find "$W41_HOME/.vnc" -maxdepth 1 -name '*.pid' -printf '%f\n' 2>/dev/null |
-            sed -n 's/.*:\([0-9][0-9]*\)\.pid$/\1/p' | head -1)
-          if [ -z "$W41_N" ]; then
-            W41_N=$(as "$R1" env HOME="$W41_HOME" vncserver -list 2>/dev/null |
-              awk '$1 ~ /^[0-9]+$/ {print $1; exit}')
-          fi
 
-          if [ -z "$W41_N" ] || [ ! -S "$W41_SOCK" ]; then
+          if [ ! -S "$W41_SOCK" ] ||
+            ! as "$R1" env HOME="$W41_HOME" DISPLAY=":$W41_N" XAUTHORITY="$W41_XAUTH_VAL" \
+              xdpyinfo >/dev/null 2>&1; then
             w41_geany_verdict "geany GUI-smoke #272: sesja VNC nie wystartowała: $(tail -n1 "$W41_VNC_LOG" 2>/dev/null)" 1
           else
             for _ in $(seq 1 40); do
               [ -s "$W41_PROBE_ENV" ] && break
               sleep 0.25
             done
-            W41_XAUTH_VAL=$(sed -n 's/^XAUTHORITY=//p' "$W41_PROBE_ENV" 2>/dev/null | head -1)
-            [ -n "$W41_XAUTH_VAL" ] && [ "$W41_XAUTH_VAL" != "UNSET" ] || W41_XAUTH_VAL=$W41_HOME/.Xauthority
+            W41_ENV_XAUTH=$(sed -n 's/^XAUTHORITY=//p' "$W41_PROBE_ENV" 2>/dev/null | head -1)
+            [ -n "$W41_ENV_XAUTH" ] && [ "$W41_ENV_XAUTH" != "UNSET" ] && W41_XAUTH_VAL=$W41_ENV_XAUTH
 
             W41_WID=""
             for _ in $(seq 1 60); do
@@ -333,6 +325,7 @@ PY
         fi
         sleep 0.5
         [ -n "${W41_N:-}" ] && rm -f "/tmp/.X$W41_N-lock" "/tmp/.X11-unix/X$W41_N" 2>/dev/null || true
+        fusermount3 -u "$W41_HOME/.cache/doc" >/dev/null 2>&1 || umount "$W41_HOME/.cache/doc" >/dev/null 2>&1 || true
         rm -rf "$W41_TMP"
       fi
     fi
