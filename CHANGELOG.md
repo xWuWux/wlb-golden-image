@@ -14,6 +14,15 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Etap „0" net-preflight (#419):** `ci/net-preflight.sh` sonduje dostępność źródeł pobierania
+  komponentów (apt, pip, GitHub, Packer, Flatpak, FSL/Slicer, CRAN/Posit) przez HTTPS (`curl`:
+  kod + czas + orientacyjna przepustowość `%{speed_download}`) — nie `ping` (ICMP bywa blokowany
+  przez CDN → fałszywe negatywy) ani `iperf3` (wymaga serwera iperf3 po drugiej stronie). Źródła
+  w `ci/net-sources.txt` (`tier<TAB>url<TAB>opis`). Niebramkujący dla źródeł zewnętrznych
+  (adnotacja + podsumowanie runu, zgodnie z #409/#410); twardy błąd tylko gdy host referencyjny
+  (`api.github.com`) jest nieosiągalny = runner bez egresu. Job `net-preflight` działa równolegle
+  od startu i nie blokuje innych etapów. Daje szybki zwrot przyczyny, zanim etap 5 padnie na pobraniu.
+
 - **Harness QMP (#400/#404):** znaczniki firstboot zawierają `boot_id`; iniekcja wymaga ID odpowiedzi
   i hostowego `RESET`. Harness tworzy log wyłącznie (`O_EXCL`), kontroluje inode przed odczytem,
   waliduje pełny rekord i końcową pozycję `done_written`. Wynik nie potwierdza rebootu ani recovery.

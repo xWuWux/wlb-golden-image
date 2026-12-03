@@ -1,0 +1,28 @@
+# Źródła komponentów budowy WLB — manifest sondy etapu 0 (ci/net-preflight.sh, #419).
+# Format wiersza (rozdzielony TAB-em):  tier<TAB>url<TAB>opis
+#
+# tier:
+#   reference  — kontrola egresu runnera. Niedostępny => runner nie ma sieci w ogóle
+#                (nie samo źródło) => net-preflight kończy się błędem (rc 1).
+#   base       — źródła wspólne dla każdego flavora (apt, pip, GitHub, Packer, Flatpak).
+#   <flavor>   — źródła specyficzne dla flavora (radiologia, pediatria, ...).
+#
+# tier dla źródeł innych niż reference służy GRUPOWANIU w raporcie i filtrowaniu przez
+# WLB_NET_TIERS; NIE bramkuje (decyzja #409/#410: zewnętrzne niedostępności raportujemy,
+# nie blokujemy). Uzupełniaj listę przy dodaniu/zmianie źródła komponentu.
+#
+# Linie puste i zaczynające się od # są pomijane. URL kończy się "/" (sonda GET korzenia).
+
+reference	https://api.github.com/	GitHub API — kontrola egresu runnera
+base	https://github.com/	GitHub — repozytoria i wydania komponentów
+base	https://raw.githubusercontent.com/	surowe pliki z repozytoriów GitHub
+base	https://archive.ubuntu.com/	apt — pakiety bazowe Ubuntu
+base	https://security.ubuntu.com/	apt — aktualizacje bezpieczeństwa
+base	https://cloud-images.ubuntu.com/	bazowy obraz cloud (Packer)
+base	https://pypi.org/	pip/uv — pakiety Pythona
+base	https://releases.hashicorp.com/	Packer — narzędzie budowy obrazu
+base	https://flathub.org/	Flatpak — aplikacje pulpitu (jamovi, histo_apps)
+radiologia	https://fsl.fmrib.ox.ac.uk/	FSL/FSLeyes — rola neuro_apps
+radiologia	https://slicer-packages.kitware.com/	3D Slicer — rola neuro_apps
+pediatria	https://cloud.r-project.org/	CRAN — pakiety R (rola r_env)
+pediatria	https://packagemanager.posit.co/	Posit PM — binarne pakiety R
