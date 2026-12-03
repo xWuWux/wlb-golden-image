@@ -11,6 +11,10 @@
 <85>1 2026-10-30T10:29:47.002486+01:00 lab-test01 wlb-sluza-out - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="2039"]  rejected user=jupyter-u01 entry=link-test reason=unsupported_type
 # firstboot.message
 <13>1 2026-10-30T10:29:08.009145+01:00 lab-test01 wlb-firstboot - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="1227"]  limity: RAM 7941 MiB, rezerwa 3072 MiB, badacze razem 4869 MiB (2 równolegle); na badacza 2434 MiB, CPU 2, procesy 256
+# firstboot.message — phase/boot_id, syntetyczny, UID 0 (#400)
+<13>1 2026-12-02T12:00:00Z lab-test01 wlb-firstboot - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="99"]  WLB_FIRSTBOOT_PHASE=accounts_created boot_id=11111111-1111-4111-8111-111111111111
+# firstboot.message — phase/boot_id, syntetyczny, UID 10000 (#400)
+<13>1 2026-12-02T12:00:00Z lab-test01 wlb-firstboot - - [wlb@32473 input="imuxsock" uid="10000" gid="0" pid="99"]  WLB_FIRSTBOOT_PHASE=accounts_created boot_id=11111111-1111-4111-8111-111111111111
 # firstboot.done
 <13>1 2026-10-30T10:29:22.860825+01:00 lab-test01 wlb-firstboot - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="1692"]  Laboratorium lab-test01 skonfigurowane
 # monitoring.message (syntetyczny — format logger -t wlb-monitoring z narzędzia roota, #22)
