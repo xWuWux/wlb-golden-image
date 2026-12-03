@@ -2,7 +2,7 @@
 
 Dokument śledzi, które testy pilnują rozwiązania z poszczególnych zgłoszeń, żeby po każdym PR było widać, że **stare i nowe funkcjonalności nadal działają** (wymóg regresji dla Tier 4, DoD #46/#52). Zasada: patrz [CONTRIBUTING.md](../CONTRIBUTING.md) — „każda poprawka = test regresji”.
 
-_Wygenerowano skryptem `ci/mapa-testy.py` z drzewa `tests/` (2026-12-02). Odśwież: `python3 ci/mapa-testy.py`._
+_Wygenerowano skryptem `ci/mapa-testy.py` z drzewa `tests/` (2026-12-03). Odśwież: `python3 ci/mapa-testy.py`._
 
 Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w GitHubie.
 
@@ -38,6 +38,7 @@ Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w
 
 ### #9 — Usunięcie starego jądra i modułów z obrazu (restart maszyny budującej przed czyszczeniem)  ·  _otwarte_
 - `tests/acceptance.d/10-jedno-jadro.sh` — *Jedno jądro w obrazie (#9)*
+- `tests/unit/test_kernel_check.py` — `test_brak_pliku_to_blad`
 
 ### #10 — Kalibracja budżetów wydajności — pierwszy przebieg etapu 6a  ·  _otwarte_
 - `tests/unit/changes.bats` — `perf: zmiana aparatury pomiarowej wyzwala 6a bez etykiety — bramka #10/#381`, `perf: zmiana spoza aparatury (dokumentacja) NIE wyzwala 6a (#10/#86)`, `perf: zmiana zawartości obrazu (rola base) buduje obraz, ale NIE wyzwala 6a na PR (#10/#86)`
@@ -293,7 +294,8 @@ Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w
 - `tests/unit/wlb-postgres-setup.bats` — `setup: brak klastra -> pg_createcluster z --datadir na /workspace (#271)`, `setup: istniejący klaster (wymiana dysku) NIE wywołuje pg_createcluster (#271)`, `setup: istniejący klaster — nakłada konfigurację gdy CONFDIR istnieje (#271)`, `setup: katalog roboczy niezamontowany -> die, bez pg_createcluster (#271)`
 
 ### #272 — Standard pulpitu: edytor tekstu/kodu w stylu Notepad++ (Geany/odpowiednik) na każdym flavorze  ·  _otwarte_
-- `tests/acceptance.d/41-biuro.sh` — `Edytor tekstu mousepad obecny (binarka, #272)`, `Kafelek edytora tekstu w menu XFCE (org.xfce.mousepad.desktop, #272)`, `evince-thumbnailer renderuje PDF bez X (smoke silnika PDF, #270)`, *Standard biurowy pulpitu: LibreOffice Writer (#269), czytnik PDF (#270) i edytor tekstu (#272)*
+- `tests/acceptance.d/41-biuro.sh` — `Edytor kodu geany obecny (binarka, #272)`, `Edytor kodu geany uruchamia binarkę (--version, #272)`, `Edytor tekstu mousepad obecny (binarka, #272)`, `Kafelek edytora tekstu w menu XFCE (org.xfce.mousepad.desktop, #272)`, `Wpis geany w menu Applications XFCE (geany.desktop, #272)`, `evince-thumbnailer renderuje PDF bez X (smoke silnika PDF, #270)`, `geany GUI-smoke: nie udało się pobrać komendy startowej jrdp`, `geany bez bitu setuid/setgid (binarka i wtyczki, #272)`, `geany/sesja #272: brak konta badacza ${R1:-UNSET} (pominięto)`, `sesja: /data-mart zamontowany ro (ReadOnlyPaths w jednostce, #272)`, `sesja: jednostka jupyter-$R1 nieaktywna — brak weryfikacji ReadOnlyPaths /data-mart (#272)`, `sesja: odczyt /data-mart w przestrzeni montowania jednostki (kontrola, #272)`, `sesja: zapis do /data-mart odrzucony z EROFS (ReadOnlyPaths, #272)`, *Standard biurowy pulpitu: LibreOffice Writer (#269), czytnik PDF (#270) i edytor tekstu (#272)*, *geany GUI-smoke: otwiera i zapisuje plik tekstowy jako badacz (#272)*
+- `tests/unit/changes.bats` — `pulpit biuro: zmiana tests/acceptance.d/41-biuro.sh wyzwala wszystkie flavory pulpitu (#272)`
 
 ### #277 — E2E pulpitu: sterowanie input (Playwright → noVNC) nie dociera — focus canvasu / Pointer Events  ·  _otwarte_
 - `tests/acceptance.d/40-pulpit.sh` — `Regresja: serwer VNC nieobecny w obrazie bazowym (#105)`
