@@ -71,7 +71,8 @@
 
 # Sandbox jamovi domyślnie nie widzi katalogów domowych badaczy. Nadanie dostępu do /workspace (tam żyją
 # dane badacza, /workspace/jupyter-<login>) pozwala otwierać i zapisywać pliki z poziomu jamovi. Override
-# systemowy obejmuje wszystkie konta (1 badacz na VM, więc brak wycieku między badaczami w sesji).
+# systemowy obejmuje wszystkie konta; izolację między badaczami na VM zapewniają uprawnienia 0700
+# katalogów domowych /workspace/jupyter-<login> (weryfikowane przez JM-U02-READ/WRITE w 46-kanaly-eksportu).
 - name: Dostęp jamovi do danych badacza (/workspace)
   # Sonda różnicy (#288): flatpak override REALNIE zmienia politykę; changed liczymy z hash pliku
   # overrides/<app> przed/po — no-op nie zmienia pliku, nowa polityka tak.
@@ -110,51 +111,13 @@
     state: absent
     purge: true
 
-# libreoffice-common / flatpak dostarczają profile AppArmor w trybie complain, a rola base wymusza enforce
-# PRZED tą warstwą (obraz wlb-general). Bez przełączenia akceptacja 20-apparmor.sh pada na liczniku profili
-# w complain (CIS 1.6.3, #65). Przełączamy wszystkie nowe profile w complain — nie tylko znane z nazwy, bo
-# zależności mogą dołożyć kolejne. (Blok współdzielony wzorcowo z memory_apps.)
-# OSTATNI task roli: w wlb-pediatria idzie po roli dbeaver, więc obejmuje też ewentualne profile wniesione
-# przez DBeavera; w wlb-histologia po roli rstudio — profile RStudio też zostają przełączone.
+# libreoffice-common / flatpak potrafią wnieść profile AppArmor w trybie complain, a rola base wymusza
+# enforce PRZED tą warstwą (obraz wlb-general). Bez przełączenia akceptacja 20-apparmor.sh pada na
+# liczniku profili w complain (CIS 1.6.3, #65). Używamy przetestowanego skryptu z roli desktop
+# (/usr/local/sbin/wlb-apparmor-enforce, tests/unit/wlb-apparmor-enforce.bats) zamiast duplikacji
+# logiki inline — rola desktop zawsze poprzedza office_apps w histologia.yml i pediatria.yml.
+# OSTATNI task roli: w wlb-histologia idzie po rstudio, więc domyka też profile wniesione przed nią.
 - name: Profile AppArmor w trybie enforce po instalacji Calc/Flatpak (#65, CIS 1.6.3)
-  ansible.builtin.shell: |
-    set -o pipefail
-    before=$(aa-status --complaining)
-    if [[ ! $before =~ ^[0-9]+$ ]]; then
-      echo "BŁĄD (#65): aa-status --complaining zwróciło '${before}'" >&2
-      exit 1
-    fi
-    if ((before == 0)); then
-      echo "aa-status --complaining=0 — brak profili do przełączenia"
-      echo "WLB_SWITCHED=0"
-      exit 0
-    fi
-    mapfile -t names < <(aa-status --json | python3 -c 'import json,sys; [print(n) for n,m in json.load(sys.stdin)["profiles"].items() if m=="complain"]')
-    if [[ -z "${names[*]:-}" ]]; then
-      echo "BŁĄD (#65): $before profili w complain, ale aa-status --json nie zwróciło nazw" >&2
-      exit 1
-    fi
-    echo "Profile w trybie complain (before=$before): ${names[*]}"
-    switched=0
-    mapfile -t files < <(grep -rl 'flags=(complain' /etc/apparmor.d/ 2>/dev/null || true)
-    for f in "${files[@]}"; do
-      defined=$(apparmor_parser -N "$f" 2>/dev/null || true)
-      for n in "${names[@]}"; do
-        if grep -qxF -- "$n" <<<"$defined"; then
-          aa-enforce "$f"
-          switched=1
-          break
-        fi
-      done
-    done
-    after=$(aa-status --complaining)
-    echo "aa-status --complaining: before=$before after=$after"
-    if [[ $after != 0 ]]; then
-      echo "BŁĄD (#65): po aa-enforce nadal $after profili w trybie complain" >&2
-      exit 1
-    fi
-    echo "WLB_SWITCHED=$switched"
-  args:
-    executable: /bin/bash
+  ansible.builtin.command: /usr/local/sbin/wlb-apparmor-enforce
   register: office_apps_complain_enforce
   changed_when: "'WLB_SWITCHED=1' in office_apps_complain_enforce.stdout"

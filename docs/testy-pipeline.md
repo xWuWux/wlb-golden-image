@@ -166,7 +166,8 @@ dotknie.
 | `formal/`, `release`, `packer/`, `Makefile`, `ci/{verify_platform_images.py,changes,ready,release}.sh`, `ci.yml`/`release.yml`, `roles/storage`, testy platform/formal | — (`git diff --quiet`) | `formal=true` | 4d (dowody Lean) |
 | `roles/{neuro_apps,desktop}/`, `radiologia.yml`, `packer/wlb-radiologia.pkr.hcl`, `acceptance.d/{40-pulpit,70-radiologia}.sh` **lub** etykieta `build-radiologia` | `radiologia_change` | `radiologia`+`image` | flavor `radiologia` w matrycy 5 |
 | `roles/{memory_apps,desktop}/`, `desktop.yml`, `wlb-memory.pkr.hcl`, `{40-pulpit,45-memory}.sh` **lub** etykieta `build-memory` | `memory_change` | `memory`+`image` | flavor `memory` |
-| `roles/{histo_apps,desktop,rstudio}/`, `histologia.yml`, `wlb-histologia.pkr.hcl`, `{40-pulpit,47-histologia}.sh` **lub** etykieta `build-histologia` | `histologia_change` | `histologia`+`image` | flavor `histologia` |
+| `roles/{office_apps,desktop,rstudio}/`, `histologia.yml`, `wlb-histologia.pkr.hcl`, `{40-pulpit,47-histologia,48-office-apps}.sh` **lub** etykieta `build-histologia` | `histologia_change` | `histologia`+`image` | flavor `histologia` |
+| `roles/{postgres,dbeaver,office_apps,desktop}/`, `pediatria.yml`, `wlb-pediatria.pkr.hcl`, `{40-pulpit,48-office-apps,72-pediatria}.sh`, `tests/lib/WlbJdbcPing.java` **lub** etykieta `build-pediatria` | `pediatria_change` | `pediatria`+`image` | flavor `pediatria` |
 | `ci/perf.sh`, `ci/perf-budget.env`, `ci/perf_summary.py`, `tests/perf-remote.sh`, `tests/lib/{local,remote}-common.sh`, `tests/unit/perf-helpers.bats`, `tests/unit/test_perf_{integrity,summary}.py` (tylko PR/merge_group) | `perf_change` | `perf=true` (+`image`) | 6a |
 | etykieta `perf` / `workflow_dispatch` **z zaznaczonym `perf`** / nocny build (wt.) | — | `perf=true` (+`image`) | 6a |
 | etykieta `deploy-test` / `workflow_dispatch` **z zaznaczonym `ephemeral`** | — | `ephemeral=true` (+`image`) | 6b (gdy `OPENSTACK_EPHEMERAL`) |
@@ -182,9 +183,9 @@ Dodatkowo: **push na `main`** buduje obraz, chyba że zmiana jest `doc_only`; **
 włącza pełny 1–6 ze wszystkimi flavorami; **poniedziałkowy cron** tylko 1–4b. **Fail-safe:** gdy baza
 porównania jest pusta/błędna, `network_change` zwraca „true" (lepiej zbudować niż przepuścić regresję).
 
-> **Uwaga o zakresie dokumentu:** opis odpowiada stanowi gałęzi `main`. W locie jest flavor
-> **`wlb-pediatria`** (#369, zielony, przed scaleniem) — po scaleniu dojdzie do matrycy flavorów.
-> (`perf_change` i bramka 6a na zmianę aparatury pomiarowej są już **na `main`**: `6e0e912` + `e231fb3`.)
+> **Uwaga o zakresie dokumentu:** opis odpowiada stanowi gałęzi po scaleniu `wlb-pediatria` (#369)
+> oraz współdzielonej roli `office_apps` (#407). (`perf_change` i bramka 6a na zmianę aparatury
+> pomiarowej są na `main`: `6e0e912` + `e231fb3`.)
 
 ---
 
@@ -308,8 +309,8 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   KVM** z fixturami (sink SIEM TLS:5514, sink NTP:123, proxy allowlisty:3128), uruchamia testy akceptacyjne.
   `max-parallel: 2`, `fail-fast: false`.
 - **Flavory (członkowie matrycy):** `general` (zawsze gdy `image=true`) + `radiologia` / `memory` /
-  `histologia` (każdy tylko po opt-in). Flavor bez opt-in **nie jest** jobem (bez „pustego zielonego",
-  #317). *(wlb-pediatria dochodzi po scaleniu #369.)*
+  `histologia` / `pediatria` (każdy tylko po opt-in). Flavor bez opt-in **nie jest** jobem (bez „pustego zielonego",
+  #317).
 - **`acceptance` = `tests/acceptance.sh`:** konkatenuje na hoście `kafelki-exec.sh` + `acceptance-remote.sh`
   + wszystkie `acceptance.d/*.sh` + test zasobów śluzy + finalizacja JUnit, i wysyła **jeden** skrypt na VM
   (z prefiksem `remote-common.sh` definiującym `expect_ok`/`expect_fail`/`skip`). W środku biegną też sondy
@@ -319,7 +320,9 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   Fragmenty **zawsze**: single-kernel, TLS/CIDR, AppArmor, sysctl, hooki sesji (33 `expect_ok` + 4 `expect_fail`, #97/#98),
   usage, node_exporter, wlb-health, monitoring sieci, Entra/OIDC, DR bazy huba (#306). Fragmenty
   **adaptacyjne (tylko pasujący flavor)**: `40-pulpit`/`41-biuro`/`42-pulpit-wartosci`/`43-kafelki`
-  (pulpit), `45-memory` (memory), `47-histologia` (histologia), `70-radiologia` (radiologia). Fragmenty
+  (pulpit), `45-memory` (memory), `47-histologia` (histologia — RStudio), `48-office-apps`
+  (histologia + pediatria — Calc i jamovi), `70-radiologia` (radiologia), `72-pediatria`
+  (pediatria — PG + DBeaver). Fragmenty
   **niebramkujące**: `44-copy-lockdown`, `45-pulpit-render`, `46-gui-launch`. `46-kanaly-eksportu` jest
   **sterowany matrycą** `tests/channels.yaml` (**28 kanałów**, 45 asercji `wlb_expect_exit`) — **niebramkujący
   domyślnie** (`WLB_CHANNEL_GATING=0`; promocja do FAIL tylko przy `WLB_CHANNEL_GATING=1`).

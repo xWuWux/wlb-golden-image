@@ -68,7 +68,7 @@ wlb_ch_surface() {
 
 wlb_ch_owner() {
   case $(wlb_ch_surface "$1") in
-    jamovi) echo histologia ;;
+    jamovi) echo office_apps ;;
     rstudio) echo rstudio ;;
     *) echo platform ;;
   esac
@@ -76,7 +76,7 @@ wlb_ch_owner() {
 
 wlb_ch_required() {
   case $1 in
-    JM-*) echo 0 ;;               # jamovi opcjonalne (specyficzne dla flavora histologia)
+    JM-*) echo 0 ;;               # jamovi opcjonalne (tylko flavory z rolą office_apps: histologia, pediatria)
     RS-*) echo 0 ;;               # rstudio placeholder capture
     CL-*) echo 0 ;;               # client known_open (raport ryzyka, nie asercja)
     JL-CONTENTS-BASE64) echo 0 ;; # known_open

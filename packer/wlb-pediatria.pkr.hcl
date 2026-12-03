@@ -7,8 +7,11 @@
 # packer/base_image, build_cpus/memory, ssh_private_key_file, locals image_date/repo_root oraz
 # packer{}/required_plugins są WSPÓŁDZIELONE z pozostałymi szablonami w katalogu — nie powtarzamy.
 
-# Pulpit + PG + DBeaver + Calc + jamovi-Flatpak (app + runtime org.freedesktop.Platform, ~2 GB)
-# potrzebują więcej miejsca niż baza (30G) i niż sam pulpit wlb-memory (40G); 50G jak histologia.
+# Pulpit + PG + DBeaver + Calc + jamovi-Flatpak (app + runtime org.freedesktop.Platform, ~2 GB).
+# Na zbudowanym obrazie z PR #407 (50G) rootfs po cleanup.sh/fstrim zajmuje 11,43 GiB (12,27 GB;
+# fstrim zwolnił 36,1 GiB), a 50G (jak w wlb-histologia używającej tej samej roli office_apps)
+# zachowuje jednakowy zapas wirtualnego dysku dla buforów przejściowych apt/OSTree/DBeaver przy
+# budowie bez zwiększania rozmiaru skompresowanego qcow2 po fstrim+zstd.
 variable "pediatria_disk_size" {
   type    = string
   default = "50G"

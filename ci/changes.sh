@@ -85,7 +85,7 @@ histologia_change() {
   local changed
   [[ -n $1 ]] || return 0
   changed=$(git diff --name-only "$1" HEAD) || return 0
-  grep -qE '^(ansible/roles/(office_apps|desktop|rstudio)/|ansible/histologia\.yml$|packer/wlb-histologia\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|47-histologia)\.sh$)' <<<"$changed"
+  grep -qE '^(ansible/roles/(office_apps|desktop|rstudio)/|ansible/histologia\.yml$|packer/wlb-histologia\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|47-histologia|48-office-apps)\.sh$)' <<<"$changed"
 }
 
 # #271: zmiana flavora wlb-pediatria (postgres/dbeaver/office_apps/desktop, pediatria.yml/packer, testy flavora)
@@ -96,7 +96,7 @@ pediatria_change() {
   local changed
   [[ -n $1 ]] || return 0
   changed=$(git diff --name-only "$1" HEAD) || return 0
-  grep -qE '^(ansible/roles/(postgres|dbeaver|office_apps|desktop)/|ansible/pediatria\.yml$|packer/wlb-pediatria\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|72-pediatria)\.sh$|tests/lib/WlbJdbcPing\.java$)' <<<"$changed"
+  grep -qE '^(ansible/roles/(postgres|dbeaver|office_apps|desktop)/|ansible/pediatria\.yml$|packer/wlb-pediatria\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|48-office-apps|72-pediatria)\.sh$|tests/lib/WlbJdbcPing\.java$)' <<<"$changed"
 }
 
 # #10: zmiana samej APARATURY POMIAROWEJ 6a (skrypt benchmarku, budżety, ewaluator, helpery i ich testy)

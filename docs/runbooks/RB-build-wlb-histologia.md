@@ -35,7 +35,7 @@ Po udanej budowie `ci/integration.sh` (etap 5) raportuje pojemność wirtualną 
 ## 4. Weryfikacja
 
 ### 4.1 Automatyczna (akceptacja)
-Fragment `tests/acceptance.d/47-histologia.sh` (adaptacyjny — aktywny tylko na wlb-histologia) sprawdza: Calc (CSV→ODS), RStudio (`rserver`, usługa samodzielna wyłączona, `jupyter_rsession_proxy`) oraz jamovi (instalacja Flatpak, kafelek, override `/workspace` i — **gatingowo** — start sandboxa bwrap przez nieuprzywilejowane userns). Uruchom: `make test-up` (z tym obrazem) + `make test`.
+Fragmenty `tests/acceptance.d/47-histologia.sh` (RStudio) oraz `48-office-apps.sh` (Calc i jamovi) są adaptacyjne — sprawdzają: Calc (CSV→ODS), RStudio (`rserver`, usługa samodzielna wyłączona, `jupyter_rsession_proxy`) oraz jamovi (instalacja Flatpak, kafelek, override `/workspace` i — **gatingowo** — start sandboxa bwrap jako badacz `$R1` przez nieuprzywilejowane userns). Uruchom: `make test-up` (z tym obrazem) + `make test`.
 
 ### 4.2 Ręczna (w uruchomionej VM, jako root)
 ```bash
@@ -65,7 +65,7 @@ Zaloguj się do huba, kafelek **„Desktop"** w Launcherze → pulpit XFCE → u
 
 Flavor jest budowany i testowany w CI (etap 5), ale **tylko na żądanie** — bez kosztu na każdym PR:
 - etykieta **`build-histologia`** na PR, **albo**
-- zmiana plików flavora (`ansible/roles/{office_apps,desktop,rstudio}`, `ansible/histologia.yml`, `packer/wlb-histologia.pkr.hcl`, `tests/acceptance.d/{40-pulpit,47-histologia}.sh`) — wykrywa `ci/changes.sh` (`histologia_change`), **albo**
+- zmiana plików flavora (`ansible/roles/{office_apps,desktop,rstudio}`, `ansible/histologia.yml`, `packer/wlb-histologia.pkr.hcl`, `tests/acceptance.d/{40-pulpit,47-histologia,48-office-apps}.sh`) — wykrywa `ci/changes.sh` (`histologia_change`), **albo**
 - nocny pełny build.
 
 Wtedy po bazie `ci/integration.sh` buduje histologię (`histologia_flavor`) i uruchamia tę samą akceptację. Łapie błędy runtime (instalacja jamovi, start sandboxa userns), których lint nie wykryje. Ręczny build z tego runbooka pozostaje zawsze dostępny.

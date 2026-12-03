@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Adaptacyjna: tylko na flavorze wlb-pediatria sprawdza stos danych (PostgreSQL 16 + DBeaver, #271)
-# oraz biuro/statystykę GUI (LibreOffice Calc + jamovi, rola office_apps); na innych flavorach pomija.
+# Adaptacyjna: tylko na flavorze wlb-pediatria sprawdza stos danych (PostgreSQL 16 + DBeaver, #271);
+# na innych flavorach pomija.
 if grep -qx "WLB_IMAGE_NAME=wlb-pediatria" /etc/wlb/image-release 2>/dev/null; then
   echo "== Stos bazy danych i DBeaver (PostgreSQL 16 + DBeaver CE, #271) =="
 
@@ -298,41 +298,5 @@ EOF
   if command -v desktop-file-validate >/dev/null 2>&1; then
     expect_ok "Kafelek wlb-dbeaver.desktop przechodzi desktop-file-validate" \
       desktop-file-validate /usr/share/applications/wlb-dbeaver.desktop
-  fi
-
-  # --- Biuro i statystyka GUI (rola office_apps, współdzielona z wlb-histologia) --------------------
-  echo "== Biuro/statystyka GUI: LibreOffice Calc + jamovi (#105/#108/#271) =="
-  expect_ok "LibreOffice obecny (binarka)" test -x /usr/bin/libreoffice
-  expect_ok "Kafelek Calc w menu XFCE" test -f /usr/share/applications/libreoffice-calc.desktop
-  expect_ok "Integracja GTK3 LibreOffice (render pod XFCE)" test -f /usr/lib/libreoffice/program/libvclplug_gtk3lo.so
-  # shellcheck disable=SC2016  # $d celowo rozwijane w wewnętrznym bash -c, nie tu
-  expect_ok "Calc konwertuje CSV->ODS (silnik arkusza, #105)" bash -c '
-    d=$(mktemp -d) || exit 1
-    trap "rm -rf \"$d\"" EXIT
-    printf "a,b\n1,2\n" > "$d/t.csv"
-    HOME="$d" timeout --kill-after=10s 150s libreoffice --headless \
-      -env:UserInstallation=file://"$d/profile" --convert-to ods --outdir "$d" "$d/t.csv" >/dev/null 2>&1
-    test -f "$d/t.ods"
-  '
-  expect_ok "jamovi zainstalowany w Flatpak (systemowo)" flatpak info --system org.jamovi.jamovi
-  expect_ok "Kafelek jamovi w menu XFCE" test -f /usr/share/applications/wlb-jamovi.desktop
-  expect_ok "Kafelek jamovi wskazuje flatpak run absolutnie (Exec, #199)" \
-    grep -Fxq 'Exec=/usr/bin/flatpak run org.jamovi.jamovi' /usr/share/applications/wlb-jamovi.desktop
-  expect_ok "jamovi: dostęp sandboxa do /workspace (override, #108)" bash -c \
-    "flatpak info --system --show-permissions org.jamovi.jamovi 2>/dev/null | grep -qE '(^|[=;,[:space:]])/workspace([;,[:space:]]|$)'"
-  # shellcheck disable=SC2016  # $d i marker celowo rozwijane w wewnętrznym bash -c, nie tu
-  expect_ok "jamovi: sandbox bwrap startuje (nieuprzywilejowane userns, #63/#108)" bash -c '
-    d=$(mktemp -d) || exit 1
-    trap "rm -rf \"$d\"" EXIT
-    export XDG_RUNTIME_DIR="$d"
-    out=$(timeout --kill-after=5s 60s flatpak run --command=sh org.jamovi.jamovi -c "echo JAMOVI_SANDBOX_OK" 2>&1) || {
-      printf "%s\n" "$out"
-      exit 1
-    }
-    printf "%s" "$out" | grep -q JAMOVI_SANDBOX_OK
-  '
-  if command -v desktop-file-validate >/dev/null 2>&1; then
-    expect_ok "Kafelek jamovi przechodzi desktop-file-validate" \
-      desktop-file-validate /usr/share/applications/wlb-jamovi.desktop
   fi
 fi

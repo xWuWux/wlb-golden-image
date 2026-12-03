@@ -14,12 +14,15 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
-- **Flavor `wlb-pediatria`: LibreOffice Calc + jamovi (#105/#108/#271).** Rola `histo_apps` wydzielona
-  jako współdzielona `office_apps` (LibreOffice Calc + jamovi-Flatpak) i podłączona do
-  `ansible/pediatria.yml` po `dbeaver`; `wlb-histologia` używa tej samej roli. Dysk pediatrii 40G→50G
-  (Flatpak app + runtime ~2 GB). Akceptacja `72-pediatria.sh` sprawdza Calc (CSV→ODS) oraz jamovi
-  (Flatpak, kafelek, override `/workspace`, sandbox bwrap); `ci/changes.sh` (`pediatria_change`)
-  i `tests/unit/changes.bats` obejmują `office_apps`. Bez zmian w obrazie bazowym.
+- **Flavor `wlb-pediatria`: LibreOffice Calc + jamovi (#107/#108/#271).** Rola `histo_apps` przemianowana
+  na współdzieloną `office_apps` (LibreOffice Calc + jamovi-Flatpak, sweep AppArmor przez skrypt
+  `/usr/local/sbin/wlb-apparmor-enforce` z roli `desktop`) i podłączona do `ansible/pediatria.yml`
+  po `dbeaver`; `wlb-histologia` używa tej samej roli. Dysk wirtualny pediatrii 40G→50G (jak
+  `wlb-histologia` dla buforów buildu Flatpak/OSTree+PG+DBeaver; zmierzone 11,43 GiB na `/` po
+  `fstrim`). Współdzielone asercje akceptacji (`48-office-apps.sh`) sprawdzają Calc (CSV→ODS) oraz
+  jamovi (Flatpak, kafelek, override `/workspace`, sandbox bwrap jako badacz `$R1`) na obu flavorach;
+  zaktualizowano matrycę kanałów (`owner: office_apps` dla `JM-*`), `docs/testy-pipeline.md`,
+  `ci/changes.sh` (`histologia_change`/`pediatria_change`) i `tests/unit/changes.bats`. Bez zmian w bazie.
 
 - **Harness QMP (#400/#404):** znaczniki firstboot zawierają `boot_id`; iniekcja wymaga ID odpowiedzi
   i hostowego `RESET`. Harness tworzy log wyłącznie (`O_EXCL`), kontroluje inode przed odczytem,
