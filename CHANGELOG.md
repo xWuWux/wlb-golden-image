@@ -32,7 +32,9 @@ pierwszym Laboratorium na klastrze).
   (7 startów w ~27 s w runie 47087756017), po którym path-unit był FAILED i nie łapał nowych kont.
   **Pełny E2E wymiany dysku systemowego pozostaje poza tym PR** —
   adopcja jest pokryta jednostkowo (kontrakt `pg_createcluster`), a scenariusz na żywej VM wymaga
-  osobnego zadania.
+  osobnego zadania. Pobranie sterownika pgJDBC jest odporne na `HTTP 429` z Maven Central
+  (rate-limit IP runnera, #406): kaskada primary `repo1.maven.org` → mirror GCS (ten sam SHA256) →
+  awaryjnie `apt libpostgresql-jdbc-java` (podpis GPG apt), dowiązany w ścieżce sterownika.
 
 - **Refresh locka: tornado 6.6.1→6.6.2 (odblokowanie etapu 5):** `envs/python/environment.lock.yml`
   pinował `tornado==6.6.1`, a świeży build rozwiązuje `6.6.2` (tornado nie jest pinowane w
