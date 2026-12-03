@@ -328,6 +328,16 @@ acceptance() {
     "${SSH[@]}" 'sudo tar -C /tmp -cf - wlb-render-smoke 2>/dev/null' |
       tar -C "$LOGS/render-smoke-$logname" --strip-components=1 -xf - 2>/dev/null || true
   fi
+  # Artefakty smoke GUI DBeavera (#271/#406): fragment 72-pediatria.sh pisze do
+  # /tmp/wlb-dbeaver-smoke/{negative,positive} result.json, dbeaver.png, dbeaver.log, x.log i run.log.
+  # Kopiujemy PRZED stop-local, także po FAIL/SKIP — bez tego dowód GUI ginął razem z VM (#406 P1.4).
+  # Brak katalogu = flavor bez DBeavera, pomijamy.
+  if "${SSH[@]}" 'sudo test -d /tmp/wlb-dbeaver-smoke' 2>/dev/null; then
+    mkdir -p "$LOGS/dbeaver-smoke-$logname"
+    "${SSH[@]}" 'sudo tar -C /tmp -cf - wlb-dbeaver-smoke 2>/dev/null' |
+      tar -C "$LOGS/dbeaver-smoke-$logname" --strip-components=1 -xf - 2>/dev/null || true
+    chmod -R a+r "$LOGS/dbeaver-smoke-$logname" 2>/dev/null || true
+  fi
   # Kanały eksportu/importu (#292): fragment 46-kanaly-eksportu.sh pisze raport per flavor do
   # /tmp/wlb-channels na VM. Kopiujemy przed stop-local, żeby tabela md (step summary) i JSON
   # (artefakt) przetrwały. Raport jest nie-bramkujący — brak katalogu nie jest błędem.

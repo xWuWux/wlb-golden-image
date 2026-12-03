@@ -1,7 +1,10 @@
 [Unit]
 Description=WLB: wyzwalaj provisioning PostgreSQL przy pojawieniu się konta badacza w {{ wlb_pg_data_dir | dirname }} (#271/#369)
-# Klaster musi istnieć, zanim jest sens wyzwalać provisioning (ten sam warunek co usługa).
-After=postgresql@{{ wlb_pg_version }}-main.service
+# UWAGA (#406): NIE dodawaj tu After=/Requires= na postgresql@... — path-unit startuje w paths.target,
+# a PostgreSQL ciągnie network.target. Cykl paths.target -> path -> postgresql@16-main -> network.target
+# -> wpa_supplicant -> basic.target -> paths.target powodował, że systemd USUWAŁ tę jednostkę z transakcji
+# bootu (run 46877046720), więc provisioning w ogóle nie startował i .pgpass nie powstawał.
+# Kolejność zapewnia dopiero usługa: ma After=/Requires= postgresql@... i startuje PG, gdy path ją wyzwoli.
 RequiresMountsFor={{ wlb_pg_data_dir | dirname }}
 
 [Path]
@@ -13,6 +16,12 @@ RequiresMountsFor={{ wlb_pg_data_dir | dirname }}
 # (administracja żywego Laboratorium — #369 wariant B, event-driven). Zapis .pgpass trafia do PODkatalogu
 # konta (jupyter-uNN), więc NIE modyfikuje {{ wlb_pg_data_dir | dirname }} i nie tworzy pętli wyzwoleń.
 PathChanged={{ wlb_pg_data_dir | dirname }}
+# UWAGA (#406): NIE dodawaj tu PathExistsGlob na katalogi kont. Glob jest poziom-triggerowany:
+# dopóki /workspace/jupyter-uNN istnieje, systemd po każdym zakończeniu usługi wyzwala ją ponownie.
+# W runie 47087756017 dało to 7 startów w ~27 s i „start-limit-hit”, po którym path-unit był FAILED
+# i przestał łapać NOWE konta (pętla nie kończy się, bo provisioning nie usuwa katalogów kont).
+# Istniejące konta po boocie/wymianie dysku obsługuje enabled wlb-postgres-provision.service
+# (WantedBy=multi-user.target, After=/Requires= postgresql@...); ten path-unit ma tylko PathChanged.
 Unit=wlb-postgres-provision.service
 
 [Install]

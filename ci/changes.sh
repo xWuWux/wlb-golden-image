@@ -96,7 +96,7 @@ pediatria_change() {
   local changed
   [[ -n $1 ]] || return 0
   changed=$(git diff --name-only "$1" HEAD) || return 0
-  grep -qE '^(ansible/roles/(postgres|dbeaver|office_apps|desktop)/|ansible/pediatria\.yml$|packer/wlb-pediatria\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|41-biuro|48-office-apps|72-pediatria)\.sh$|tests/lib/WlbJdbcPing\.java$)' <<<"$changed"
+  grep -qE '^(ansible/roles/(postgres|dbeaver|office_apps|desktop)/|ansible/pediatria\.yml$|packer/wlb-pediatria\.pkr\.hcl$|tests/acceptance\.d/(40-pulpit|41-biuro|48-office-apps|72-pediatria)\.sh$|tests/dbeaver-gui-smoke\.sh$|tests/lib/WlbJdbcPing\.java$)' <<<"$changed"
 }
 
 # #10: zmiana samej APARATURY POMIAROWEJ 6a (skrypt benchmarku, budżety, ewaluator, helpery i ich testy)

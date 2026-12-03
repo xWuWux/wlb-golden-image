@@ -46,6 +46,18 @@ if grep -qx "WLB_IMAGE_NAME=wlb-pediatria" /etc/wlb/image-release 2>/dev/null; t
   done
   expect_ok "Provisioning PostgreSQL wyzwolony zdarzeniowo po spawnie kont u01/u02 (path-unit, #369 B)" \
     test "$provisioned" -eq 1
+  # Regresja #406: PathExistsGlob na katalogi kont pętlił usługę do „start-limit-hit”, po którym
+  # path-unit był FAILED i nie łapał już NOWYCH kont. Samo powstanie .pgpass tego nie wykrywa.
+  path_active=0
+  for _ in $(seq 1 10); do
+    if systemctl is-active --quiet wlb-postgres-provision.path; then
+      path_active=1
+      break
+    fi
+    sleep 1
+  done
+  expect_ok "Path-unit provisioningu pozostaje aktywny po provisioningu (bez start-limit-hit, #406)" \
+    test "$path_active" -eq 1
 
   # --- Dostęp i uwierzytelnianie PostgreSQL: peer i scram-sha-256 -------------------------
   # Badacz u01 (jupyter-u01) ma dostęp do swojej bazy db_u01 jako rola u01
@@ -109,6 +121,39 @@ if grep -qx "WLB_IMAGE_NAME=wlb-pediatria" /etc/wlb/image-release 2>/dev/null; t
 
   expect_ok "Wrapper /usr/local/bin/dbeaver wykonywalny" \
     test -x /usr/local/bin/dbeaver
+
+  # --- Bramka gotowości poświadczeń end-to-end (#406) ------------------------------------
+  # Root cause braku .pgpass w runie 46877046720: cykl kolejności systemd usuwał
+  # wlb-postgres-provision.path z transakcji bootu (paths.target -> path -> postgresql@16-main ->
+  # network.target -> wpa_supplicant -> basic.target -> paths.target). Naprawa: path-unit nie ma już
+  # After=postgresql@ (kolejność zapewnia usługa), a istniejące konta obsługuje enabled
+  # wlb-postgres-provision.service. PathExistsGlob NIE wraca — pętlił usługę do start-limit-hit.
+  # Ten wait-loop zostaje jako defense-in-depth: provisioning jest asynchroniczny nawet przy
+  # poprawnym wyzwoleniu, a .pgpass musi AUTORYZOWAĆ rolę przez TCP/SCRAM, nie tylko istnieć.
+  # Wymuszamy też świeży data-sources.json: wrapper tworzy profil TYLKO gdy nieobecny (cache), więc
+  # stare PUSTE hasło (zapisane, gdy .pgpass chwilowo zniknęło) zostałoby na stałe i wywracało testy.
+  # shellcheck disable=SC2016  # $HOME i awk \$5 rozwijane w powłoce badacza (sudo -H), nie lokalnie
+  pg_auth_ready() { # $1=login badacza (uNN) — 0 gdy .pgpass autoryzuje rolę przez TCP/SCRAM
+    as "$1" bash -c '
+      p="$HOME/.pgpass"
+      [ -s "$p" ] || exit 1
+      pw=$(awk -F: "{print \$5}" "$p" 2>/dev/null)
+      [ -n "$pw" ] || exit 1
+      PGPASSWORD="$pw" psql -h 127.0.0.1 -p 5432 -U "'"$1"'" -d "db_'"$1"'" -tAc "SELECT 1" >/dev/null 2>&1
+    '
+  }
+  pg_ready=0
+  for _ in $(seq 1 30); do
+    if pg_auth_ready "$R1"; then
+      pg_ready=1
+      break
+    fi
+    sleep 2
+  done
+  expect_ok "Poświadczenia PG badacza $R1 gotowe end-to-end: .pgpass autoryzuje rolę TCP/SCRAM (#406)" \
+    test "$pg_ready" -eq 1
+  # shellcheck disable=SC2016  # $HOME rozwijane w powłoce badacza, nie lokalnie
+  as "$R1" bash -c 'rm -f "$HOME/.local/share/DBeaverData/workspace6/General/.dbeaver/data-sources.json"' 2>/dev/null || true
 
   # Test wrappera: uruchomienie jako badacz $R1 (w trybie SKIP_EXEC) generuje data-sources.json
   # shellcheck disable=SC2016
@@ -298,5 +343,73 @@ EOF
   if command -v desktop-file-validate >/dev/null 2>&1; then
     expect_ok "Kafelek wlb-dbeaver.desktop przechodzi desktop-file-validate" \
       desktop-file-validate /usr/share/applications/wlb-dbeaver.desktop
+  fi
+
+  # --- Recovery/idempotencja setupu klastra (#271/#406 P1.2) --------------------------------
+  # Drop-in 60-wlb.conf NIE ma już Requires=wlb-postgres-setup.service (footgun: restart setupu
+  # zatrzymywał PostgreSQL). Setup biegnie jako ExecStartPre każdego startu PG, a bezpośredni re-run
+  # na żywym klastrze jest idempotentny. To NIE jest pełny E2E wymiany dysku systemowego — ten
+  # scenariusz (PG_VERSION bez CONFDIR + seed configu) jest pokryty jednostkowo w
+  # tests/unit/wlb-postgres-setup.bats i pozostaje do walidacji na osobnej VM.
+  expect_ok "Restart wlb-postgres-setup nie zatrzymuje PostgreSQL (bez Requires=, #406 P1.2)" \
+    bash -c 'systemctl restart wlb-postgres-setup.service && systemctl is-active --quiet postgresql@16-main'
+  expect_ok "Stop wlb-postgres-setup nie zatrzymuje PostgreSQL (bez propagacji Requires=)" \
+    bash -c 'systemctl stop wlb-postgres-setup.service && systemctl is-active --quiet postgresql@16-main'
+  # shellcheck disable=SC2016  # $R1 i SQL rozwijane w podpowłoce (as jest eksportowane wyżej)
+  expect_ok "Bezpośredni re-run setupu na żywym klastrze nie niszczy danych (marker przed/po)" \
+    bash -c '
+      as "'"$R1"'" psql -d "db_'"$R1"'" -U "'"$R1"'" -tAc "CREATE TABLE IF NOT EXISTS wlb_setup_probe(v int); INSERT INTO wlb_setup_probe SELECT 42 WHERE NOT EXISTS (SELECT 1 FROM wlb_setup_probe);" >/dev/null
+      /usr/local/sbin/wlb-postgres-setup
+      as "'"$R1"'" psql -d "db_'"$R1"'" -U "'"$R1"'" -tAc "SELECT count(*) FROM wlb_setup_probe" | grep -qx 1
+    '
+
+  # --- Smoke GUI DBeavera (#271) + kontrola negatywna (PG off, #406 P1.5) --------------------
+  # Dotąd dowiedziona była tylko WARSTWA ŁĄCZNOŚCI (JDBC/.pgpass powyżej). Ten krok sprawdza, że
+  # klient GUI realnie wstaje na pulpicie badacza i rysuje GŁÓWNE okno (WM_CLASS/PID/Map State).
+  # Test RUNTIME, wrażliwy na czas (start JVM), więc do walidacji KVM NIE bramkuje: udany = PASS,
+  # nieudany = SKIP (bez fałszywych czerwonych, #86). Promocja: WLB_DBEAVER_GUI_GATING=1.
+  # Artefakty (PNG, result.json, dbeaver.log, x.log, run.log) ZOSTAJĄ w /tmp/wlb-dbeaver-smoke;
+  # ci/integration.sh zabiera je przed stop-local, także po FAIL/SKIP (#406 P1.4).
+  P72_SMOKE=/opt/wlb/tests/dbeaver-gui-smoke.sh
+  P72_ART=/tmp/wlb-dbeaver-smoke
+  if [[ -n ${R1:-} ]] && id "jupyter-$R1" >/dev/null 2>&1 && [[ -x $P72_SMOKE ]]; then
+    rm -rf "$P72_ART/negative" "$P72_ART/positive"
+    install -d -m 0755 "$P72_ART"
+    install -d -m 0755 -o "jupyter-$R1" -g "jupyter-$R1" "$P72_ART/negative" "$P72_ART/positive"
+    # Kontrola negatywna: z zatrzymanym PG smoke MUSI zwrócić db_unavailable, zanim wystartuje GUI.
+    # To dowodzi, że smoke zależy od bazy, a nie tylko od okna (fałszywy PASS z runu 46865066741).
+    systemctl stop postgresql@16-main
+    if as "$R1" env WLB_DBEAVER_SMOKE_TIMEOUT=60 \
+      WLB_DBEAVER_SMOKE_ARTIFACT_DIR="$P72_ART/negative" "$P72_SMOKE" \
+      >"$P72_ART/negative/run.log" 2>&1; then
+      ko "Smoke GUI przeszedł z zatrzymanym PostgreSQL (kontrola negatywna zawiodła, #406 P1.5)"
+    else
+      neg_rc=$?
+      neg_reason=$(jq -r '.reason // empty' "$P72_ART/negative/result.json" 2>/dev/null || true)
+      if [[ $neg_reason == db_unavailable ]]; then
+        ok "Smoke GUI wykrywa zatrzymany PostgreSQL (db_unavailable, kontrola negatywna #406 P1.5)"
+      else
+        ko "Smoke GUI z zatrzymanym PostgreSQL nie zwrócił db_unavailable (rc=$neg_rc, reason=${neg_reason:-brak})"
+      fi
+    fi
+    # Przywróć PG i poczekaj na gotowość przed testem pozytywnym.
+    systemctl start postgresql@16-main
+    for _ in $(seq 1 30); do
+      pg_isready -h 127.0.0.1 -p 5432 -q && break
+      sleep 1
+    done
+    expect_ok "PostgreSQL wrócił po kontroli negatywnej (pg_isready)" \
+      pg_isready -h 127.0.0.1 -p 5432 -q
+    if as "$R1" env WLB_DBEAVER_SMOKE_TIMEOUT=180 \
+      WLB_DBEAVER_SMOKE_ARTIFACT_DIR="$P72_ART/positive" "$P72_SMOKE" \
+      >"$P72_ART/positive/run.log" 2>&1; then
+      ok "DBeaver GUI: główne okno widoczne, WM_CLASS/PID/Map State poprawne (smoke, #271)"
+    elif [[ ${WLB_DBEAVER_GUI_GATING:-0} == 1 ]]; then
+      ko "Smoke GUI DBeavera nieudany (#271): $(tail -n1 "$P72_ART/positive/run.log")"
+    else
+      skip "Smoke GUI DBeavera nieudany — NIE bramkuje do walidacji KVM (#271): $(tail -n1 "$P72_ART/positive/run.log")"
+    fi
+  elif [[ ! -x $P72_SMOKE ]]; then
+    skip "Smoke GUI DBeavera: brak wykonywalnego $P72_SMOKE na obrazie (#271)"
   fi
 fi
