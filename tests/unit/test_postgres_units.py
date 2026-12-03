@@ -62,7 +62,10 @@ def test_path_unit_nie_tworzy_cyklu_z_postgresql():
 
     assert not any("postgresql@" in line for line in directives)
     assert not any(line.startswith(("After=", "Requires=", "Wants=")) for line in directives)
-    assert "PathExistsGlob=/workspace/jupyter-u*" in unit
+    # PathExistsGlob jest poziom-triggerowany: istniejące katalogi kont wyzwalają usługę w pętli,
+    # aż systemd ubije path-unit przez start-limit-hit i przestanie łapać NOWE konta (run 47087756017).
+    # Boot-time provisioning istniejących kont zapewnia enabled wlb-postgres-provision.service.
+    assert "PathExistsGlob=" not in unit
     assert "PathChanged=/workspace" in unit
     assert "Unit=wlb-postgres-provision.service" in unit
 

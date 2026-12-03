@@ -16,10 +16,12 @@ RequiresMountsFor={{ wlb_pg_data_dir | dirname }}
 # (administracja żywego Laboratorium — #369 wariant B, event-driven). Zapis .pgpass trafia do PODkatalogu
 # konta (jupyter-uNN), więc NIE modyfikuje {{ wlb_pg_data_dir | dirname }} i nie tworzy pętli wyzwoleń.
 PathChanged={{ wlb_pg_data_dir | dirname }}
-# PathChanged łapie tylko zmiany PO starcie jednostki. Po wymianie dysku systemowego / restarcie
-# path-unitu katalogi kont mogą już istnieć — PathExistsGlob wyzwala wtedy provisioning od razu.
-# Usługa jest idempotentna, więc dodatkowe uruchomienie jest bezpieczne.
-PathExistsGlob={{ wlb_pg_data_dir | dirname }}/jupyter-u*
+# UWAGA (#406): NIE dodawaj tu PathExistsGlob na katalogi kont. Glob jest poziom-triggerowany:
+# dopóki /workspace/jupyter-uNN istnieje, systemd po każdym zakończeniu usługi wyzwala ją ponownie.
+# W runie 47087756017 dało to 7 startów w ~27 s i „start-limit-hit”, po którym path-unit był FAILED
+# i przestał łapać NOWE konta (pętla nie kończy się, bo provisioning nie usuwa katalogów kont).
+# Istniejące konta po boocie/wymianie dysku obsługuje enabled wlb-postgres-provision.service
+# (WantedBy=multi-user.target, After=/Requires= postgresql@...); ten path-unit ma tylko PathChanged.
 Unit=wlb-postgres-provision.service
 
 [Install]

@@ -26,8 +26,11 @@ pierwszym Laboratorium na klastrze).
   `data_directory` na `/workspace/pgdata` i `include_dir = 'conf.d'`; `createcluster.conf` zachowuje
   `add_include_dir = 'conf.d'`. Drop-in klastra nie ma już `Requires=wlb-postgres-setup.service`
   (restart setupu zatrzymywał PostgreSQL) — setup biegnie jako `ExecStartPre`. Path-unit provisioningu
-  nie ma `After=postgresql@...` (cykl kolejności usuwał go z bootu i `.pgpass` nie powstawał) i ma
-  `PathExistsGlob` dla istniejących kont. **Pełny E2E wymiany dysku systemowego pozostaje poza tym PR** —
+  nie ma `After=postgresql@...` (cykl kolejności usuwał go z bootu i `.pgpass` nie powstawał); istniejące
+  konta obsługuje enabled `wlb-postgres-provision.service`, a nowe — `PathChanged`. `PathExistsGlob`
+  celowo NIE jest używany: poziom-triggerowany glob na katalogi kont pętlił usługę do `start-limit-hit`
+  (7 startów w ~27 s w runie 47087756017), po którym path-unit był FAILED i nie łapał nowych kont.
+  **Pełny E2E wymiany dysku systemowego pozostaje poza tym PR** —
   adopcja jest pokryta jednostkowo (kontrakt `pg_createcluster`), a scenariusz na żywej VM wymaga
   osobnego zadania.
 

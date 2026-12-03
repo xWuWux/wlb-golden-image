@@ -46,6 +46,18 @@ if grep -qx "WLB_IMAGE_NAME=wlb-pediatria" /etc/wlb/image-release 2>/dev/null; t
   done
   expect_ok "Provisioning PostgreSQL wyzwolony zdarzeniowo po spawnie kont u01/u02 (path-unit, #369 B)" \
     test "$provisioned" -eq 1
+  # Regresja #406: PathExistsGlob na katalogi kont pętlił usługę do „start-limit-hit”, po którym
+  # path-unit był FAILED i nie łapał już NOWYCH kont. Samo powstanie .pgpass tego nie wykrywa.
+  path_active=0
+  for _ in $(seq 1 10); do
+    if systemctl is-active --quiet wlb-postgres-provision.path; then
+      path_active=1
+      break
+    fi
+    sleep 1
+  done
+  expect_ok "Path-unit provisioningu pozostaje aktywny po provisioningu (bez start-limit-hit, #406)" \
+    test "$path_active" -eq 1
 
   # --- Dostęp i uwierzytelnianie PostgreSQL: peer i scram-sha-256 -------------------------
   # Badacz u01 (jupyter-u01) ma dostęp do swojej bazy db_u01 jako rola u01
@@ -114,7 +126,8 @@ if grep -qx "WLB_IMAGE_NAME=wlb-pediatria" /etc/wlb/image-release 2>/dev/null; t
   # Root cause braku .pgpass w runie 46877046720: cykl kolejności systemd usuwał
   # wlb-postgres-provision.path z transakcji bootu (paths.target -> path -> postgresql@16-main ->
   # network.target -> wpa_supplicant -> basic.target -> paths.target). Naprawa: path-unit nie ma już
-  # After=postgresql@ (kolejność zapewnia usługa), a PathExistsGlob łapie istniejące konta.
+  # After=postgresql@ (kolejność zapewnia usługa), a istniejące konta obsługuje enabled
+  # wlb-postgres-provision.service. PathExistsGlob NIE wraca — pętlił usługę do start-limit-hit.
   # Ten wait-loop zostaje jako defense-in-depth: provisioning jest asynchroniczny nawet przy
   # poprawnym wyzwoleniu, a .pgpass musi AUTORYZOWAĆ rolę przez TCP/SCRAM, nie tylko istnieć.
   # Wymuszamy też świeży data-sources.json: wrapper tworzy profil TYLKO gdy nieobecny (cache), więc
