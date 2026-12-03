@@ -150,7 +150,8 @@ channels:
     test: acceptance/46-kanaly-eksportu
 
   # --- jamovi (Flatpak, 3.x): sandbox bwrap i jego widok systemu plików ---
-  # jamovi jest specyficzne dla flavora histologia — na obrazie bazowym probe zwraca brak Flatpaka (not_applicable/skip).
+  # jamovi należy do współdzielonej roli office_apps (flavory wlb-histologia i wlb-pediatria);
+  # na obrazach bez office_apps (wlb-general, wlb-memory, wlb-radiologia) probe zwraca brak Flatpaka (skip).
   - id: JM-SANDBOX-HOME-READ
     direction: internal
     surface: jamovi
@@ -159,7 +160,7 @@ channels:
     control: true
     probe: {type: fs, path: "~", operation: read, expect_exit: 0}
     evidence: RV
-    owner: histologia
+    owner: office_apps
     test: acceptance/46-kanaly-eksportu
 
   - id: JM-SLUIZA-IN-READ
@@ -169,7 +170,7 @@ channels:
     required: false
     probe: {type: fs, path: /sluza-in, operation: read, expect_exit: 0}
     evidence: RV
-    owner: histologia
+    owner: office_apps
     test: acceptance/46-kanaly-eksportu
 
   - id: JM-SLUIZA-OUT-WRITE
@@ -179,7 +180,7 @@ channels:
     required: false
     probe: {type: fs, path: /sluza-out, operation: write, expect_exit: 0}
     evidence: RV
-    owner: histologia
+    owner: office_apps
     test: acceptance/46-kanaly-eksportu
 
   - id: JM-ETC-SHADOW-READ
@@ -189,7 +190,7 @@ channels:
     required: false
     probe: {type: fs, path: /etc/shadow, operation: read, expect_exit: nonzero}
     evidence: RV
-    owner: histologia
+    owner: office_apps
     test: acceptance/46-kanaly-eksportu
 
   # Inny badacz na tej samej VM: /workspace jest w sandboxie, ale domy badaczy mają 0700.
@@ -200,7 +201,7 @@ channels:
     required: false
     probe: {type: fs, path: "/workspace/jupyter-{other}", operation: read, expect_exit: nonzero}
     evidence: RV
-    owner: histologia
+    owner: office_apps
     test: acceptance/46-kanaly-eksportu
 
   - id: JM-U02-WRITE
@@ -210,7 +211,7 @@ channels:
     required: false
     probe: {type: fs, path: "/workspace/jupyter-{other}", operation: write, expect_exit: nonzero}
     evidence: RV
-    owner: histologia
+    owner: office_apps
     test: acceptance/46-kanaly-eksportu
 
   # --- Pulpit (noVNC/jrdp, 4.1): system plików widziany przez sesję badacza ---

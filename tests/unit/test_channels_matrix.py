@@ -34,7 +34,7 @@ PREFIX_SURFACE = {
 }
 OWNER_BY_SURFACE = {
     "jupyter": "platform",
-    "jamovi": "histologia",
+    "jamovi": "office_apps",
     "desktop": "platform",
     "network": "platform",
     "rstudio": "rstudio",
