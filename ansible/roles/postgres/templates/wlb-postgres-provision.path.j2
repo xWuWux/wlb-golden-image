@@ -1,7 +1,10 @@
 [Unit]
 Description=WLB: wyzwalaj provisioning PostgreSQL przy pojawieniu się konta badacza w {{ wlb_pg_data_dir | dirname }} (#271/#369)
-# Klaster musi istnieć, zanim jest sens wyzwalać provisioning (ten sam warunek co usługa).
-After=postgresql@{{ wlb_pg_version }}-main.service
+# UWAGA (#406): NIE dodawaj tu After=/Requires= na postgresql@... — path-unit startuje w paths.target,
+# a PostgreSQL ciągnie network.target. Cykl paths.target -> path -> postgresql@16-main -> network.target
+# -> wpa_supplicant -> basic.target -> paths.target powodował, że systemd USUWAŁ tę jednostkę z transakcji
+# bootu (run 46877046720), więc provisioning w ogóle nie startował i .pgpass nie powstawał.
+# Kolejność zapewnia dopiero usługa: ma After=/Requires= postgresql@... i startuje PG, gdy path ją wyzwoli.
 RequiresMountsFor={{ wlb_pg_data_dir | dirname }}
 
 [Path]
@@ -13,6 +16,10 @@ RequiresMountsFor={{ wlb_pg_data_dir | dirname }}
 # (administracja żywego Laboratorium — #369 wariant B, event-driven). Zapis .pgpass trafia do PODkatalogu
 # konta (jupyter-uNN), więc NIE modyfikuje {{ wlb_pg_data_dir | dirname }} i nie tworzy pętli wyzwoleń.
 PathChanged={{ wlb_pg_data_dir | dirname }}
+# PathChanged łapie tylko zmiany PO starcie jednostki. Po wymianie dysku systemowego / restarcie
+# path-unitu katalogi kont mogą już istnieć — PathExistsGlob wyzwala wtedy provisioning od razu.
+# Usługa jest idempotentna, więc dodatkowe uruchomienie jest bezpieczne.
+PathExistsGlob={{ wlb_pg_data_dir | dirname }}/jupyter-u*
 Unit=wlb-postgres-provision.service
 
 [Install]

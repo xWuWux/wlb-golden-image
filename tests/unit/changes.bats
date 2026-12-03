@@ -197,7 +197,8 @@ repo_with_base() {
 
 @test "pediatria: zmiana plików flavora wyzwala build+test pediatrii (#271)" {
   for file in ansible/roles/postgres/tasks/main.yml ansible/roles/dbeaver/tasks/main.yml \
-    ansible/pediatria.yml packer/wlb-pediatria.pkr.hcl tests/acceptance.d/72-pediatria.sh; do
+    ansible/pediatria.yml packer/wlb-pediatria.pkr.hcl tests/acceptance.d/72-pediatria.sh \
+    tests/dbeaver-gui-smoke.sh; do
     repo_with_base "$file"
     run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
     [ "$status" -eq 0 ]

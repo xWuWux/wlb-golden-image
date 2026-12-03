@@ -14,13 +14,22 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
-- **Pediatria: dowód GUI DBeavera + E2E recovery klastra (#271).** Domyka ostatnie luki #271:
-  (1) smoke GUI DBeavera (`tests/dbeaver-gui-smoke.sh`) — prywatny TigerVNC + sesja XFCE, uruchamia wrapper
-  DBeavera JAKO badacz i sprawdza, że pojawia się okno (+ screenshot do artefaktów); nie-bramkujący jak
-  render-smoke (#138), promocja `WLB_DBEAVER_GUI_GATING=1`. Dostęp do tabel pozostaje dowiedziony na warstwie
-  łączności (JDBC/`.pgpass`). (2) E2E recovery: ponowny `wlb-postgres-setup` na DZIAŁAJĄCYM klastrze jest
-  idempotentny (adopcja istniejącego datadir, bez initdb), baza badacza i auth `~/.pgpass` przetrwają —
-  uzupełnia atrapowe `wlb-postgres-setup.bats` dowodem na realnym klastrze. Skrypt smoke wgrywa rola `dbeaver`.
+- **Pediatria: smoke GUI DBeavera i naprawy setupu klastra (#271, #406).** Smoke
+  (`tests/dbeaver-gui-smoke.sh`) uruchamia wrapper DBeavera JAKO badacz w prywatnym TigerVNC + XFCE i
+  wymaga GŁÓWNEGO okna: `WM_CLASS` DBeavera, `_NET_WM_PID` należący do procesu DBeavera,
+  `Map State: IsViewable`, normalny typ (nie splash/dialog) i geometrię ≥800×600. Warunkiem wstępnym jest
+  działający PostgreSQL i `SELECT 1` przez TCP/SCRAM z `.pgpass`; kontrola negatywna (PG zatrzymany) musi
+  zwrócić `db_unavailable`. Test pozostaje nie-bramkujący do walidacji KVM
+  (`WLB_DBEAVER_GUI_GATING=1`), a `ci/integration.sh` zabiera `result.json`, PNG i logi przed `stop-local`.
+  Setup klastra: adopcja istniejącego datadir seeduje `postgresql.conf`/`pg_hba.conf`/`pg_ident.conf` do
+  `PGDATA` przed `pg_createcluster` (kontrakt `move_conffile`), odtwarza częściowy `CONFDIR`, wymusza
+  `data_directory` na `/workspace/pgdata` i `include_dir = 'conf.d'`; `createcluster.conf` zachowuje
+  `add_include_dir = 'conf.d'`. Drop-in klastra nie ma już `Requires=wlb-postgres-setup.service`
+  (restart setupu zatrzymywał PostgreSQL) — setup biegnie jako `ExecStartPre`. Path-unit provisioningu
+  nie ma `After=postgresql@...` (cykl kolejności usuwał go z bootu i `.pgpass` nie powstawał) i ma
+  `PathExistsGlob` dla istniejących kont. **Pełny E2E wymiany dysku systemowego pozostaje poza tym PR** —
+  adopcja jest pokryta jednostkowo (kontrakt `pg_createcluster`), a scenariusz na żywej VM wymaga
+  osobnego zadania.
 
 - **Harness QMP (#400/#404):** znaczniki firstboot zawierają `boot_id`; iniekcja wymaga ID odpowiedzi
   i hostowego `RESET`. Harness tworzy log wyłącznie (`O_EXCL`), kontroluje inode przed odczytem,
