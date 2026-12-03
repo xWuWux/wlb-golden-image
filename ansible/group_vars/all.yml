@@ -287,4 +287,10 @@ wlb_dbeaver_deb_sha256: "412f2c22047e16af204e76cc6c7d29d8011894af887c65a9c027e7c
 wlb_dbeaver_deb_url: "https://github.com/dbeaver/dbeaver/releases/download/{{ wlb_dbeaver_version }}/dbeaver-ce-{{ wlb_dbeaver_version }}-linux-x86_64.deb"
 wlb_pgjdbc_version: "42.7.14"
 wlb_pgjdbc_jar_sha256: "73914527305a40cce504b0d3d90b23caf565136912d607ae8ae7c5895512332c"
-wlb_pgjdbc_jar_url: "https://repo1.maven.org/maven2/org/postgresql/postgresql/{{ wlb_pgjdbc_version }}/postgresql-{{ wlb_pgjdbc_version }}.jar"
+# Wspólna ścieżka artefaktu (DRY dla primary i mirrora).
+wlb_pgjdbc_jar_relpath: "maven2/org/postgresql/postgresql/{{ wlb_pgjdbc_version }}/postgresql-{{ wlb_pgjdbc_version }}.jar"
+wlb_pgjdbc_jar_url: "https://repo1.maven.org/{{ wlb_pgjdbc_jar_relpath }}"
+# Mirror awaryjny na HTTP 429 z repo1.maven.org (rate-limit IP współdzielonego runnera, #406).
+# GCS Maven Central serwuje identyczny artefakt (ten sam SHA256 wlb_pgjdbc_jar_sha256 — zweryfikowane).
+wlb_pgjdbc_jar_mirror_url: "https://maven-central.storage-download.googleapis.com/{{ wlb_pgjdbc_jar_relpath }}"
+wlb_pgjdbc_jar_dest: "/opt/wlb/drivers/postgres/postgresql-{{ wlb_pgjdbc_version }}.jar"

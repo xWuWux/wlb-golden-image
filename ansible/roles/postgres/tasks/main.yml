@@ -19,6 +19,9 @@
     content: |
       # Zarządzane przez Ansible (rola postgres, #271)
       create_main_cluster = false
+      # pg_createcluster przenosi tę opcję do postgresql.conf jako include_dir = 'conf.d'.
+      # Bez niej conf.d/50-wlb.conf jest cicho ignorowany (#406 P1.1).
+      add_include_dir = 'conf.d'
 
 - name: Instalacja PostgreSQL serwer + klient bez repo PGDG, wersja {{ wlb_pg_version }}
   ansible.builtin.apt:

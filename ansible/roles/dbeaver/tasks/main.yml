@@ -29,16 +29,48 @@
     state: directory
     mode: "0755"
 
-- name: Pobierz sterownik PostgreSQL JDBC offline jar {{ wlb_pgjdbc_version }}
-  ansible.builtin.get_url:
-    url: "{{ wlb_pgjdbc_jar_url }}"
-    dest: "/opt/wlb/drivers/postgres/postgresql-{{ wlb_pgjdbc_version }}.jar"
-    checksum: "sha256:{{ wlb_pgjdbc_jar_sha256 }}"
-    mode: "0644"
-  register: dbeaver_pgjdbc_dl
-  until: dbeaver_pgjdbc_dl is succeeded
-  retries: 3
-  delay: 30
+# Pobranie sterownika pgJDBC {{ wlb_pgjdbc_version }} odporne na HTTP 429 z Maven (#406).
+# Kaskada: 1) primary repo1.maven.org (pin + SHA) -> 2) mirror GCS Maven Central (ten sam jar + SHA)
+# -> 3) awaryjnie apt libpostgresql-jdbc-java (dystrybucja, podpis GPG apt; wersja noble może być
+# starsza, np. 42.7.2 — JDBC zgodny, plik dowiązany w ścieżce sterownika). rescue odpala się tylko,
+# gdy OBA pinowane źródła padną (np. utrzymujący się rate-limit IP runnera).
+- name: Sterownik pgJDBC — pin (Maven + mirror), awaryjnie apt (#406)
+  block:
+    - name: Pin pgJDBC z Maven (primary, potem mirror GCS)
+      block:
+        - name: Pobierz pgJDBC z Maven Central (primary, SHA-pin)
+          ansible.builtin.get_url:
+            url: "{{ wlb_pgjdbc_jar_url }}"
+            dest: "{{ wlb_pgjdbc_jar_dest }}"
+            checksum: "sha256:{{ wlb_pgjdbc_jar_sha256 }}"
+            mode: "0644"
+          register: dbeaver_pgjdbc_dl
+          until: dbeaver_pgjdbc_dl is succeeded
+          retries: 3
+          delay: 30
+      rescue:
+        - name: Pobierz pgJDBC z mirrora GCS (primary padł, np. HTTP 429; ten sam SHA)
+          ansible.builtin.get_url:
+            url: "{{ wlb_pgjdbc_jar_mirror_url }}"
+            dest: "{{ wlb_pgjdbc_jar_dest }}"
+            checksum: "sha256:{{ wlb_pgjdbc_jar_sha256 }}"
+            mode: "0644"
+          register: dbeaver_pgjdbc_dl_mirror
+          until: dbeaver_pgjdbc_dl_mirror is succeeded
+          retries: 3
+          delay: 30
+  rescue:
+    - name: Zainstaluj pgJDBC z apt (Maven i mirror padły — podpis GPG apt) (#406)
+      ansible.builtin.apt:
+        name: libpostgresql-jdbc-java
+        state: present
+        update_cache: true
+    - name: Dowiąż jar pgJDBC z pakietu apt w ścieżkę sterownika DBeaver
+      ansible.builtin.file:
+        src: /usr/share/java/postgresql.jar
+        dest: "{{ wlb_pgjdbc_jar_dest }}"
+        state: link
+        force: true
 
 - name: Konfiguracja sterowników offline DBeaver (wlb-drivers.xml) (#271)
   ansible.builtin.template:
@@ -95,3 +127,17 @@
     insertafter: "^\\[Desktop Entry\\]"
     line: "NoDisplay=true"
     state: present
+
+# Katalog testów runtime tworzy też rola desktop (#138); zapewniamy go i tutaj, by rola dbeaver była
+# samowystarczalna. Źródło skryptu w repo (tests/) pozostaje kanoniczne — tu tylko kopia na obraz.
+- name: Katalog testów runtime na obrazie (#271)
+  ansible.builtin.file:
+    path: /opt/wlb/tests
+    state: directory
+    mode: "0755"
+
+- name: Smoke GUI DBeavera na obrazie (#271)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../tests/dbeaver-gui-smoke.sh"
+    dest: /opt/wlb/tests/dbeaver-gui-smoke.sh
+    mode: "0755"
