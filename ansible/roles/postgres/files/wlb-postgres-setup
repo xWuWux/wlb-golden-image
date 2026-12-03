@@ -5,7 +5,9 @@
 # After=wlb-firstboot.service, RequiresMountsFor=/workspace. NIE startuje PG i NIE wykonuje SQL
 # (to robi wlb-postgres-provision PO starcie klastra). Idempotentny:
 #   - brak klastra (bez PG_VERSION) -> install -d + pg_createcluster --datadir=/workspace/pgdata
-#   - klaster istnieje (np. po wymianie dysku systemowego) -> tylko weryfikacja praw, BEZ initdb
+#   - klaster istnieje (np. po wymianie dysku systemowego) -> BEZ initdb; pg_createcluster tylko
+#     REJESTRUJE istniejący datadir (adopcja), a my seedujemy mu config i naprawiamy CONFDIR
+#   - zawsze: apply_wlb_config + gwarancja include_dir = 'conf.d'
 #
 # Konfiguracja WLB jest montowana z katalogu stagingowego (zapisanego przez Ansible przy budowie),
 # bo /etc/postgresql/16/main powstaje dopiero po pg_createcluster — nie da się jej umieścić wcześniej.
@@ -36,12 +38,73 @@ die() {
 WORKROOT=$(dirname "$PGDATA")
 [[ -d "$WORKROOT" ]] || die "$WORKROOT nie jest zamontowany — nie tworzę klastra na dysku jednorazowym"
 
+# Wartość klucza z postgresql.conf. Obsługujemy prosty zapis '...' — tak zapisuje go pg_createcluster.
+conf_value() { # $1=klucz $2=plik
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" "$2" 2>/dev/null | tail -n1
+}
+
+# Dopisz klucz, gdy go brakuje albo ma inną wartość. PostgreSQL używa OSTATNIEGO wystąpienia,
+# więc dopisanie jest bezpiecznym nadpisaniem; nie zmieniamy właściciela pliku (dopisywanie jako root).
+ensure_conf_value() { # $1=klucz $2=wartość $3=plik
+  local current
+  current=$(conf_value "$1" "$3")
+  [[ $current == "$2" ]] && return 0
+  printf "%s = '%s'\n" "$1" "$2" >>"$3"
+}
+
+ensure_include_dir() { # $1=plik postgresql.conf
+  # conf.d musi być dołączony NIEZALEŻNIE od createcluster.conf: bez tego 50-wlb.conf jest cicho
+  # ignorowany (regresja z #406 P1.1). PostgreSQL pozwala na wiele include_dir.
+  grep -qE "^[[:space:]]*include_dir[[:space:]]*=[[:space:]]*'conf\.d'([[:space:]]|$)" "$1" && return 0
+  printf "include_dir = 'conf.d'\n" >>"$1"
+  log "dopisano include_dir = 'conf.d' do $1"
+}
+
 apply_wlb_config() {
-  # Nakłada konfigurację WLB na świeżo utworzony klaster. conf.d jest dołączany przez postgresql.conf.
+  # Nakłada konfigurację WLB na klaster. conf.d jest dołączany przez postgresql.conf.
   install -d -m 0755 "$CONFDIR/conf.d"
   install -m 0644 "$STAGE/50-wlb.conf" "$CONFDIR/conf.d/50-wlb.conf"
   install -m 0640 -o postgres -g postgres "$STAGE/pg_hba.conf" "$CONFDIR/pg_hba.conf"
   install -m 0640 -o postgres -g postgres "$STAGE/pg_ident.conf" "$CONFDIR/pg_ident.conf"
+}
+
+ensure_cluster_conf() {
+  # Gwarantuje komplet postgresql.conf po częściowym CONFDIR (np. przerwany pg_createcluster) i
+  # wskazanie na WŁAŚCIWE dane. data_directory musi zostać na /workspace — inaczej PG wstałby na
+  # domyślnym /var/lib/postgresql (pusty klaster) zamiast na danych badacza.
+  local conf="$CONFDIR/postgresql.conf" dd
+  if [[ ! -e "$conf" ]]; then
+    install -m 0644 -o postgres -g postgres /dev/null "$conf"
+    printf '# Odtworzone przez wlb-postgres-setup (#406): CONFDIR był niekompletny.\n' >>"$conf"
+    log "odtworzono brakujący $conf"
+  fi
+  dd=$(conf_value data_directory "$conf")
+  if [[ -n $dd && ${dd%/} != "${PGDATA%/}" ]]; then
+    die "data_directory=$dd w $conf, oczekiwano $PGDATA — nie ruszam obcych danych"
+  fi
+  ensure_conf_value data_directory "$PGDATA" "$conf"
+  ensure_conf_value hba_file "$CONFDIR/pg_hba.conf" "$conf"
+  ensure_conf_value ident_file "$CONFDIR/pg_ident.conf" "$conf"
+  ensure_include_dir "$conf"
+}
+
+seed_adoption_config() {
+  # pg_createcluster w trybie adopcji NIE robi initdb, ale bezwarunkowo przenosi
+  # postgresql.conf/pg_hba.conf/pg_ident.conf z PGDATA do CONFDIR (move_conffile) i kończy się
+  # błędem, gdy któregokolwiek brakuje (/usr/bin/pg_createcluster:384-386). Po wymianie dysku
+  # systemowego CONFDIR jest pusty, a Debian trzyma te pliki poza PGDATA — dlatego seedujemy je
+  # tutaj. To NIE jest initdb: nie dotykamy PG_VERSION ani zawartości bazy.
+  [[ -r "$STAGE/pg_hba.conf" && -r "$STAGE/pg_ident.conf" ]] ||
+    die "brak $STAGE/pg_hba.conf lub pg_ident.conf — nie mogę adoptować klastra"
+  if [[ ! -e "$PGDATA/postgresql.conf" ]]; then
+    install -m 0644 -o postgres -g postgres /dev/null "$PGDATA/postgresql.conf"
+    # Jawnie w seedzie: nie zależy od createcluster.conf ani wersji pg_createcluster.
+    printf "include_dir = 'conf.d'\n" >>"$PGDATA/postgresql.conf"
+  fi
+  [[ -e "$PGDATA/pg_hba.conf" ]] ||
+    install -m 0640 -o postgres -g postgres "$STAGE/pg_hba.conf" "$PGDATA/pg_hba.conf"
+  [[ -e "$PGDATA/pg_ident.conf" ]] ||
+    install -m 0640 -o postgres -g postgres "$STAGE/pg_ident.conf" "$PGDATA/pg_ident.conf"
 }
 
 if [[ -f "$PGDATA/PG_VERSION" ]]; then
@@ -49,13 +112,15 @@ if [[ -f "$PGDATA/PG_VERSION" ]]; then
   chown postgres:postgres "$PGDATA"
   chmod 0700 "$PGDATA"
   if [[ ! -d "$CONFDIR" ]]; then
-    # Dane są, ale katalog konfiguracji zniknął (świeży dysk systemowy). Wcześniej skrypt kończył się
-    # „sukcesem" BEZ konfiguracji WLB — klaster nie wystartowałby/nie miałby ustawień WLB (#369 P1).
-    # pg_createcluster ADOPTUJE niepusty datadir z PG_VERSION (konfiguruje istniejący klaster, BEZ initdb).
+    # Dane są, ale katalog konfiguracji zniknął (świeży dysk systemowy). pg_createcluster ADOPTUJE
+    # niepusty datadir z PG_VERSION (rejestruje istniejący klaster, BEZ initdb), ale wymaga configu
+    # w PGDATA — seedujemy go, bo normalnie Debian trzyma go w CONFDIR (#406 P1.1).
+    seed_adoption_config
     pg_createcluster "$PGVER" main --datadir="$PGDATA" >/dev/null ||
       die "rejestracja istniejącego klastra w $CONFDIR nie powiodła się (dane w $PGDATA nietknięte)"
   fi
   apply_wlb_config
+  ensure_cluster_conf
   log "klaster istnieje w $PGDATA (PG_VERSION=$(cat "$PGDATA/PG_VERSION")); konfiguracja WLB nałożona"
   exit 0
 fi
@@ -64,4 +129,5 @@ install -d -m 0700 -o postgres -g postgres "$PGDATA"
 # pg_createcluster rejestruje klaster w /etc/postgresql i kieruje dane na /workspace; bez --start.
 pg_createcluster "$PGVER" main --datadir="$PGDATA" >/dev/null || die "pg_createcluster nie powiódł się"
 apply_wlb_config
-log "utworzono klaster $PGVER/main w $PGDATA i nałożono konfigurację WLB"
+ensure_cluster_conf
+log "utworzono klaster $PGVER/main w $PGDATA i nałożyłem konfigurację WLB"

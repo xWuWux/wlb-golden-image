@@ -26,6 +26,28 @@ pierwszym Laboratorium na klastrze).
   reachable) — to tryb, który zatrzymał pgJDBC z Maven Central na #405 pediatria; manifest obejmuje
   `repo1.maven.org` i wydania DBeavera.
 
+- **Pediatria: smoke GUI DBeavera i naprawy setupu klastra (#271, #406).** Smoke
+  (`tests/dbeaver-gui-smoke.sh`) uruchamia wrapper DBeavera JAKO badacz w prywatnym TigerVNC + XFCE i
+  wymaga GŁÓWNEGO okna: `WM_CLASS` DBeavera, `_NET_WM_PID` należący do procesu DBeavera,
+  `Map State: IsViewable`, normalny typ (nie splash/dialog) i geometrię ≥800×600. Warunkiem wstępnym jest
+  działający PostgreSQL i `SELECT 1` przez TCP/SCRAM z `.pgpass`; kontrola negatywna (PG zatrzymany) musi
+  zwrócić `db_unavailable`. Test pozostaje nie-bramkujący do walidacji KVM
+  (`WLB_DBEAVER_GUI_GATING=1`), a `ci/integration.sh` zabiera `result.json`, PNG i logi przed `stop-local`.
+  Setup klastra: adopcja istniejącego datadir seeduje `postgresql.conf`/`pg_hba.conf`/`pg_ident.conf` do
+  `PGDATA` przed `pg_createcluster` (kontrakt `move_conffile`), odtwarza częściowy `CONFDIR`, wymusza
+  `data_directory` na `/workspace/pgdata` i `include_dir = 'conf.d'`; `createcluster.conf` zachowuje
+  `add_include_dir = 'conf.d'`. Drop-in klastra nie ma już `Requires=wlb-postgres-setup.service`
+  (restart setupu zatrzymywał PostgreSQL) — setup biegnie jako `ExecStartPre`. Path-unit provisioningu
+  nie ma `After=postgresql@...` (cykl kolejności usuwał go z bootu i `.pgpass` nie powstawał); istniejące
+  konta obsługuje enabled `wlb-postgres-provision.service`, a nowe — `PathChanged`. `PathExistsGlob`
+  celowo NIE jest używany: poziom-triggerowany glob na katalogi kont pętlił usługę do `start-limit-hit`
+  (7 startów w ~27 s w runie 47087756017), po którym path-unit był FAILED i nie łapał nowych kont.
+  **Pełny E2E wymiany dysku systemowego pozostaje poza tym PR** —
+  adopcja jest pokryta jednostkowo (kontrakt `pg_createcluster`), a scenariusz na żywej VM wymaga
+  osobnego zadania. Pobranie sterownika pgJDBC jest odporne na `HTTP 429` z Maven Central
+  (rate-limit IP runnera, #406): kaskada primary `repo1.maven.org` → mirror GCS (ten sam SHA256) →
+  awaryjnie `apt libpostgresql-jdbc-java` (podpis GPG apt), dowiązany w ścieżce sterownika.
+
 - **Flavor `wlb-pediatria`: LibreOffice Calc + jamovi (#107/#108/#271).** Rola `histo_apps` przemianowana
   na współdzieloną `office_apps` (LibreOffice Calc + jamovi-Flatpak, sweep AppArmor przez skrypt
   `/usr/local/sbin/wlb-apparmor-enforce` z roli `desktop`) i podłączona do `ansible/pediatria.yml`
