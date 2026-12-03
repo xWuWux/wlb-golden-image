@@ -122,8 +122,9 @@ flowchart TD
   end
   BAZA --> IMG["wlb-general.qcow2<br/>(obraz bazowy, e2e=false)"]
   IMG --> F1["wlb-memory<br/>desktop + rstudio + memory_apps"]
-  IMG --> F2["wlb-histologia<br/>desktop + rstudio + histo_apps"]
+  IMG --> F2["wlb-histologia<br/>desktop + rstudio + office_apps"]
   IMG --> F3["wlb-radiologia<br/>desktop + neuro_apps"]
+  IMG --> F4["wlb-pediatria<br/>desktop + postgres + dbeaver + office_apps"]
 ```
 
 ### Kolejność ról Ansible (`ansible/site.yml`)

@@ -32,7 +32,7 @@ ansible/                playbook i role instalujące zawartość obrazu
   roles/rstudio         RStudio przez JupyterLab (opcjonalnie, domyślnie wyłączone)
   roles/desktop         pulpit XFCE w przeglądarce przez remote-desktop-proxy (flavor wlb-memory, #106)
   roles/neuro_apps      FSL (+FSLeyes) i 3DSlicer (flavor wlb-radiologia, #135)
-  roles/histo_apps      LibreOffice Calc + jamovi (Flatpak) (flavor wlb-histologia, #108)
+  roles/office_apps     LibreOffice Calc + jamovi (Flatpak) (flavor wlb-histologia i wlb-pediatria, #108/#271)
   roles/audit           reguły auditd (śluzy, polecenia badaczy, odmowy; konta, czas, moduły,
                         sesje, usunięcia/DAC, AppArmor — §21/CIS), blokada -e 2
   roles/logging         journald -> rsyslog, historia poleceń powłoki

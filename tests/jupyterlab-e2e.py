@@ -31,7 +31,7 @@ Parametry (env):
     WLB_E2E_USER/PASS        konto badacza (np. u01) i hasło początkowe
     WLB_JLAB_TIMEOUT         deadline całości w s (domyślnie 420; zimny start serwera + 3 kernele)
     WLB_JLAB_ARTIFACT_DIR    katalog artefaktów (result.json, screenshot, trace.zip, console.log)
-    WLB_JLAB_FLAVOR          general (domyślnie) | memory | radiologia | histologia | auto
+    WLB_JLAB_FLAVOR          general (domyślnie) | memory | radiologia | histologia | pediatria | auto
                              „auto” = nie wymagaj kafelków flavora, tylko raportuj
     WLB_JLAB_REQUIRE_JULIA   1 (domyślnie) = brak kafelka Julia to błąd; 0 = tylko raport
     WLB_JLAB_RSTUDIO_LOAD    1 (domyślnie) = kliknij RStudio i sprawdź, że proxy realnie się ładuje
@@ -58,10 +58,12 @@ SCHEMA = "wlb.jupyterlab-e2e/v1"
 FLAVOR_TILES = {
     "general": {"Desktop": False, "RStudio": False},
     # wlb-memory = ansible/desktop.yml (desktop + rstudio), radiologia = desktop + neuro_apps,
-    # histologia = desktop + rstudio + histo_apps (packer/*.pkr.hcl, #108/#135).
+    # histologia = desktop + rstudio + office_apps; pediatria = desktop + postgres + dbeaver + office_apps
+    # (packer/*.pkr.hcl, #108/#135/#271).
     "memory": {"Desktop": True, "RStudio": True},
     "radiologia": {"Desktop": True, "RStudio": False},
     "histologia": {"Desktop": True, "RStudio": True},
+    "pediatria": {"Desktop": True, "RStudio": False},  # desktop + postgres + dbeaver + office_apps (#271)
     "auto": {"Desktop": None, "RStudio": None},  # None = tylko raportuj
 }
 

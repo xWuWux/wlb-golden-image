@@ -1,13 +1,15 @@
 # Flavor wlb-pediatria (#271): stos danych na GOTOWYM obrazie wlb-general. Warstwowy build (jak
 # wlb-memory/radiologia): nakłada pulpit (rola desktop) + lokalny PostgreSQL 16 (rola postgres,
-# headless) + klient GUI DBeaver CE (rola dbeaver). Obraz bazowy zostaje lekki.
-- name: WLB wlb-pediatria — pulpit + PostgreSQL 16 + DBeaver CE na obrazie wlb-general
+# headless) + klient GUI DBeaver CE (rola dbeaver) + aplikacje biurowe/statystyczne (rola office_apps,
+# współdzielona z wlb-histologia: LibreOffice Calc, jamovi-Flatpak). Obraz bazowy zostaje lekki.
+- name: WLB wlb-pediatria — pulpit + PostgreSQL 16 + DBeaver CE + biuro (Calc, jamovi) na obrazie wlb-general
   hosts: all
   become: true
   roles:
     - desktop
     - postgres
     - dbeaver
+    - office_apps
 
   post_tasks:
     - name: Zaktualizuj metadane obrazu na flavor wlb-pediatria
