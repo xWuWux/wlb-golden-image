@@ -43,16 +43,15 @@ die() {
   exit 1
 }
 
-# emit_phase_marker FAZA — diagnostyczny znacznik etapu firstbootu w logu i na konsoli szeregowej.
-# Konsola pozwala harnessowi CI (tests/lib/qmp_fault.py) wyzwolić reset VM deterministycznie na danej
-# fazie, zamiast zgadywać sleepem (#400). Zapis na konsolę musi przetrwać brak urządzenia (bats/CI bez
-# konsoli szeregowej) oraz set -e — stąd grupa z 2>/dev/null i || true. WLB_CONSOLE pozwala testom
-# skierować zapis do pliku piaskownicy. To zwykły ślad produkcyjny, bez logiki „tylko test".
+# Diagnostyczny znacznik fazy i uruchomienia kernela (#400). QMP reaguje PO obserwacji,
+# nie zatrzymuje skryptu dokładnie na tej instrukcji. boot_id rozróżnia bufor sprzed resetu.
+# Brak identyfikatora nie blokuje produkcji, ale harness odmówi zaliczenia takiej iniekcji.
 emit_phase_marker() {
-  log "WLB_FIRSTBOOT_PHASE=$1"
-  # >> (nie >): na urządzeniu konsoli bez różnicy, ale gdy WLB_CONSOLE to zwykły plik (test), kolejne
-  # znaczniki nie obcinają poprzednich — pełny ślad faz zostaje zachowany.
-  { printf 'WLB_FIRSTBOOT_PHASE=%s\n' "$1" >>"${WLB_CONSOLE:-/dev/console}"; } 2>/dev/null || true
+  local boot_id=unknown marker
+  { IFS= read -r boot_id </proc/sys/kernel/random/boot_id; } 2>/dev/null || boot_id=unknown
+  marker="WLB_FIRSTBOOT_PHASE=$1 boot_id=$boot_id"
+  log "$marker"
+  { printf '%s\n' "$marker" >>"${WLB_CONSOLE:-/dev/console}"; } 2>/dev/null || true
 }
 
 [[ -r $ENV_FILE ]] || die "brak $ENV_FILE (powinien go zapisać cloud-init)"

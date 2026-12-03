@@ -21,6 +21,11 @@ pierwszym Laboratorium na klastrze).
   (Flatpak, kafelek, override `/workspace`, sandbox bwrap); `ci/changes.sh` (`pediatria_change`)
   i `tests/unit/changes.bats` obejmują `office_apps`. Bez zmian w obrazie bazowym.
 
+- **Harness QMP (#400/#404):** znaczniki firstboot zawierają `boot_id`; iniekcja wymaga ID odpowiedzi
+  i hostowego `RESET`. Harness tworzy log wyłącznie (`O_EXCL`), kontroluje inode przed odczytem,
+  waliduje pełny rekord i końcową pozycję `done_written`. Wynik nie potwierdza rebootu ani recovery.
+  Dodano regresje, próbki konsumenta Wazuh i regenerację mapy `--offline` z zachowaniem metadanych.
+
 - **Utwardzenie „jedno jądro w obrazie" (#9):** `ci/kernel_check.py` jest fail-closed — brak/nieczytelny
   `dpkg-status` (w tym niepoprawne UTF-8 — bez `errors="replace"`), pusty plik albo zero wersji
   `linux-image` to błąd (wcześniej „pomijam" = 0), tak jak `image_sca` po #129. Rozpoznawane są też
