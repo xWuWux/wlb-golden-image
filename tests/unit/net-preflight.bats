@@ -46,18 +46,18 @@ STUBEOF
   unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY WLB_NET_GATING WLB_NET_TIERS
 }
 
-@test "net-preflight: wszystkie osiągalne => rc 0, próbka MB/s w raporcie" {
+@test "net-preflight: wszystkie osiągalne => rc 0, próbka MiB/s w raporcie" {
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ $output == *"Wszystkie źródła w zakresie są osiągalne"* ]]
-  [[ $output == *"MB/s"* ]]
+  [[ $output == *"MiB/s"* ]]
 }
 
-@test "net-preflight: host referencyjny nieosiągalny => rc 1 (brak egresu)" {
+@test "net-preflight: host referencyjny nieosiągalny => rc 1 (polityka reference)" {
   printf 'ref.test\t000\t7\n' >"$STUB_MAP"
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [[ $output == *"runner nie ma egresu"* ]]
+  [[ $output == *"transfer referencyjny nieudany"* ]]
 }
 
 @test "net-preflight: źródło ZEWNĘTRZNE nieosiągalne => rc 0 (nie blokuje)" {
@@ -126,4 +126,77 @@ STUBEOF
   run bash "$SCRIPT"
   [ "$status" -eq 2 ]
   [[ $output == *"brak manifestu"* ]]
+}
+
+@test "net-preflight: HTTP 200 z przerwanym transferem nie jest sukcesem" {
+  for curl_rc in 18 28 56; do
+    printf 'base.test\t200\t%s\n' "$curl_rc" >"$STUB_MAP"
+    WLB_NET_GATING=1 run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ $output == *"curl rc=$curl_rc"* ]]
+    [[ $output != *"Wszystkie źródła w zakresie są osiągalne"* ]]
+  done
+}
+
+@test "net-preflight: błąd TLS po przekierowaniu nie jest sukcesem HTTP 302" {
+  printf 'ref.test\t302\t60\n' >"$STUB_MAP"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ $output == *"curl rc=60"* ]]
+}
+
+@test "net-preflight: pusta lista i brak reference to błędy konfiguracji" {
+  for contents in '' '# tylko komentarz' $'base\thttps://base.test/\tbaza'; do
+    printf '%s\n' "$contents" >"$MANIFEST"
+    run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "net-preflight: niepoprawne opcje nie mogą dawać zielonej sondy" {
+  WLB_NET_TIMEOUT=0 run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  WLB_NET_RETRIES=-1 run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  WLB_NET_GATING=oops run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  WLB_NET_TIERS=bas run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  WLB_NET_TIERS=base, run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "net-preflight: brak curl to błąd narzędzia, nie awaria hosta" {
+  WLB_NET_CURL="$BATS_TEST_TMPDIR/absent" run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "net-preflight: niepoprawny wiersz manifestu odrzucany przed sondowaniem" {
+  printf 'base\thttp://base.test/\tbaza\n' >>"$MANIFEST"
+  run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ $output != *"  OK "* ]]
+}
+
+@test "net-preflight: ostatni wiersz bez LF jest sprawdzany" {
+  printf 'reference\thttps://ref.test/\treferencja\nbase\thttps://base.test/\tbaza' >"$MANIFEST"
+  printf 'base.test\t200\t18\n' >"$STUB_MAP"
+  WLB_NET_GATING=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ $output == *"curl rc=18"* ]]
+}
+
+@test "net-preflight: niepoprawny wynik narzędzia to rc 2" {
+  printf 'base.test\tnonsense\t0\n' >"$STUB_MAP"
+  run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "net-preflight: awaria reference nie dowodzi braku całej sieci" {
+  printf 'ref.test\t000\t6\n' >"$STUB_MAP"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ $output == *"[base] baza — HTTP 200"* ]]
+  [[ $output != *"runner nie ma egresu"* ]]
+  [[ $output != *"pipeline zatrzymany"* ]]
 }

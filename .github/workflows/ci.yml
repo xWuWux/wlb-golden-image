@@ -2,7 +2,7 @@
 #   0. Net-preflight (źródła komponentów)  ci/net-preflight.sh — sonda dostępności źródeł pobierania
 #                                          (apt/pip/GitHub/FSL/...). Szybki zwrot przyczyny, gdy źródło
 #                                          padło; NIE bramkuje innych etapów (awaria zewn. = adnotacja,
-#                                          #409/#410). Twardy błąd tylko gdy runner bez egresu (#419).
+#                                          #409/#410). Polityka reference i błędy sondy: docs/net-preflight.md.
 #   1. Lint, format i skan sekretów       ci/lint.sh
 #   2. Build test                          ci/build-check.sh
 #   3. Security & compliance               ci/security.sh
@@ -62,14 +62,12 @@ env:
 jobs:
   net-preflight:
     name: "0. Net-preflight (źródła komponentów)"
-    # Etap 0 (#419): sonda dostępności źródeł pobierania komponentów. Bez `needs:` i żaden
-    # inny job nie zależy od niego — działa równolegle od startu i NIE blokuje pipeline'u
-    # (decyzja #409/#410). Wartość: w ~30 s zwraca przyczynę (który host padł) do podsumowania
-    # runu i adnotacji, zamiast czekać na kryptyczny błąd etapu 5. Twardy błąd tylko, gdy
-    # host referencyjny jest nieosiągalny = runner bez egresu.
-    # Świadomie: ten job NIE jest w `needs:` joba `ready` ("Gotowe do code review") ani nie jest
-    # wymaganym status checkiem — więc czerwony net-preflight (brak egresu/rc1) zaczerwieni
-    # workflow informacyjnie, ale NIE zablokuje mergu wymaganego checka.
+    # Niezależna sonda HTTPS runnera (#419), nie test pobierania w VM etapu 5.
+    # Nie jest zależnością innych jobów ani ready. Wpływ na merge zależy również
+    # od ustawień ochrony gałęzi w GitHub, których ten plik nie definiuje.
+    # rc 1: nieudany transfer reference lub opcjonalne pełne bramkowanie;
+    # rc 2: błąd konfiguracji/narzędzia. Awaria reference nie dowodzi braku egresu.
+    # 5 minut to limit joba, nie obietnica kompletnego raportu w 30 sekund.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -444,7 +442,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-            ca-certificates curl git jq kcov psmisc python3 python3-venv sqlite3
+            ca-certificates curl git openssl jq kcov psmisc python3 python3-venv sqlite3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: ci/install-tools.sh unit
       - run: ci/guard.sh --name "4. Testy jednostkowe" --timeout 15m --memory auto -- ci/unit.sh
@@ -491,7 +489,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-            ca-certificates curl git jq psmisc python3 python3-venv sqlite3
+            ca-certificates curl git openssl jq psmisc python3 python3-venv sqlite3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: ci/install-tools.sh unit
       - run: ci/guard.sh --name "4b. Testy mutacyjne" --timeout 20m --memory auto -- ci/mutation.sh
@@ -526,7 +524,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-            ca-certificates curl git jq psmisc python3 python3-venv sqlite3
+            ca-certificates curl git openssl jq psmisc python3 python3-venv sqlite3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: ci/install-tools.sh flaky
       - name: "Detekcja niestabilności przez losową kolejność"

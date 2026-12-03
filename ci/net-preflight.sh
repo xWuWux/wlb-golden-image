@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # Etap "0" CI (#419): sonda dostępności źródeł komponentów budowy WLB.
-# Cel: szybki, jednoznaczny zwrot przyczyny, gdy źródło jest nieosiągalne — zanim
-# ciężki etap 5 (Integracja, KVM) padnie po wielu minutach z kryptycznym logiem.
+# Cel: diagnostyka odpowiedzi HTTPS z perspektywy runnera. Wynik nie dowodzi
+# dostępności artefaktów ani połączeń z VM budowanej w etapie 5.
 #
-# Narzędzie: sonda HTTPS przez curl (kod + czas + orientacyjna przepustowość).
+# Narzędzie: sonda HTTPS przez curl (kod + czas + szybkość odebrania odpowiedzi).
 #   NIE ping (ICMP bywa blokowany przez CDN przy sprawnym HTTP => fałszywe negatywy),
 #   NIE iperf3 (wymaga serwera iperf3 po drugiej stronie — źródła go nie udostępniają).
-#   Przepustowość to %{speed_download} z sondy GET korzenia — próbka orientacyjna,
-#   zamiennik intencji iperf3 bez dedykowanego pliku/serwera.
+#   %{speed_download} dotyczy tylko tej odpowiedzi GET; nie jest pomiarem pasma.
+#   Kontrakt, ograniczenia i kody wyjścia: docs/net-preflight.md.
 #
 # Bramkowanie (decyzja #409/#410 „raportować, na razie niech przechodzi"):
-#   - tier reference (api.github.com) nieosiągalny => runner bez egresu => rc 1.
+#   - tier reference (api.github.com): nieudany transfer => rc 1 (polityka #419).
+#     To NIE dowód braku całego egresu. Błąd konfiguracji/narzędzia => rc 2.
 #   - źródła zewnętrzne nieosiągalne => adnotacja + podsumowanie, rc 0 (NIE blokuje).
 #   - WLB_NET_GATING=1 => tryb opcjonalny: każde nieosiągalne/degradowane => rc 1.
 #
 # Zmienne (domyślne w nawiasach):
 #   WLB_NET_SOURCES (ci/net-sources.txt)  manifest źródeł
-#   WLB_NET_TIMEOUT (10)                  --max-time dla jednej sondy [s]
-#   WLB_NET_RETRIES (2)                   --retry curl
+#   WLB_NET_TIMEOUT (10)                  integer 1..999, limit jednej próby [s]
+#   WLB_NET_RETRIES (2)                   integer 0..9, dodatkowe próby curl
 #   WLB_NET_TIERS   ("" = wszystkie)      filtr tierów, np. "reference,base,radiologia"
 #   WLB_NET_GATING  (0)                   1 = pełne bramkowanie
 #   WLB_NET_CURL    (curl)                binarka curl (nadpisywana w testach)
@@ -37,9 +38,58 @@ if [[ ! -r $SOURCES ]]; then
   exit 2
 fi
 
+# Błąd lokalnego kontraktu sondy, niezależny od polityki awarii zewnętrznych.
+config_error() { # $1: string (bez sekretów); kończy proces kodem 2
+  printf 'BŁĄD konfiguracji/narzędzia net-preflight: %s\n' "$1" >&2
+  exit 2
+}
+
+valid_tier() { # $1: string; rc 0 dla elementu enum z manifestu #419, inaczej 1
+  case $1 in
+    reference | base | radiologia | pediatria | histologia | memory) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+[[ $TIMEOUT =~ ^[1-9][0-9]{0,2}$ ]] || config_error 'WLB_NET_TIMEOUT: integer 1..999 s'
+[[ $RETRIES =~ ^[0-9]$ ]] || config_error 'WLB_NET_RETRIES: integer 0..9'
+[[ $GATING == 0 || $GATING == 1 ]] || config_error 'WLB_NET_GATING: 0|1'
+command -v "$CURL" >/dev/null 2>&1 || config_error 'WLB_NET_CURL: brak programu'
+
+# Wczytaj i zweryfikuj CAŁY manifest przed pierwszym żądaniem. Tablice są migawką
+# konfiguracji: oba przebiegi sondowania używają tych samych wierszy.
+source_tiers=() source_urls=() source_descriptions=()
+reference_count=0
+while IFS= read -r line || [[ -n $line ]]; do
+  [[ -z $line || $line == \#* ]] && continue
+  [[ $line == *$'\t'* ]] || config_error 'manifest: wymagane trzy pola TSV'
+  tier=${line%%$'\t'*}
+  rest=${line#*$'\t'}
+  [[ $rest == *$'\t'* ]] || config_error 'manifest: wymagane trzy pola TSV'
+  url=${rest%%$'\t'*}
+  desc=${rest#*$'\t'}
+  valid_tier "$tier" || config_error 'manifest: nieznany tier'
+  [[ -n $desc && $desc != *$'\t'* && $line != *$'\r'* ]] || config_error 'manifest: niepoprawne pola TSV'
+  # Statyczne URL-e; nie przyjmujemy danych uwierzytelniających ani query.
+  [[ $url =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._~/%:+=-]*)?$ ]] ||
+    config_error 'manifest: wymagany statyczny URL HTTPS bez credentials/query/fragment'
+  source_tiers+=("$tier") source_urls+=("$url") source_descriptions+=("$desc")
+  [[ $tier != reference ]] || reference_count=$((reference_count + 1))
+done <"$SOURCES"
+((reference_count > 0)) || config_error 'manifest: brak źródła reference'
+if [[ -n $TIERS ]]; then
+  [[ $TIERS != ,* && $TIERS != *, && $TIERS != *,,* ]] || config_error 'WLB_NET_TIERS: puste pole'
+  IFS=',' read -ra requested_tiers <<<"$TIERS"
+  for tier in "${requested_tiers[@]}"; do
+    valid_tier "$tier" || config_error 'WLB_NET_TIERS: nieznany tier'
+    [[ " ${source_tiers[*]} " == *" $tier "* ]] || config_error 'WLB_NET_TIERS: tier nieobecny w manifeście'
+  done
+fi
+
 in_scope() { # $1=tier -> 0 gdy w zakresie (pusty filtr = wszystko; reference zawsze)
   [[ -z $TIERS || $1 == reference ]] && return 0
   local t
+  local -a want
   IFS=',' read -ra want <<<"$TIERS"
   for t in "${want[@]}"; do [[ $t == "$1" ]] && return 0; done
   return 1
@@ -58,15 +108,28 @@ summary() { # dopisuje wiersz do podsumowania runu, jeśli dostępne
 # Sonda jednego URL. Ustawia globalne: P_STATUS, P_SPEED, P_DETAIL.
 probe() { # $1=url
   local url=$1 out code ttime speed rc
-  out=$("$CURL" -sS -L -A "$UA" --max-time "$TIMEOUT" --retry "$RETRIES" \
-    -o /dev/null -w '%{http_code} %{time_total} %{speed_download}' "$url" 2>/dev/null)
+  out=$("$CURL" -q -sS -L --globoff --proto =https --proto-redir =https \
+    --disallow-username-in-url --max-redirs 5 -A "$UA" \
+    --max-time "$TIMEOUT" --retry "$RETRIES" -o /dev/null -w '%{http_code} %{time_total} %{speed_download}' "$url" 2>/dev/null)
   rc=$?
   read -r code ttime speed <<<"$out"
   code=${code:-000}
   P_SPEED=${speed:-0}
-  if [[ $code == 000 ]]; then
+  case $rc in
+    2 | 3 | 4 | 23 | 26 | 27 | 43 | 48 | 77 | 126 | 127)
+      P_STATUS=error
+      P_DETAIL="lokalny błąd narzędzia/konfiguracji (curl rc=$rc)"
+      return
+      ;;
+  esac
+  # HTTP 200/302 może pochodzić z nagłówków przed timeoutem, zerwaniem ciała
+  # albo błędem TLS następnego hosta. Kod procesu ma pierwszeństwo.
+  if ((rc != 0)) || [[ $code == 000 ]]; then
     P_STATUS=unreachable
-    P_DETAIL="transport (curl rc=$rc: DNS/TLS/odmowa/timeout)"
+    P_DETAIL="transfer nieukończony (curl rc=$rc, HTTP $code); przyczyna wymaga diagnostyki"
+  elif [[ ! $out =~ ^[1-5][0-9][0-9]\ [0-9]+([.][0-9]+)?\ [0-9]+([.][0-9]+)?$ ]]; then
+    P_STATUS=error
+    P_DETAIL="niepoprawny wynik narzędzia curl"
   elif [[ $code == 429 || $code == 408 ]]; then
     # 429 (limit zapytań) / 408 (timeout żądania): host żyje, ale ODMAWIA obsługi —
     # dokładnie tryb, który zatrzymał pobranie pgJDBC z Maven Central (#405 pediatria).
@@ -82,7 +145,7 @@ probe() { # $1=url
   fi
 }
 
-mbps() { # $1=bajty/s -> MB/s z jednym miejscem po przecinku
+mibps() { # $1=bajty/s (liczba nieujemna) -> MiB/s z jednym miejscem po przecinku
   awk -v b="${1:-0}" 'BEGIN { printf "%.1f", b / 1048576 }'
 }
 
@@ -92,13 +155,14 @@ summary ""
 summary "| Źródło | tier | wynik | szczegóły | próbka |"
 summary "|---|---|---|---|---|"
 
-no_egress=0
+reference_failed=0
+probe_errors=0
 problems=0
 
-# Dwa przebiegi: najpierw reference (ustala egres), potem reszta.
+# Dwa przebiegi: najpierw reference, potem pozostałe źródła (niezależne obserwacje).
 for pass in reference other; do
-  while IFS=$'\t' read -r tier url desc; do
-    [[ -z $tier || $tier == \#* ]] && continue
+  for i in "${!source_tiers[@]}"; do
+    tier=${source_tiers[$i]} url=${source_urls[$i]} desc=${source_descriptions[$i]}
     [[ $tier == reference && $pass != reference ]] && continue
     [[ $tier != reference && $pass != other ]] && continue
     in_scope "$tier" || continue
@@ -107,7 +171,7 @@ for pass in reference other; do
     local_speed=""
     case $P_STATUS in
       reachable)
-        local_speed="$(mbps "$P_SPEED") MB/s"
+        local_speed="$(mibps "$P_SPEED") MiB/s"
         printf '  OK     [%s] %s — %s (%s)\n' "$tier" "$desc" "$P_DETAIL" "$local_speed"
         summary "| $url | $tier | ✅ OK | $P_DETAIL | $local_speed |"
         ;;
@@ -120,26 +184,36 @@ for pass in reference other; do
       unreachable)
         problems=$((problems + 1))
         if [[ $tier == reference ]]; then
-          no_egress=1
+          reference_failed=1
           printf '  BŁĄD   [%s] %s\n         %s — %s\n' "$tier" "$desc" "$url" "$P_DETAIL"
-          annotate error "Runner bez egresu: $desc ($url) — $P_DETAIL"
-          summary "| $url | $tier | ❌ brak egresu | $P_DETAIL | — |"
+          annotate error "Nieudana sonda referencyjna: $desc ($url) — $P_DETAIL"
+          summary "| $url | $tier | ❌ transfer referencyjny nieudany | $P_DETAIL | — |"
         else
           printf '  UWAGA  [%s] %s\n         %s — %s\n' "$tier" "$desc" "$url" "$P_DETAIL"
           annotate warning "Źródło nieosiągalne: $desc ($url) — $P_DETAIL"
           summary "| $url | $tier | ⚠️ nieosiągalne | $P_DETAIL | — |"
         fi
         ;;
+      error)
+        probe_errors=$((probe_errors + 1))
+        printf '  BŁĄD   [%s] %s — %s\n' "$tier" "$desc" "$P_DETAIL"
+        annotate error "$desc: $P_DETAIL"
+        summary "| $url | $tier | ❌ błąd sondy | $P_DETAIL | — |"
+        ;;
     esac
-  done <"$SOURCES"
+  done
 done
 
 echo
-if ((no_egress)); then
-  echo "BŁĄD: host referencyjny nieosiągalny — runner nie ma egresu sieciowego."
-  echo "      Budowa i tak nie pobierze żadnego komponentu; zatrzymuję pipeline."
+if ((probe_errors)); then
+  summary "**❌ Błąd narzędzia sondy: wynik niekompletny.**"
+  exit 2
+fi
+if ((reference_failed)); then
+  echo "BŁĄD: transfer referencyjny nieudany — rc 1 zgodnie z polityką #419."
+  echo "      Nie określa to dostępności innych źródeł ani przyczyny awarii."
   summary ""
-  summary "**❌ Runner bez egresu sieciowego — pipeline zatrzymany.**"
+  summary "**❌ Sonda referencyjna nieudana. Niezależne joby CI nie są przez nią zatrzymywane.**"
   exit 1
 fi
 
@@ -152,11 +226,11 @@ fi
 
 if ((problems)); then
   echo "OSTRZEŻENIE (#419): $problems źródeł zewnętrznych niedostępnych/zdegradowanych."
-  echo "      To awaria zewnętrzna, NIE błąd kodu. NIE blokuję (zgodnie z #409/#410)."
+  echo "      Przyczyna nieustalona. NIE blokuję w trybie raportowania (#419)."
   summary ""
-  summary "**⚠️ $problems źródeł zewnętrznych niedostępnych — awaria zewnętrzna, nie blokuję.**"
+  summary "**⚠️ $problems źródeł zewnętrznych niedostępnych — przyczyna nieustalona, nie blokuję.**"
 else
-  echo "Wszystkie źródła w zakresie są osiągalne."
+  echo "Wszystkie źródła w zakresie są osiągalne (odpowiedź HTTP, nie test artefaktu)."
   summary ""
   summary "**✅ Wszystkie źródła w zakresie osiągalne.**"
 fi
