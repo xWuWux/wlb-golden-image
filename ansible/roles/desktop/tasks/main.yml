@@ -176,15 +176,18 @@
     mode: "0644"
 
 # --- Standard biurowy pulpitu (#269, #270, #272) ------------------------------------
-# Writer, czytnik PDF (evince) i lekki edytor tekstu (mousepad) są uniwersalne dla
-# KAŻDEGO flavora z pulpitem (decyzja PO: Opcja A — biuro w roli desktop, bez wyjątku
-# dla radiologii; evince przeniesiony z neuro_apps #270; mousepad jako odpowiednik
-# Notepad++ #272). Sam Writer + libreoffice-core/common; bez Impress/Base, żeby nie dublować
+# Writer, czytnik PDF (evince), lekki notatnik (mousepad) i edytor kodu w stylu Notepad++ (geany)
+# są uniwersalne dla KAŻDEGO flavora z pulpitem (decyzja PO: Opcja A — biuro w roli desktop, bez
+# wyjątku dla radiologii; evince przeniesiony z neuro_apps #270). geany domyka #272 jako odpowiednik
+# Notepad++ (numeracja linii, podświetlanie składni, zakładki — czego mousepad nie ma; paczki
+# geany + geany-common ~13,6 MiB w zależnościach GTK3 już obecnych w XFCE); mousepad zostaje jako
+# najlżejszy notatnik. Bez własnego kafelka — oba wnoszą stockowy .desktop w menu „Applications" XFCE.
+# Sam Writer + libreoffice-core/common; bez Impress/Base, żeby nie dublować
 # metapakietu libreoffice. `libreoffice-gtk3` jest tu świadomie, mimo że Calc
 # w memory_apps/histo_apps już go wnosi: desktop ma być samowystarczalny, a *_apps mogą z czasem
 # odpaść przy deduplikacji. Pakiety MUSZĄ być zainstalowane PRZED sweepem AppArmor na końcu roli —
 # libreoffice-common i pakiety desktopowe wnoszą profile w complain, a sweep (ostatni task) przełącza je na enforce.
-- name: "Standard biurowy pulpitu — LibreOffice Writer (+ VCL GTK3), evince i mousepad (#269, #270, #272)"
+- name: "Standard biurowy pulpitu — LibreOffice Writer (+ VCL GTK3), evince, mousepad i geany (#269, #270, #272)"
   ansible.builtin.apt:
     update_cache: true
     name:
@@ -192,6 +195,7 @@
       - libreoffice-gtk3
       - evince
       - mousepad
+      - geany
     state: present
 
 # --- Target in-session dla testów E2E (#277-A) ---------------------------------------

@@ -362,3 +362,14 @@ repo_with_base() {
   run env EVENT=schedule bash "$CHANGES"
   has_line "formal=true"
 }
+
+@test "pulpit biuro: zmiana tests/acceptance.d/41-biuro.sh wyzwala wszystkie flavory pulpitu (#272)" {
+  repo_with_base tests/acceptance.d/41-biuro.sh
+  run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "image=true"
+  has_line "radiologia=true"
+  has_line "memory=true"
+  has_line "histologia=true"
+  has_line "pediatria=true"
+}
