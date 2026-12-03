@@ -26,6 +26,16 @@ pierwszym Laboratorium na klastrze).
   reachable) — to tryb, który zatrzymał pgJDBC z Maven Central na #405 pediatria; manifest obejmuje
   `repo1.maven.org` i wydania DBeavera.
 
+- **Flavor `wlb-pediatria`: LibreOffice Calc + jamovi (#107/#108/#271).** Rola `histo_apps` przemianowana
+  na współdzieloną `office_apps` (LibreOffice Calc + jamovi-Flatpak, sweep AppArmor przez skrypt
+  `/usr/local/sbin/wlb-apparmor-enforce` z roli `desktop`) i podłączona do `ansible/pediatria.yml`
+  po `dbeaver`; `wlb-histologia` używa tej samej roli. Dysk wirtualny pediatrii 40G→50G (jak
+  `wlb-histologia` dla buforów buildu Flatpak/OSTree+PG+DBeaver; zmierzone 11,43 GiB na `/` po
+  `fstrim`). Współdzielone asercje akceptacji (`48-office-apps.sh`) sprawdzają Calc (CSV→ODS) oraz
+  jamovi (Flatpak, kafelek, override `/workspace`, sandbox bwrap jako badacz `$R1`) na obu flavorach;
+  zaktualizowano matrycę kanałów (`owner: office_apps` dla `JM-*`), `docs/testy-pipeline.md`,
+  `ci/changes.sh` (`histologia_change`/`pediatria_change`) i `tests/unit/changes.bats`. Bez zmian w bazie.
+
 - **Pulpit: edytor kodu `geany` (styl Notepad++) na każdym flavorze z pulpitem (#272).** Rola `desktop`
   (jak Writer/evince/mousepad — #269/#270): numeracja linii, podświetlanie składni, zakładki; pakiety
   `geany` + `geany-common` (~13,6 MiB; GTK3 już w obrazie przez XFCE). Bez własnego kafelka — stockowy

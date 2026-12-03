@@ -1,6 +1,6 @@
 # Flavor wlb-histologia: pulpit + RStudio + stos histologii (LibreOffice Calc, jamovi) na GOTOWYM
 # obrazie wlb-general. Warstwowy build (jak wlb-memory/wlb-radiologia): iso_url to zbudowany wcześniej
-# wlb-general.qcow2 (disk_image=true), nakładamy role desktop + rstudio + histo_apps (ansible/histologia.yml),
+# wlb-general.qcow2 (disk_image=true), nakładamy role desktop + rstudio + office_apps (ansible/histologia.yml),
 # nie przebudowując OS/Python/R. Obraz bazowy zostaje lekki; tu lądują aplikacje GUI i runtime Flatpaka.
 #
 # Blok packer{}/required_plugins jest w packer/plugins.pkr.hcl; variable "base_image" oraz locals
