@@ -14,6 +14,18 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Etap „0" net-preflight (#419):** `ci/net-preflight.sh` sonduje dostępność źródeł pobierania
+  komponentów (apt, pip, GitHub, Packer, Flatpak, FSL/Slicer, CRAN/Posit) przez HTTPS (`curl`:
+  kod + czas + orientacyjna przepustowość `%{speed_download}`) — nie `ping` (ICMP bywa blokowany
+  przez CDN → fałszywe negatywy) ani `iperf3` (wymaga serwera iperf3 po drugiej stronie). Źródła
+  w `ci/net-sources.txt` (`tier<TAB>url<TAB>opis`). Niebramkujący dla źródeł zewnętrznych
+  (adnotacja + podsumowanie runu, zgodnie z #409/#410); twardy błąd tylko gdy host referencyjny
+  (`api.github.com`) jest nieosiągalny = runner bez egresu. Job `net-preflight` działa równolegle
+  od startu i nie blokuje innych etapów (nie jest w `needs:` joba `ready`). Daje szybki zwrot
+  przyczyny, zanim etap 5 padnie na pobraniu. HTTP 429/408 klasyfikowane jako degradacja (nie
+  reachable) — to tryb, który zatrzymał pgJDBC z Maven Central na #405 pediatria; manifest obejmuje
+  `repo1.maven.org` i wydania DBeavera.
+
 - **Pediatria: smoke GUI DBeavera i naprawy setupu klastra (#271, #406).** Smoke
   (`tests/dbeaver-gui-smoke.sh`) uruchamia wrapper DBeavera JAKO badacz w prywatnym TigerVNC + XFCE i
   wymaga GŁÓWNEGO okna: `WM_CLASS` DBeavera, `_NET_WM_PID` należący do procesu DBeavera,

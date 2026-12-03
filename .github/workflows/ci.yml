@@ -1,4 +1,8 @@
 # Pipeline golden image WLB. Etapy w kolejności: każdy startuje dopiero po sukcesie poprzedniego.
+#   0. Net-preflight (źródła komponentów)  ci/net-preflight.sh — sonda dostępności źródeł pobierania
+#                                          (apt/pip/GitHub/FSL/...). Szybki zwrot przyczyny, gdy źródło
+#                                          padło; NIE bramkuje innych etapów (awaria zewn. = adnotacja,
+#                                          #409/#410). Twardy błąd tylko gdy runner bez egresu (#419).
 #   1. Lint, format i skan sekretów       ci/lint.sh
 #   2. Build test                          ci/build-check.sh
 #   3. Security & compliance               ci/security.sh
@@ -56,6 +60,24 @@ env:
   PYTHON_VERSION: "3.12"
 
 jobs:
+  net-preflight:
+    name: "0. Net-preflight (źródła komponentów)"
+    # Etap 0 (#419): sonda dostępności źródeł pobierania komponentów. Bez `needs:` i żaden
+    # inny job nie zależy od niego — działa równolegle od startu i NIE blokuje pipeline'u
+    # (decyzja #409/#410). Wartość: w ~30 s zwraca przyczynę (który host padł) do podsumowania
+    # runu i adnotacji, zamiast czekać na kryptyczny błąd etapu 5. Twardy błąd tylko, gdy
+    # host referencyjny jest nieosiągalny = runner bez egresu.
+    # Świadomie: ten job NIE jest w `needs:` joba `ready` ("Gotowe do code review") ani nie jest
+    # wymaganym status checkiem — więc czerwony net-preflight (brak egresu/rc1) zaczerwieni
+    # workflow informacyjnie, ale NIE zablokuje mergu wymaganego checka.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/net-preflight.sh
+
   lint:
     name: "1. Lint, format i sekrety"
     runs-on: ubuntu-24.04
