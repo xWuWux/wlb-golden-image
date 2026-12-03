@@ -6,6 +6,15 @@
 wlb_image_name: wlb-general
 wlb_image_version: 0.0.0-dev
 wlb_image_date: ""
+
+# #409 P2: przypięcie apt do migawki archiwum Ubuntu (snapshot.ubuntu.com) — reprodukowalne buildy
+# odporne na stan żywego mirrora (archive/security.ubuntu.com timeoutuje pod obciążeniem CI). Puste =
+# zachowanie dotychczasowe (żywy mirror), ZERO wpływu na obecne buildy. Po ustawieniu ID (np.
+# "20251201T000000Z"; daty po 2023-03-01) rola base pinuje apt do tej migawki.
+# [Niezweryfikowane] dokładne pole deb822 `Snapshot:` w /etc/apt/sources.list.d/ubuntu.sources oraz
+# dostępność samego snapshot-serwera wymagają walidacji JEDNYM buildem (brak KVM lokalnie) — stąd
+# domyślnie wyłączone; zadanie pinujące dołożyć po potwierdzeniu formatu na realnej VM.
+wlb_apt_snapshot_id: ""
 wlb_artifacts_dir: "{{ playbook_dir }}/../build/artifacts/dev"
 
 wlb_timezone: Europe/Warsaw
