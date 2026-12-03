@@ -2,7 +2,7 @@
 
 Dokument śledzi, które testy pilnują rozwiązania z poszczególnych zgłoszeń, żeby po każdym PR było widać, że **stare i nowe funkcjonalności nadal działają** (wymóg regresji dla Tier 4, DoD #46/#52). Zasada: patrz [CONTRIBUTING.md](../CONTRIBUTING.md) — „każda poprawka = test regresji”.
 
-_Wygenerowano skryptem `ci/mapa-testy.py` z drzewa `tests/` (2026-12-02). Odśwież: `python3 ci/mapa-testy.py`._
+_Wygenerowano skryptem `ci/mapa-testy.py` z drzewa `tests/` (2026-12-03). Odśwież: `python3 ci/mapa-testy.py`._
 
 Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w GitHubie.
 
@@ -38,6 +38,7 @@ Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w
 
 ### #9 — Usunięcie starego jądra i modułów z obrazu (restart maszyny budującej przed czyszczeniem)  ·  _otwarte_
 - `tests/acceptance.d/10-jedno-jadro.sh` — *Jedno jądro w obrazie (#9)*
+- `tests/unit/test_kernel_check.py` — `test_brak_pliku_to_blad`
 
 ### #10 — Kalibracja budżetów wydajności — pierwszy przebieg etapu 6a  ·  _otwarte_
 - `tests/unit/changes.bats` — `perf: zmiana aparatury pomiarowej wyzwala 6a bez etykiety — bramka #10/#381`, `perf: zmiana spoza aparatury (dokumentacja) NIE wyzwala 6a (#10/#86)`, `perf: zmiana zawartości obrazu (rola base) buduje obraz, ale NIE wyzwala 6a na PR (#10/#86)`
@@ -293,7 +294,8 @@ Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w
 - `tests/unit/wlb-postgres-setup.bats` — `setup: brak klastra -> pg_createcluster z --datadir na /workspace (#271)`, `setup: istniejący klaster (wymiana dysku) NIE wywołuje pg_createcluster (#271)`, `setup: istniejący klaster — nakłada konfigurację gdy CONFDIR istnieje (#271)`, `setup: katalog roboczy niezamontowany -> die, bez pg_createcluster (#271)`
 
 ### #272 — Standard pulpitu: edytor tekstu/kodu w stylu Notepad++ (Geany/odpowiednik) na każdym flavorze  ·  _otwarte_
-- `tests/acceptance.d/41-biuro.sh` — `Edytor tekstu mousepad obecny (binarka, #272)`, `Kafelek edytora tekstu w menu XFCE (org.xfce.mousepad.desktop, #272)`, `evince-thumbnailer renderuje PDF bez X (smoke silnika PDF, #270)`, *Standard biurowy pulpitu: LibreOffice Writer (#269), czytnik PDF (#270) i edytor tekstu (#272)*
+- `tests/acceptance.d/41-biuro.sh` — `Edytor kodu geany obecny (binarka, #272)`, `Edytor kodu geany uruchamia binarkę (--version, #272)`, `Edytor tekstu mousepad obecny (binarka, #272)`, `Kafelek edytora tekstu w menu XFCE (org.xfce.mousepad.desktop, #272)`, `Wpis geany w menu Applications XFCE (geany.desktop, #272)`, `evince-thumbnailer renderuje PDF bez X (smoke silnika PDF, #270)`, `geany GUI-smoke: brak wolnego displayu w zakresie :99..:199`, `geany bez bitu setuid/setgid (binarka i wtyczki, #272)`, `geany/sesja #272: brak konta badacza ${R1:-UNSET} (pominięto)`, `sesja: /data-mart zamontowany ro (ReadOnlyPaths w jednostce, #272)`, `sesja: jednostka jupyter-$R1 nieaktywna — brak weryfikacji ReadOnlyPaths /data-mart (#272)`, `sesja: odczyt /data-mart w przestrzeni montowania jednostki (kontrola, #272)`, `sesja: zapis do /data-mart odrzucony z EROFS (ReadOnlyPaths, #272)`, *Standard biurowy pulpitu: LibreOffice Writer (#269), czytnik PDF (#270) i edytor tekstu (#272)*, *geany GUI-smoke: otwiera i zapisuje plik tekstowy jako badacz (#272)*
+- `tests/unit/changes.bats` — `pulpit biuro: zmiana tests/acceptance.d/41-biuro.sh wyzwala wszystkie flavory pulpitu (#272)`
 
 ### #277 — E2E pulpitu: sterowanie input (Playwright → noVNC) nie dociera — focus canvasu / Pointer Events  ·  _otwarte_
 - `tests/acceptance.d/40-pulpit.sh` — `Regresja: serwer VNC nieobecny w obrazie bazowym (#105)`
@@ -402,6 +404,12 @@ Metadane zgłoszeń: cache poprzedniej mapy; statusy nie zostały odświeżone w
 - `tests/unit/test_mapa_testy.py` — `test_cached_metadata_handles_missing_and_known_states`, `test_regeneration_preserves_metadata_and_adds_new_refs`
 - `tests/unit/test_qmp_fault.py` — `test_async_event_stream_cannot_extend_deadline`, `test_buffered_phases_from_previous_boot_do_not_trigger_reset`, `test_changed_serial_log_is_not_replayed`, `test_done_written_cannot_precede_another_requested_phase`, `test_empty_or_duplicate_phase_configuration_is_rejected`, `test_follow_lines_rejects_invalid_poll`, `test_follow_lines_tolerates_missing_file`, `test_follow_lines_yields_complete_lines`, `test_incomplete_or_wrong_qmp_evidence_fails`, `test_inject_reports_unreached_phases`, `test_inject_stops_after_last_phase`, `test_inject_triggers_each_phase_in_order`, `test_invalid_timeout_environment_is_configuration_error`, `test_invalid_timeout_is_configuration_error`, `test_last_reset_does_not_consume_another_line`, `test_many_short_qmp_records_do_not_hide_oversized_record`, `test_marker_accepts_only_supported_envelopes`, `test_marker_rejects_embedded_or_ambiguous_evidence`, `test_marker_without_boot_identity_is_not_reset_evidence`, `test_old_serial_log_is_not_replayed`, `test_oversized_qmp_record_fails`, `test_parse_crash_phases_ok`, `test_parse_crash_phases_rejects_unknown`, `test_parse_crash_phases_trims_and_drops_empty`, `test_parse_marker_ignores_nonmarkers`, `test_phase_catalog_matches_production_emitters`, `test_qmp_client_handshake_and_reset`, `test_qmp_client_raises_on_error_response`, `test_qmp_silence_obeys_deadline`, `test_reset_requires_reply_and_matching_event_in_either_order`, `test_reverse_phase_order_can_target_separate_boots`, `test_run_creates_log_before_writer_and_reports_injection_only`, `test_run_does_not_adopt_existing_serial_path`, `test_serial_line_without_newline_is_bounded`, `test_serial_swap_before_first_read_is_rejected`, *Regressions for evidence and deadlines (#400)*, *Review regressions (#400)*
 - `tests/unit/wlb-firstboot.bats` — `brudny stan (#400): brak firstboot.done po częściowym przebiegu — ponowienie idempotentne`, `brudny stan (#400): niekompletne /etc/nftables.conf jest w pełni nadpisane`, `brudny stan (#400): obcięta wartość w lab.env jest odrzucana fail-closed`, `znaczniki faz (#400): 5 faz w kolejności wykonania (log/SIEM)`, `znaczniki faz (#400): niezapisywalna konsola nie wywraca firstbootu (set -e)`, `znaczniki faz (#400): zapis WLB_FIRSTBOOT_PHASE na konsolę (WLB_CONSOLE)`, *Znaczniki faz i brudne stany (crash-consistency, #400)*
+
+### #409 —   ·  _—_
+- `tests/unit/test_check_package_existence.py` — `test_main_linux_index_failure_soft_skips_infra`, `test_main_real_missing_blocks`
+
+### #410 —   ·  _—_
+- `tests/unit/test_check_package_existence.py` — `test_load_linux_index_http4xx_is_not_infra`, `test_main_linux_index_http4xx_blocks`, `test_verify_failclosed_on_unreachable_registry`
 
 ## Uwagi
 
