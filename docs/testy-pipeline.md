@@ -319,8 +319,11 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   Fragmenty **zawsze**: single-kernel, TLS/CIDR, AppArmor, sysctl, hooki sesji (33 `expect_ok` + 4 `expect_fail`, #97/#98),
   usage, node_exporter, wlb-health, monitoring sieci, Entra/OIDC, DR bazy huba (#306). Fragmenty
   **adaptacyjne (tylko pasujący flavor)**: `40-pulpit`/`41-biuro`/`42-pulpit-wartosci`/`43-kafelki`
-  (pulpit), `45-memory` (memory), `47-histologia` (histologia), `70-radiologia` (radiologia). Fragmenty
-  **niebramkujące**: `44-copy-lockdown`, `45-pulpit-render`, `46-gui-launch`. `46-kanaly-eksportu` jest
+  (pulpit — `41-biuro` weryfikuje standard biurowy Writer/`evince`/`mousepad`/`geany` podlegający śluzie
+  `/sluza-out` i `ReadOnlyPaths=` sesji; sam `geany` nie ma osobnego confinementu AppArmor/seccomp),
+  `45-memory` (memory), `47-histologia` (histologia), `70-radiologia` (radiologia). Fragmenty
+  **niebramkujące**: `44-copy-lockdown`, `45-pulpit-render`, `46-gui-launch` oraz GUI-smoke otwarcia/zapisu
+  `geany` w `41-biuro` (promowany dopiero przy `WLB_GEANY_GUI_GATING=1`). `46-kanaly-eksportu` jest
   **sterowany matrycą** `tests/channels.yaml` (**28 kanałów**, 45 asercji `wlb_expect_exit`) — **niebramkujący
   domyślnie** (`WLB_CHANNEL_GATING=0`; promocja do FAIL tylko przy `WLB_CHANNEL_GATING=1`).
 - **Poza akceptacją (flavor general):** `siem_delivery`/`siem_wazuh` (#17), `migration`, `acceptance_mirror`

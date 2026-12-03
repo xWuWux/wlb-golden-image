@@ -36,6 +36,17 @@ pierwszym Laboratorium na klastrze).
   (rate-limit IP runnera, #406): kaskada primary `repo1.maven.org` → mirror GCS (ten sam SHA256) →
   awaryjnie `apt libpostgresql-jdbc-java` (podpis GPG apt), dowiązany w ścieżce sterownika.
 
+- **Pulpit: edytor kodu `geany` (styl Notepad++) na każdym flavorze z pulpitem (#272).** Rola `desktop`
+  (jak Writer/evince/mousepad — #269/#270): numeracja linii, podświetlanie składni, zakładki; pakiety
+  `geany` + `geany-common` (~13,6 MiB; GTK3 już w obrazie przez XFCE). Bez własnego kafelka — stockowy
+  `geany.desktop` w menu „Applications”. `mousepad` zostaje jako najlżejszy notatnik. Pakiet `geany` nie
+  ma profilu AppArmor i posiada `Build -> Execute`, więc ograniczenie zapisu/eksportu zapewnia wyłącznie
+  warstwa sesji (`ReadOnlyPaths`, prawa Unix, śluza `/sluza-out` w `46-kanaly-eksportu.sh`), nie izolacja
+  aplikacji. Testy (`41-biuro.sh`): binarka + `--version`, wpis menu, brak `setuid`/`setgid` (binarka
+  i wtyczki), weryfikacja `ReadOnlyPaths=` `/data-mart` w przestrzeni montowania jednostki `jupyter-$R1`
+  (`findmnt` `ro` + `EROFS` z kontrolą odczytu) oraz smoke otwarcia i zapisu pliku tekstowego w prywatnej
+  sesji X/VNC jako badacz (tymczasowe `HOME`, niebramkujący bez `WLB_GEANY_GUI_GATING=1` do walidacji KVM).
+
 - **Refresh locka: tornado 6.6.1→6.6.2 (odblokowanie etapu 5):** `envs/python/environment.lock.yml`
   pinował `tornado==6.6.1`, a świeży build rozwiązuje `6.6.2` (tornado nie jest pinowane w
   `environment.yml` — zależność przechodnia stosu Jupyter/TLJH), przez co `ci/lock_drift.py`
