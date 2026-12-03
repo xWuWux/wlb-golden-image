@@ -22,6 +22,14 @@ pierwszym Laboratorium na klastrze).
   systemowych; kontrole pozytywne: zapis w HOME i odczyt `/data-mart`). `mousepad` zostaje jako najlżejszy
   notatnik. Kanały śluzy pokrywa powierzchnia desktop w `46-kanaly-eksportu.sh`.
 
+- **Refresh locka: tornado 6.6.1→6.6.2 (odblokowanie etapu 5):** `envs/python/environment.lock.yml`
+  pinował `tornado==6.6.1`, a świeży build rozwiązuje `6.6.2` (tornado nie jest pinowane w
+  `environment.yml` — zależność przechodnia stosu Jupyter/TLJH), przez co `ci/lock_drift.py`
+  czerwienił required check „5. Integracja (general)" na #405/#406/#407 (`0 FAIL` w akceptacji,
+  blokada wyłącznie na dryfie). Lock odzwierciedla teraz faktyczną wersję w obrazie.
+  _Niezweryfikowane:_ nie wyklucza to duplikatu `tornado-*.dist-info` z nakładki tljh+conda
+  (wzorzec #179 pydantic) — osobno w #421; bump zdejmuje bramkę dryfu, nie maskując tej analizy.
+
 - **Harness QMP (#400/#404):** znaczniki firstboot zawierają `boot_id`; iniekcja wymaga ID odpowiedzi
   i hostowego `RESET`. Harness tworzy log wyłącznie (`O_EXCL`), kontroluje inode przed odczytem,
   waliduje pełny rekord i końcową pozycję `done_written`. Wynik nie potwierdza rebootu ani recovery.
