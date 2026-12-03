@@ -23,6 +23,16 @@
   args:
     creates: "{{ fsl_dir }}/etc/fslversion"
   changed_when: true
+  # #409 (decyzja właściciela: „zostać przy pobieraniu z retry"): fslinstaller SAM pobiera manifest.json
+  # i miniconda z fsl.fmrib.ox.ac.uk; te pobrania są POZA retry get_url instalatora i padają na
+  # przejściowym `Connection refused` (Errno 111) — to realny punkt awarii #405/#407. Ponawiamy CAŁĄ
+  # instalację; `creates:` chroni przed powtórką po sukcesie, więc idempotencja (#288) zachowana.
+  # Awaria występuje wcześnie (manifest, przed wielkim pobraniem conda), więc retry jest tani; przy
+  # DŁUŻSZEJ niedostępności serwera FSL retry się wyczerpie i łapie to tolerancja P3 (SKIP flavora).
+  register: neuro_apps_fsl_install
+  until: neuro_apps_fsl_install is succeeded
+  retries: 3
+  delay: 60
 
 - name: Środowisko FSL (FSLDIR + PATH) dla wszystkich użytkowników
   ansible.builtin.copy:
