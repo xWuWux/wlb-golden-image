@@ -24,10 +24,10 @@ Migrujemy jako **dwa repozytoria**, nie cztery:
 | `ip_cmc/wlb/golden-image` | import z GitHub `xWuWux/wlb-golden-image` | **kod** (Packer/Ansible/CI) — pełna historia, gałęzie, tagi |
 | `ip_cmc/wlb/dokumentacja` | lokalny `wlb-dokumentacja/` | **dokumenty źródłowe** (OPZ/Regulamin/SLA/specyfikacje/standardy) |
 
-> **Worktree ≠ repozytorium.** Lokalne katalogi `wlb-platform`, `wlb-tre`, `wlb-migracja` to
-> **worktree (gałęzie)** jednego repo `golden-image` (PR-y warstwy platformy / dokumentów), **nie**
-> osobne kodbazy. Mapowanie ich 1:1 na osobne projekty GitLaba dałoby **kopie tej samej historii,
-> osobne CI i dryf**. Po scaleniu PR-ów te gałęzie/worktree się usuwa. Ewentualny podział
+> **Worktree ≠ repozytorium.** Lokalne worktree (np. `wlb-platform` — PR #429, `wlb-tre` — PR #431)
+> to **gałęzie** jednego repo `golden-image`, **nie** osobne kodbazy; worktree gałęzi już scalonych
+> są usuwane (np. `wlb-migracja`, PR #427 — zniknął po merge). Mapowanie takich gałęzi 1:1 na osobne
+> projekty GitLaba dałoby **kopie tej samej historii, osobne CI i dryf**. Ewentualny podział
 > `golden-image` na komponenty (image / deployment / kontrole TRE) to świadoma decyzja po migracji,
 > poparta ADR — nie efekt uboczny worktree.
 
