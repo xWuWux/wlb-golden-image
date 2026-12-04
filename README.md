@@ -1,13 +1,65 @@
-# WLB — golden image VM Laboratorium (JupyterHub)
+# WLB — golden image Zaufanego Środowiska Badawczego (TRE)
 
-Obraz bazowy VM dla Wirtualnych Laboratoriów Badawczych GUMed IP_CMC, zgodny ze
-„Specyfikacją VM z JupyterHub dla badacza — MVP”. Jedna VM na Laboratorium,
-The Littlest JupyterHub, kategoria **ogólnego przeznaczenia** (bez GPU).
+Obraz bazowy VM dla Wirtualnych Laboratoriów Badawczych (WLB) GUMed IP_CMC — technicznej części
+**Zaufanego Środowiska Badawczego** (*Trusted Research Environment*, TRE): kontrolowanego środowiska,
+w którym badacz analizuje wrażliwe dane (m.in. medyczne/DICOM), ale nie może ich wynieść poza
+nadzorowany kanał. Zgodny ze „Specyfikacją VM z JupyterHub dla badacza — MVP”. Jedna VM na
+Laboratorium, The Littlest JupyterHub, kategoria **ogólnego przeznaczenia** (bez GPU).
+
+Pozycjonowanie względem standardów TRE (Five Safes, SATRE) i uczciwy status poszczególnych kontroli:
+sekcja [Klasa projektu: TRE](#klasa-projektu-zaufane-środowisko-badawcze-tre).
 
 Obraz budujemy raz Packerem z Ansible, a wynikiem jest `qcow2` dla Proxmoxa i OpenStacka.
 Wszystko, co zależy od konkretnego Laboratorium (hostname, klucz SSH, udziały, proxy, SIEM,
 administrator huba), przychodzi przy starcie przez cloud-init. Na żywej VM nic nie
 zmieniamy ręcznie.
+
+## Klasa projektu: Zaufane Środowisko Badawcze (TRE)
+
+TRE (*Trusted Research Environment*, znane też jako Secure Data Environment / Data Safe Haven) to
+środowisko, w którym badacz pracuje na wrażliwych danych **wewnątrz** nadzorowanej granicy, a dane
+oraz wyniki opuszczają ją tylko kontrolowanym kanałem z przeglądem. Ramy odniesienia: **Five Safes**
+(ONS — Safe People, Safe Projects, Safe Data, Safe Settings, Safe Outputs) oraz **SATRE** (Standard
+Architecture for TREs — filary: Information Governance, Computing Technology, Data Management,
+Supporting Capabilities).
+
+**Zakres WLB (uczciwie):** ten obraz realizuje przede wszystkim filar **Computing Technology** SATRE
+i część **Data Management** (zarządzanie wyjściem). Filary **Information Governance** (akredytacja,
+DPIA, zarządzanie ryzykiem, szkolenia) i procesy organizacyjne należą do **operatora** (GUMed IP_CMC),
+a nie do obrazu VM. WLB jest komponentem technicznym TRE, nie całym TRE.
+
+### Mapa Five Safes → mechanizmy WLB
+
+| Safe | Cel ramy | Mechanizm w WLB | Status |
+|---|---|---|---|
+| **People** | tylko uprawnieni, uwierzytelnieni | Native Authenticator / Entra ID (MFA przez Conditional Access), konta `uNN`/`a01`, brak samorejestracji, admini huba **bez sudo** | ✅ |
+| **Projects** | separacja projektów/zbiorów | **jedna VM na Laboratorium** (ADR IMG-001) — izolacja na poziomie VM/sieci | ✅ per-VM (brak separacji wielu projektów w jednej VM — świadomy model) |
+| **Data** | dane minimalne, chronione | `/data-mart` **read-only** (`ReadOnlyPaths`), `/sluza-in` z odmową zapisu, domy badaczy `0700` na `/workspace` | ✅ odczyt; ◻️ import z kontrolą/skanowaniem — niedoprecyzowany |
+| **Settings** | środowisko bez wycieku | brak egresu (nftables per-UID + `EGRESS_ALLOW`), auditd (`-e 2`), AppArmor enforce, utwardzenie CIS, limity sesji (12 h), blokada pobierania (Traefik 403 + SIEM) | ◻️ **częściowe** — pełna egzekucja wymaga VDI (#18); otwarte `/api/contents`, schowek, zrzuty ekranu (#7) |
+| **Outputs** | wyniki **sprawdzone** przed wyjściem | śluza wyjściowa `/sluza-out` → kolejka + weryfikator integralności + kwarantanna wniosku (#20) | ◻️ **mechanizm transportu jest; kontrola ujawnienia (statystyczny przegląd wyników przez człowieka) — OTWARTA.** „Śluza nie stanowi zgody na eksport” |
+
+### Airlock / śluza — jak robią to inni
+
+W [Azure TRE](https://microsoft.github.io/AzureTRE/latest/azure-tre-overview/airlock/) i
+[AWS](https://aws.amazon.com/blogs/publicsector/building-trusted-research-environments-on-aws/)
+*airlock* jest **jedynym** kanałem import/eksport i wymaga **akceptacji człowieka** oraz skanowania
+bezpieczeństwa; eksport to typowo **tylko dane zagregowane** po przeglądzie ujawnienia. WLB ma
+odpowiednik transportu (kolejka + kwarantanna), ale **brakującym ogniwem do pełnego „Safe Outputs”
+jest workflow przeglądu wyników** (recenzent, decyzja, ślad) — to świadomie poza MVP (patrz
+[Otwarte kwestie](#otwarte-kwestie), #20, #18). Nie przedstawiamy WLB jako kompletnego „Safe Outputs”.
+
+### Co wzmacnia wiarygodność (assurance)
+
+Audyt zdarzeń (kontrakt obserwowalności → SIEM), niezmienność reguł audytu (`auditctl -e 2`),
+powtarzalny build (zamrożone wersje + SHA-pin), bramki CI (SAST/IaC/SCA/licencje/mutacje) i telemetria
+potoku — to elementy, które SATRE przypisuje do zarządzania zmianą, audytu i bezpieczeństwa informacji.
+[Niezweryfikowane] Nie przeprowadzono formalnej samooceny SATRE (160 wymagań) ani audytu zgodności —
+to zadanie operatora przed akredytacją.
+
+Źródła: [SATRE (spec)](https://satre-specification.readthedocs.io/en/stable/specification.html) ·
+[Five Safes (ONS/opis)](https://lifebit.ai/blog/what-is-five-safes-framework/) ·
+[Azure TRE airlock](https://microsoft.github.io/AzureTRE/latest/azure-tre-overview/airlock/) ·
+[AWS: Building TREs](https://aws.amazon.com/blogs/publicsector/building-trusted-research-environments-on-aws/).
 
 ## Dokumentacja
 
