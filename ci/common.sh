@@ -58,27 +58,59 @@ ci_summary_file() { # ścieżka pliku podsumowania joba (GitHub), albo pusto
   printf '%s' "${GITHUB_STEP_SUMMARY:-}"
 }
 
+ci_diff_base() { # baza do diffu zmian PR/MR (gotowy git ref/SHA), albo pusto
+  if [[ -n ${WLB_GITLEAKS_BASE:-} ]]; then
+    printf '%s' "$WLB_GITLEAKS_BASE" # jawne nadpisanie (lokalnie/make)
+  elif [[ -n ${GITHUB_BASE_REF:-} ]]; then
+    printf 'origin/%s' "$GITHUB_BASE_REF" # GitHub PR: gałąź docelowa
+  elif [[ -n ${CI_MERGE_REQUEST_DIFF_BASE_SHA:-} ]]; then
+    printf '%s' "$CI_MERGE_REQUEST_DIFF_BASE_SHA" # GitLab MR: SHA bazy diffu (bez origin/)
+  elif [[ -n ${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-} ]]; then
+    printf 'origin/%s' "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+  fi
+}
+
+# Escapowanie danych komend workflow GitHub: dane (% \r \n); właściwość title dodatkowo (: ,).
+_ci_gh_escape() {
+  local s=${1//'%'/%25}
+  s=${s//$'\r'/%0D}
+  s=${s//$'\n'/%0A}
+  printf '%s' "$s"
+}
+_ci_gh_escape_prop() {
+  local s
+  s=$(_ci_gh_escape "$1")
+  s=${s//:/%3A}
+  s=${s//,/%2C}
+  printf '%s' "$s"
+}
+
 ci_annotate() { # $1=warning|error  $2=tytuł  $3=komunikat (adnotacja CI albo zwykły tekst)
   case "$(ci_platform)" in
-    github) printf '::%s title=%s::%s\n' "$1" "$2" "$3" ;;
+    github) printf '::%s title=%s::%s\n' "$1" "$(_ci_gh_escape_prop "$2")" "$(_ci_gh_escape "$3")" ;;
     *) printf '%s: %s — %s\n' "${1^^}" "$2" "$3" >&2 ;; # GitLab/local: bez adnotacji inline
   esac
 }
 
+# step/endstep używają STOSU sekcji (LIFO), żeby zagnieżdżenia zamykały właściwą sekcję.
+_CI_SECTIONS=()
 step() {
+  _CI_SECTIONS+=("wlb_$(printf '%s' "$*" | tr -c 'a-zA-Z0-9' _ | cut -c1-50)")
   case "$(ci_platform)" in
     github) echo "::group::$*" ;;
-    gitlab)
-      _CI_SECTION="wlb_$(printf '%s' "$*" | tr -c 'a-zA-Z0-9' _ | cut -c1-50)"
-      printf '\033[0Ksection_start:%s:%s\r\033[0K%s\n' "$(date +%s)" "$_CI_SECTION" "$*"
-      ;;
+    gitlab) printf '\033[0Ksection_start:%s:%s\r\033[0K%s\n' "$(date +%s)" "${_CI_SECTIONS[-1]}" "$*" ;;
     *) echo && echo "== $*" ;;
   esac
 }
 endstep() {
+  local sec=wlb_section
+  if ((${#_CI_SECTIONS[@]})); then
+    sec=${_CI_SECTIONS[-1]}
+    unset '_CI_SECTIONS[-1]'
+  fi
   case "$(ci_platform)" in
     github) echo "::endgroup::" ;;
-    gitlab) printf '\033[0Ksection_end:%s:%s\r\033[0K\n' "$(date +%s)" "${_CI_SECTION:-wlb_section}" ;;
+    gitlab) printf '\033[0Ksection_end:%s:%s\r\033[0K\n' "$(date +%s)" "$sec" ;;
     *) : ;;
   esac
 }
