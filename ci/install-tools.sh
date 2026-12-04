@@ -43,7 +43,7 @@ pip_install() { # pip_install VENV ARGUMENTY... — błąd sieci oznaczony jako 
   if ! "$TOOLS_DIR/$1/bin/pip" install "${PIP_OPTS[@]}" "${@:2}" 2>&1 | tee "$log"; then
     # "from versions: none" po timeoutach = PyPI nie odpowiadał, a nie brak wersji w indeksie
     if grep -qE 'Read timed out|ConnectTimeout|ConnectionError|Max retries exceeded|Temporary failure in name resolution' "$log"; then
-      echo "::error title=INFRA: PyPI niedostępny::Instalacja narzędzi ($1) przerwana przez błędy sieci po ${PIP_OPTS[2]} próbach"
+      ci_annotate error "INFRA: PyPI niedostępny" "Instalacja narzędzi ($1) przerwana przez błędy sieci po ${PIP_OPTS[2]} próbach"
     fi
     exit 1
   fi

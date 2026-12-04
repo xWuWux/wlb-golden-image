@@ -2,14 +2,14 @@
 # Składa pakiet wydania obrazu z tagu vX.Y.Z (#12a): metadane z proweniencją, SBOM (SPDX),
 # changelog, SHA256SUMS. Sam obraz qcow2 i miejsce jego przechowywania to #12b (zależne od #15).
 #   ci/release.sh [TAG] [KATALOG_ARTEFAKTÓW]
-# TAG domyślnie z GITHUB_REF_NAME; katalog artefaktów — autodetekcja w build/artifacts/.
+# TAG domyślnie z refa CI (ci_ref_name); katalog artefaktów — autodetekcja w build/artifacts/.
 # Wynik: build/release/ (pliki wydania) + build/release/CHANGELOG.md (treść notatek).
 # shellcheck source=ci/common.sh
 . "$(dirname "$0")/common.sh"
 require git python3
 
-TAG=${1:-${GITHUB_REF_NAME:-}}
-[[ -n $TAG ]] || die "podaj tag (albo uruchom z GITHUB_REF_NAME)"
+TAG=${1:-$(ci_ref_name)}
+[[ -n $TAG ]] || die "podaj tag (albo uruchom z refa CI)"
 [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "tag musi mieć format vX.Y.Z, jest '${TAG}'"
 VERSION=${TAG#v}
 
