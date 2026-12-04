@@ -4,9 +4,11 @@ Obraz bazowy VM dla Wirtualnych Laboratoriów Badawczych (WLB) GUMed IP_CMC — 
 **Zaufanego Środowiska Badawczego** (*Trusted Research Environment*, TRE): kontrolowanego środowiska,
 w którym badacz analizuje wrażliwe dane (m.in. medyczne/DICOM) i którego celem jest utrzymanie tych
 danych w środowisku oraz kierowanie eksportu do nadzorowanego kanału. Pełne domknięcie interaktywnych
-kanałów bocznych (schowek przeglądarki, zrzuty ekranu) wymaga dostępu przez VDI (#7, #18) — stan
-poszczególnych kontroli opisuje tabela niżej. Zgodny ze „Specyfikacją VM z JupyterHub dla badacza — MVP”. Jedna VM na
-Laboratorium, The Littlest JupyterHub, kategoria **ogólnego przeznaczenia** (bez GPU).
+kanałów bocznych (schowek przeglądarki, zrzuty ekranu) wymaga dostępu przez VDI (#292, #18, #140) — stan
+poszczególnych kontroli opisuje tabela niżej. Zgodny ze „Specyfikacją VM z JupyterHub dla badacza — MVP”.
+Model przydziału VM: domyślnie `RESEARCHERS_PER_VM=1` (VM na badacza, z możliwością kilku kont na VM
+Laboratorium; [ADR IMG-001](docs/adr/IMG-001-model-vm-i-limity-zasobow.md) — status Proponowana),
+The Littlest JupyterHub, kategoria **ogólnego przeznaczenia** (bez GPU).
 
 Pozycjonowanie względem standardów TRE (Five Safes, SATRE) i uczciwy status poszczególnych kontroli:
 sekcja [Klasa projektu: TRE](#klasa-projektu-zaufane-środowisko-badawcze-tre).
@@ -25,45 +27,54 @@ oraz wyniki opuszczają ją tylko kontrolowanym kanałem z przeglądem. Ramy odn
 Architecture for TREs — filary: Information Governance, Computing Technology, Data Management,
 Supporting Capabilities).
 
-**Zakres WLB (uczciwie):** ten obraz realizuje przede wszystkim filar **Computing Technology** SATRE
-i część **Data Management** (zarządzanie wyjściem). Filary **Information Governance** (akredytacja,
-DPIA, zarządzanie ryzykiem, szkolenia) i procesy organizacyjne należą do **operatora** (GUMed IP_CMC),
-a nie do obrazu VM. WLB jest komponentem technicznym TRE, nie całym TRE.
+**Zakres WLB (uczciwie):** ten obraz dostarcza techniczne dowody i mechanizmy przede wszystkim dla
+filaru **Computing Technology** SATRE i części **Data Management** (transport wyjściowy) oraz wybranych
+elementów **Supporting Capabilities** (kopia/DR bazy huba, obserwowalność, budżety wydajności #10).
+Filary **Information Governance** (akredytacja, DPIA, zarządzanie ryzykiem, szkolenia) i pełne
+**Supporting Capabilities** należą do **operatora** (GUMed IP_CMC), nie do obrazu VM. WLB jest
+komponentem technicznym TRE, nie całym TRE, i nie stanowi samodzielnego dowodu zgodności z SATRE.
 
 ### Mapa Five Safes → mechanizmy WLB
 
-| Safe | Cel ramy | Mechanizm w WLB | Status |
+Legenda statusów: `✅ WLB` (wdrożone w obrazie) · `◻️ częściowe` · `— operator` (poza obrazem VM).
+
+| Safe | Cel ramy | Mechanizm w WLB vs rola operatora | Status |
 |---|---|---|---|
-| **People** | tylko uprawnieni, uwierzytelnieni | Native Authenticator / Entra ID (MFA przez Conditional Access), konta `uNN`/`a01`, brak samorejestracji, admini huba **bez sudo** | ✅ |
-| **Projects** | separacja projektów/zbiorów | **jedna VM na Laboratorium** (ADR IMG-001) — izolacja na poziomie VM/sieci | ✅ per-VM (brak separacji wielu projektów w jednej VM — świadomy model) |
-| **Data** | dane minimalne, chronione | `/data-mart` **read-only** (`ReadOnlyPaths`), `/sluza-in` z odmową zapisu, domy badaczy `0700` na `/workspace` | ✅ odczyt; ◻️ import z kontrolą/skanowaniem — niedoprecyzowany |
-| **Settings** | środowisko bez wycieku | brak egresu sieciowego (nftables per-UID + `EGRESS_ALLOW`), izolacja sesji SystemdSpawner (`NoNewPrivileges`, `isolate_tmp/devices`, `ReadOnlyPaths`, `TasksMax`), auditd niezmienny (`-e 2`), AppArmor enforce (zero profili `complain`), jedno jądro w obrazie (#9), blokada schowka po stronie VNC (#140), limity sesji (12 h), blokada pobierania (Traefik 403 + SIEM) | ◻️ **częściowe** — AppArmor nie izoluje per-aplikacja pakietów badacza (geany/kernele/DBeaver bez profilu); Lynis/CIS raportowo (`WLB_LYNIS_GATING=0`, świadome odstępstwo AIDE IMG-009); pełne domknięcie kanałów interaktywnych wymaga VDI (#18); otwarte `/api/contents`, schowek przeglądarki, zrzuty ekranu (#7) |
-| **Outputs** | wyniki **sprawdzone** przed wyjściem | śluza wyjściowa `/sluza-out` → kolejka + weryfikator integralności + kwarantanna wniosku (#20) | ◻️ **mechanizm transportu jest; kontrola ujawnienia (statystyczny przegląd wyników przez człowieka) — OTWARTA.** „Śluza nie stanowi zgody na eksport” |
+| **People** | tylko uprawnieni, godni zaufania | WLB: konta bezosobowe `uNN`/`a01`, brak samorejestracji, admini huba **bez sudo**, domyślnie `AUTH_MODE=native` (hasło, **bez MFA**); opcjonalnie `AUTH_MODE=entra` (MFA przez Conditional Access po stronie Entra — poza WLB; `docs/adr/IMG-011-logowanie-entra-id.md` ma status **Proponowana**). Akredytacja i szkolenia badaczy — **operator**. | ◻️ **częściowe** (WLB = konta/auth; MFA z Entra + akredytacja = operator; `IMG-011` Proponowana) |
+| **Projects** | użycie danych właściwe, zgodne z prawem i etyczne | Zatwierdzenie projektu badawczego, cel i podstawa prawna/etyczna — wyłącznie **operator**/komisja. Obraz zapewnia jedynie separację na poziomie VM/sieci (brak izolacji wielu projektów w jednej VM; zob. *Safe Settings*). | — **operator** (governance poza obrazem) |
+| **Data** | minimalizacja i kontrola ryzyka ujawnienia w danych | WLB: `/data-mart` i `/sluza-in` montowane **read-only** (`ReadOnlyPaths`, odmowa zapisu), domy badaczy `0700` na `/workspace`. Brak zaimplementowanego kanału importu i jego skanowania w obrazie (ingress planowany). Klasyfikacja, minimalizacja, zgody i ocena *disclosure risk* danych wejściowych — **operator**. | ◻️ **częściowe** (WLB = kontrola dostępu read-only; *disclosure risk* i wnoszenie danych = operator) |
+| **Settings** | bezpieczne środowisko ograniczające wyciek | Egress badacza **domyślnie deny z allowlistą `EGRESS_ALLOW`** (`nftables` per-UID; uwaga w kodzie: proxy w `EGRESS_ALLOW` nadal umożliwia instalacje); izolacja per-VM (domyślnie `RESEARCHERS_PER_VM=1`, `IMG-001` **Proponowana**; brak separacji wielu projektów w jednej VM); izolacja sesji SystemdSpawner (`NoNewPrivileges`, `isolate_tmp/devices`, `ReadOnlyPaths`, `TasksMax`); `immutable audit` (`-e 2`) przy `wlb_audit_immutable=true`; AppArmor `enforce` na profilach systemowych (`complain=0`); jedno jądro w obrazie (#9); blokada schowka serwera VNC (#140); limity sesji (12 h); częściowa blokada pobierania (Traefik 403 dla `/files`, `/nbconvert`, `/view` + log odmów; `/api/contents` otwarte). | ◻️ **częściowe** — AppArmor nie izoluje per-aplikacja pakietów badacza (`geany`/kernele/DBeaver bez profilu); hardening bazujący na CIS (nie certyfikacja zgodności; Lynis raportowo `WLB_LYNIS_GATING=0`, odstępstwo AIDE `IMG-009`); pełne domknięcie kanałów interaktywnych wymaga VDI (#18); otwarte `/api/contents`, schowek przeglądarki, zrzuty ekranu (#292, #18, #140; historyczne #7 zamknięte częściowo) |
+| **Outputs** | wyniki sprawdzone przed ujawnieniem | Śluza wyjściowa `/sluza-out` → lokalna kolejka per-VM (`/workspace/.wlb-export-queue`) + integralność `SHA-256`/manifest (`wlb-sluza-out-mover`, `wlb-export-snapshot`); niedokończone zgłoszenia zostają jako katalogi robocze `.incoming.*`; `wlb-export` bez `approve`/`reject`/`release`; procedura tymczasowa (`RB-sluza-wydanie-tymczasowe.md`) w statusie **DRAFT** (#20, #393). | ◻️ **częściowe (transport + integralność).** Brak statystycznej kontroli ujawnienia (SDC), workflow recenzenta/decyzji, skanowania treści/DLP i potwierdzenia odbioru w SIEM (#20, #393). „Śluza nie stanowi zgody na eksport.” |
 
 ### Airlock / śluza — jak robią to inni
 
 W [Azure TRE](https://microsoft.github.io/AzureTRE/latest/azure-tre-overview/airlock/) i
 [AWS](https://aws.amazon.com/blogs/publicsector/building-trusted-research-environments-on-aws/)
-*airlock* jest **jedynym** kanałem import/eksport i wymaga **akceptacji człowieka** oraz skanowania
-bezpieczeństwa; eksport to typowo **tylko dane zagregowane** po przeglądzie ujawnienia. WLB ma
-odpowiednik transportu (kolejka + kwarantanna), ale **brakującym ogniwem do pełnego „Safe Outputs”
-jest workflow przeglądu wyników** (recenzent, decyzja, ślad) — to świadomie poza MVP (patrz
-[Otwarte kwestie](#otwarte-kwestie), #20, #18). Nie przedstawiamy WLB jako kompletnego „Safe Outputs”.
+*airlock* jest **jedynym** kanałem **importu i eksportu**, skanuje dane pod kątem bezpieczeństwa i wymaga
+**akceptacji człowieka** przed wpuszczeniem lub wydaniem (eksport to typowo tylko dane zagregowane po
+przeglądzie ujawnienia). WLB realizuje **wyłącznie stronę wyjściową (egress)** i zapewnia tylko
+transport + weryfikację sum `SHA-256`/manifestu; `/sluza-in` jest statycznym montażem read-only bez
+usługi importu ani skanowania (ingress pozostaje planowany). Brakuje również statystycznej kontroli
+ujawnienia (SDC), skanu DLP/treści, workflow decyzji (`approve`/`reject`/`release`) oraz potwierdzenia
+odbioru w SIEM (patrz [Otwarte kwestie](#otwarte-kwestie), #20, #18, #393). Nie przedstawiamy WLB jako
+pełnego odpowiednika *airlocka* ani kompletnego „Safe Outputs”.
 
 ### Co wzmacnia wiarygodność (assurance)
 
-Audyt zdarzeń (kontrakt obserwowalności → SIEM), niezmienność reguł audytu (`auditctl -e 2`),
-kontrola wersji i integralności budowania (lockfile Python/R z testem `lock_drift`, SHA-pin głównych
-artefaktów; **pełna hermetyczność źródeł pozostaje w toku — #409**: apt/FSL/Flatpak pobierają bieżące
-wydania, `wlb_apt_snapshot_id` domyślnie pusty), bramki CI etapu 3 (SAST/IaC, SCA **zamrożonych**
-zależności, licencje, mutacje; skan CVE obrazu `image-sca` jest **raportowy** — `continue-on-error`),
-budżety wydajności (#10) i telemetria potoku — to elementy, które SATRE przypisuje do zarządzania
-zmianą, audytu, bezpieczeństwa informacji i dostępności (*Supporting Capabilities*).
-[Niezweryfikowane] Nie przeprowadzono formalnej samooceny SATRE (160 wymagań) ani audytu zgodności —
-to zadanie operatora przed akredytacją.
+Kontrakt obserwowalności z testami w etapach 3.5 i 5 (wdrożenie SIEM zależy od `SIEM_HOST` w `lab.env` —
+bez niego logi zostają lokalnie; brak potwierdzenia odbioru w SIEM — #20/#32), warunkowa niezmienność reguł
+audytu (`auditctl -e 2` przy `wlb_audit_immutable=true`), kontrola wersji i integralności budowania
+(lockfile Python/R z testem `lock_drift`; **częściowy SHA-pin** — m.in. Julia, Slicer, DBeaver, pgJDBC,
+Packer; bez pełnego pinu pozostają RStudio `rstudio_server_deb_url`, FSL `fsl_installer_url`, Flatpak
+`jamovi_flathub_repo_url` oraz część źródeł R; pełna hermetyczność źródeł pozostaje w toku — #409/#424,
+`wlb_apt_snapshot_id` domyślnie pusty), bramki CI etapu 3 (SAST/IaC, SCA **zamrożonych** zależności,
+licencje, mutacje; skan CVE obrazu `image-sca` jest **raportowy** — `continue-on-error`), budżety
+wydajności (#10) i telemetria potoku.
+[Niezweryfikowane] Nie przeprowadzono formalnej samooceny zgodności ze specyfikacją SATRE ani audytu
+akredytacyjnego — to zadanie operatora przed akredytacją.
 
 Źródła: [SATRE (spec)](https://satre-specification.readthedocs.io/en/stable/specification.html) ·
-[Five Safes (ONS/opis)](https://lifebit.ai/blog/what-is-five-safes-framework/) ·
+[Five Safes (GOV.UK / ONS)](https://www.gov.uk/data-ethics-guidance/the-five-safes-framework) ·
 [Azure TRE airlock](https://microsoft.github.io/AzureTRE/latest/azure-tre-overview/airlock/) ·
 [AWS: Building TREs](https://aws.amazon.com/blogs/publicsector/building-trusted-research-environments-on-aws/).
 
@@ -74,7 +85,7 @@ to zadanie operatora przed akredytacją.
 - [docs/przewodnik-administratora.md](docs/przewodnik-administratora.md) — konta badaczy i administracja obrazem.
 - [docs/pierwsze-uruchomienie.md](docs/pierwsze-uruchomienie.md) — budowa i pierwszy test obrazu (WSL2/KVM).
 - [docs/testy-pipeline.md](docs/testy-pipeline.md) — jak działa pipeline testów CI: etapy, bramki, liczby testów, wyniki (flowchart + sequence diagram, dla nowicjusza).
-- [docs/adr/](docs/adr/) — decyzje architektoniczne (IMG-001…007); [docs/runbooks/](docs/runbooks/) — procedury operacyjne, w tym [wersjonowany prefiks Pythona M0](docs/runbooks/RB-python-prefix-m0.md).
+- [docs/adr/](docs/adr/) — decyzje architektoniczne (IMG-001…011); [docs/runbooks/](docs/runbooks/) — procedury operacyjne, w tym [wersjonowany prefiks Pythona M0](docs/runbooks/RB-python-prefix-m0.md).
 
 ## Struktura
 
@@ -336,7 +347,7 @@ i sprawdź, czy serwer zostanie zatrzymany po 5 minutach mimo aktywności.
   rotacja w `group_vars/all.yml` (`hub_db_backup_oncalendar` domyślnie `hourly`, `hub_db_backup_keep`
   domyślnie 24). Procedura odtworzenia: [`docs/runbook-kopia-bazy-huba.md`](docs/runbook-kopia-bazy-huba.md);
   test odtworzenia (konta i hasła działają) w etapie 5.
-- **Blokada pobierania plików jest częściowa (#7, §14, §24.e).** Traefik przed hubem zwraca 403 dla
+- **Blokada pobierania plików jest częściowa (#7 — historyczne, zamknięte; otwarte kanały: #292, #18, #140, §14, §24.e).** Traefik przed hubem zwraca 403 dla
   `/user/*/files`, `/nbconvert` i `/view` (przycisk Download, „Export Notebook As”, bezpośredni URL), a każda
   odmowa trafia do SIEM (`hub.download_denied`). Przyciski pobierania są ukryte w JupyterLab, ale to tylko
   wygoda: blokadę daje serwer. **Otwarte zostają:** `/api/contents`, przez które JupyterLab otwiera i zapisuje
