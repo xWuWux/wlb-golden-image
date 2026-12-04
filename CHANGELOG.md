@@ -14,7 +14,14 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
-- **Etap „0" net-preflight (#419, #420):** niezależna diagnostyka HTTPS z runnera,
+- **Warstwa platformy CI — fundament migracji na GitLab (#25, IC20-804).** `ci/common.sh` ma shim
+  platformy: `ci_platform` (github/gitlab/local), `ci_base_ref`, `ci_ref_name`, `ci_run_id`,
+  `ci_summary_file`, `ci_annotate`, a `step`/`endstep`/`summary` emitują grupy `::group::` (GitHub),
+  sekcje `section_start/_end` (GitLab) albo zwykły tekst (lokalnie). Skrypty `lint.sh`, `release.sh`,
+  `image-meta.sh`, `integration.sh`, `install-tools.sh` nie odwołują się już do `GITHUB_*` wprost.
+  Zachowanie na GitHubie bez zmian (zweryfikowane). Test-kontrakt `tests/unit/test_ci_portability.py`
+  (zapadka) blokuje regresję; allowlista pozostałych skryptów do konwersji kurczy się w kolejnych
+  inkrementach WP2. niezależna diagnostyka HTTPS z runnera,
   z manifestem źródeł i podsumowaniem. Uwzględnia niezerowy kod curl również po HTTP 200,
   odrzuca błędny/pusty manifest oraz konfigurację (rc 2), ogranicza przekierowania do HTTPS
   i nie czyta `.curlrc`. Awaria reference daje rc 1 zgodnie z polityką #419, bez wnioskowania
