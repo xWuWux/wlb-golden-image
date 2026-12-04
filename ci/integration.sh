@@ -78,7 +78,7 @@ build_image() {
     # przez błąd w kodzie: adnotacja INFRA — ci-retry.yml ponowi przebieg jeden raz. Przy zbiegu
     # z prawdziwym błędem kosztem jest jedno zbędne ponowienie.
     if grep -qE 'Read timed out|ConnectTimeout|Temporary failure in name resolution|Backend is unhealthy|HTTP Error 50[234]|CondaHTTPError|Failed to fetch .* 50[234]' "$LOGS/packer.log"; then
-      echo "::error title=INFRA: repozytorium pakietów niedostępne::Budowanie obrazu przerwane przez błędy sieci (zob. packer.log w artefaktach etapu 5)"
+      ci_annotate error "INFRA: repozytorium pakietów niedostępne" "Budowanie obrazu przerwane przez błędy sieci (zob. packer.log w artefaktach etapu 5)"
     fi
     return 1
   fi
