@@ -14,6 +14,12 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Etap „0" net-preflight: `curl rc=23/26` nie czerwieni już etapu (#430).** Błąd zapisu/odczytu
+  transferu (`CURLE_WRITE_ERROR`/`READ_ERROR`) na pojedynczym źródle bywa przejściowy, więc nie jest
+  już klasyfikowany jako lokalny błąd narzędzia (`exit 2`) — idzie ścieżką `unreachable`, niebramkującą
+  dla źródeł zewnętrznych (#419). Lista twardych błędów narzędzia zostaje dla kodów powtarzalnych,
+  dotykających wszystkich sond (zła opcja, brak CA, brak binarki, błąd wewnętrzny/OOM). Dodano regresje.
+
 - **Warstwa platformy CI — fundament migracji na GitLab (#25, IC20-804).** `ci/common.sh` ma shim
   platformy: `ci_platform` (github/gitlab/local), `ci_base_ref`, `ci_ref_name`, `ci_run_id`,
   `ci_summary_file`, `ci_annotate`, a `step`/`endstep`/`summary` emitują grupy `::group::` (GitHub),
