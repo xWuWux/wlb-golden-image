@@ -192,6 +192,20 @@ STUBEOF
   [ "$status" -eq 2 ]
 }
 
+@test "net-preflight: curl rc=23 (write error) na źródle zewn. NIE czerwieni etapu 0 (#430)" {
+  printf 'base.test\t200\t23\n' >"$STUB_MAP"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ] # niebramkujące dla zewnętrznych, nie błąd sondy (rc 2)
+  [[ $output == *"curl rc=23"* ]]
+  [[ $output != *"błąd narzędzia"* ]]
+}
+
+@test "net-preflight: curl rc=23 z GATING=1 to problem zewn. (rc 1), nie błąd sondy (rc 2)" {
+  printf 'base.test\t200\t23\n' >"$STUB_MAP"
+  WLB_NET_GATING=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
+
 @test "net-preflight: awaria reference nie dowodzi braku całej sieci" {
   printf 'ref.test\t000\t6\n' >"$STUB_MAP"
   run bash "$SCRIPT"
