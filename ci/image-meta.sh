@@ -6,7 +6,7 @@
 #   GIT_COMMIT    pełny SHA HEAD (puste poza repozytorium git)
 #   GIT_DESCRIBE  git describe --tags --always --dirty (albo krótki SHA)
 #   GIT_DIRTY     1, gdy drzewo robocze ma niezacommitowane zmiany; 0 gdy czyste
-#   BUILD_RUN     identyfikator przebiegu CI (GITHUB_RUN_ID) albo "local"
+#   BUILD_RUN     identyfikator przebiegu CI (ci_run_id z common.sh) albo "local"
 image_provenance() {
   if git rev-parse --git-dir >/dev/null 2>&1; then
     GIT_COMMIT=$(git rev-parse HEAD)
@@ -15,6 +15,6 @@ image_provenance() {
   else
     GIT_COMMIT="" GIT_DESCRIBE="" GIT_DIRTY=""
   fi
-  BUILD_RUN=${GITHUB_RUN_ID:-local}
+  BUILD_RUN=$(ci_run_id)
   export GIT_COMMIT GIT_DESCRIBE GIT_DIRTY BUILD_RUN
 }

@@ -27,10 +27,61 @@ SHELL_SCRIPTS=(
 BATS_FILES=(tests/unit/*.bats tests/unit/helpers.bash)
 PYTHON_FILES=(ci/*.py formal/*.py tests/*.py tests/unit/*.py ansible/roles/tljh/files/wlb-hub-user ansible/roles/tljh/files/wlb-hub-revoke ansible/roles/tljh/files/wlb_entra_*.py ansible/roles/storage/files/wlb-export-snapshot ansible/roles/storage/files/wlb-export)
 
-step() {
-  if [[ -n ${GITHUB_ACTIONS:-} ]]; then echo "::group::$*"; else echo && echo "== $*"; fi
+# --- Warstwa platformy CI (#25) ---------------------------------------------------------------
+# Neutralne odpowiedniki zmiennych/adnotacji platformy, żeby skrypty ci/*.sh nie odwoływały się
+# do GITHUB_*/GitLab CI_* wprost. Shim wykrywa platformę; na GitHubie zachowanie bez zmian.
+# Jedyne miejsce w ci/*.sh, które zna zmienne GITHUB_*/CI_* — pilnuje tego test przenośności
+# (tests/unit/test_ci_portability.py).
+ci_platform() { # echo: github | gitlab | local
+  if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+    echo github
+  elif [[ -n ${GITLAB_CI:-} ]]; then
+    echo gitlab
+  else
+    echo local
+  fi
 }
-endstep() { [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::endgroup::"; }
+
+ci_base_ref() { # gałąź docelowa PR/MR (bez prefiksu origin/), albo pusto
+  printf '%s' "${WLB_BASE_REF:-${GITHUB_BASE_REF:-${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}}}"
+}
+
+ci_ref_name() { # nazwa gałęzi/tagu bieżącego refa, albo pusto
+  printf '%s' "${GITHUB_REF_NAME:-${CI_COMMIT_REF_NAME:-}}"
+}
+
+ci_run_id() { # identyfikator przebiegu CI, albo "local"
+  printf '%s' "${GITHUB_RUN_ID:-${CI_PIPELINE_ID:-local}}"
+}
+
+ci_summary_file() { # ścieżka pliku podsumowania joba (GitHub), albo pusto
+  printf '%s' "${GITHUB_STEP_SUMMARY:-}"
+}
+
+ci_annotate() { # $1=warning|error  $2=tytuł  $3=komunikat (adnotacja CI albo zwykły tekst)
+  case "$(ci_platform)" in
+    github) printf '::%s title=%s::%s\n' "$1" "$2" "$3" ;;
+    *) printf '%s: %s — %s\n' "${1^^}" "$2" "$3" >&2 ;; # GitLab/local: bez adnotacji inline
+  esac
+}
+
+step() {
+  case "$(ci_platform)" in
+    github) echo "::group::$*" ;;
+    gitlab)
+      _CI_SECTION="wlb_$(printf '%s' "$*" | tr -c 'a-zA-Z0-9' _ | cut -c1-50)"
+      printf '\033[0Ksection_start:%s:%s\r\033[0K%s\n' "$(date +%s)" "$_CI_SECTION" "$*"
+      ;;
+    *) echo && echo "== $*" ;;
+  esac
+}
+endstep() {
+  case "$(ci_platform)" in
+    github) echo "::endgroup::" ;;
+    gitlab) printf '\033[0Ksection_end:%s:%s\r\033[0K\n' "$(date +%s)" "${_CI_SECTION:-wlb_section}" ;;
+    *) : ;;
+  esac
+}
 
 # die KOMUNIKAT — wypisuje błąd na stderr i kończy z kodem 1
 die() {
@@ -38,9 +89,11 @@ die() {
   exit 1
 }
 
-# summary <<EOF — dopisuje markdown do podsumowania joba w GitHub Actions (lokalnie: na stdout)
+# summary <<EOF — dopisuje markdown do podsumowania joba (GitHub), lokalnie/GitLab: na stdout
 summary() {
-  if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then cat >>"$GITHUB_STEP_SUMMARY"; else cat; fi
+  local f
+  f=$(ci_summary_file)
+  if [[ -n $f ]]; then cat >>"$f"; else cat; fi
 }
 
 require() {
