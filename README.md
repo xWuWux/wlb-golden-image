@@ -68,8 +68,8 @@ audytu (`auditctl -e 2` przy `wlb_audit_immutable=true`), kontrola wersji i inte
 Packer; bez pełnego pinu pozostają RStudio `rstudio_server_deb_url`, FSL `fsl_installer_url`, Flatpak
 `jamovi_flathub_repo_url` oraz część źródeł R; pełna hermetyczność źródeł pozostaje w toku — #409/#424,
 `wlb_apt_snapshot_id` domyślnie pusty), bramki CI etapu 3 (SAST/IaC, SCA **zamrożonych** zależności,
-licencje, mutacje; skan CVE obrazu `image-sca` jest **raportowy** — `continue-on-error`), budżety
-wydajności (#10) i telemetria potoku.
+licencje; skan CVE obrazu `image-sca` jest **raportowy** — `continue-on-error`), mutacje w etapie 4b,
+budżety wydajności (#10) i telemetria potoku.
 [Niezweryfikowane] Nie przeprowadzono formalnej samooceny zgodności ze specyfikacją SATRE ani audytu
 akredytacyjnego — to zadanie operatora przed akredytacją.
 
