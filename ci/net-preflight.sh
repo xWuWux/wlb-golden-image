@@ -115,8 +115,12 @@ probe() { # $1=url
   read -r code ttime speed <<<"$out"
   code=${code:-000}
   P_SPEED=${speed:-0}
+  # Twardy błąd narzędzia/konfiguracji — powtarzalny, dotknąłby WSZYSTKICH sond (zła opcja, brak CA,
+  # brak binarki, błąd wewnętrzny/OOM). NIE ma tu 23/26 (błąd zapisu/odczytu transferu): bywają
+  # przejściowe i per-źródło (np. przerwanie dużej odpowiedzi), więc idą ścieżką unreachable —
+  # niebramkującą dla źródeł zewnętrznych (#419), żeby jedno chwilowe rc=23 nie czerwieniło etapu 0 (#430).
   case $rc in
-    2 | 3 | 4 | 23 | 26 | 27 | 43 | 48 | 77 | 126 | 127)
+    2 | 3 | 4 | 27 | 43 | 48 | 77 | 126 | 127)
       P_STATUS=error
       P_DETAIL="lokalny błąd narzędzia/konfiguracji (curl rc=$rc)"
       return
