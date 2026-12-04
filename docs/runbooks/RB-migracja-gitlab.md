@@ -15,6 +15,22 @@ Fallback, gdy GitLab nie ma egresu do github.com: **mirror push** z maszyny dewe
 - `.git` ≈ 22 MB, 0 tagów; `gitleaks` skanuje historię w CI (brak sekretów w kodzie).
 - `tanuki.gumed.edu.pl` osiągalny z maszyny deweloperskiej (HTTP 302 → logowanie GitLaba).
 
+## Struktura docelowa (projekty w grupie `ip_cmc/wlb`)
+
+Migrujemy jako **dwa repozytoria**, nie cztery:
+
+| Projekt tanuki | Źródło | Zawartość |
+|---|---|---|
+| `ip_cmc/wlb/golden-image` | import z GitHub `xWuWux/wlb-golden-image` | **kod** (Packer/Ansible/CI) — pełna historia, gałęzie, tagi |
+| `ip_cmc/wlb/dokumentacja` | lokalny `wlb-dokumentacja/` | **dokumenty źródłowe** (OPZ/Regulamin/SLA/specyfikacje/standardy) |
+
+> **Worktree ≠ repozytorium.** Lokalne worktree (np. `wlb-platform` — PR #429, `wlb-tre` — PR #431)
+> to **gałęzie** jednego repo `golden-image`, **nie** osobne kodbazy; worktree gałęzi już scalonych
+> są usuwane (np. `wlb-migracja`, PR #427 — zniknął po merge). Mapowanie takich gałęzi 1:1 na osobne
+> projekty GitLaba dałoby **kopie tej samej historii, osobne CI i dryf**. Ewentualny podział
+> `golden-image` na komponenty (image / deployment / kontrole TRE) to świadoma decyzja po migracji,
+> poparta ADR — nie efekt uboczny worktree.
+
 ## Prerekwizyty wykonania importu (bramka G1)
 1. **Projekt/grupa docelowa na tanuki** + konto z rolą Maintainer/Owner.
 2. **Egres sieciowy GitLab → github.com** (importer pociąga z GitHuba). Jeśli brak → fallback (niżej).
