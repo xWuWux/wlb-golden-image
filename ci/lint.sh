@@ -47,14 +47,14 @@ run_check "gitleaks (drzewo robocze)" gitleaks dir --redact --no-banner .
 # Checkout ma fetch-depth:0, więc `gitleaks git .` widział commity INNYCH gałęzi i fałszywie czerwienił
 # PR-y na fiksturach testowych z cudzej historii (np. hasła-mocki z gałęzi flavorów), wymuszając
 # duplikowanie allowlisty w każdym PR. Zakres base..HEAD obejmuje dokładnie to, co PR dodaje.
-gitleaks_base=${WLB_GITLEAKS_BASE:-} # jawne nadpisanie (lokalnie/make)
-[[ -n $gitleaks_base ]] || { [[ -n ${GITHUB_BASE_REF:-} ]] && gitleaks_base="origin/${GITHUB_BASE_REF}"; }
+# Baza diffu z shimu: WLB_GITLEAKS_BASE (nadpisanie) / GitHub PR (origin/<base>) / GitLab MR (SHA).
+gitleaks_base=$(ci_diff_base)
 if [[ -n $gitleaks_base ]] && git rev-parse --verify --quiet "${gitleaks_base}^{commit}" >/dev/null; then
   run_check "gitleaks (commity zmian: ${gitleaks_base}..HEAD)" \
     gitleaks git --redact --no-banner --log-opts="${gitleaks_base}..HEAD" .
 else
   # Brak bazy (push/lokalnie bez WLB_GITLEAKS_BASE): pełny skan historii całego repo pominięty świadomie —
   # drzewo robocze pokrywa bieżący stan; skan pełnej historii dawał cross-branch fałszywe trafienia.
-  echo "gitleaks: brak bazy (GITHUB_BASE_REF/WLB_GITLEAKS_BASE) — skan historii pominięty, skan drzewa wykonany"
+  echo "gitleaks: brak bazy (WLB_GITLEAKS_BASE/base ref PR) — skan historii pominięty, skan drzewa wykonany"
 fi
 finish
