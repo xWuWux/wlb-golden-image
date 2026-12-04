@@ -2,8 +2,10 @@
 
 Obraz bazowy VM dla Wirtualnych Laboratoriów Badawczych (WLB) GUMed IP_CMC — technicznej części
 **Zaufanego Środowiska Badawczego** (*Trusted Research Environment*, TRE): kontrolowanego środowiska,
-w którym badacz analizuje wrażliwe dane (m.in. medyczne/DICOM), ale nie może ich wynieść poza
-nadzorowany kanał. Zgodny ze „Specyfikacją VM z JupyterHub dla badacza — MVP”. Jedna VM na
+w którym badacz analizuje wrażliwe dane (m.in. medyczne/DICOM) i którego celem jest utrzymanie tych
+danych w środowisku oraz kierowanie eksportu do nadzorowanego kanału. Pełne domknięcie interaktywnych
+kanałów bocznych (schowek przeglądarki, zrzuty ekranu) wymaga dostępu przez VDI (#7, #18) — stan
+poszczególnych kontroli opisuje tabela niżej. Zgodny ze „Specyfikacją VM z JupyterHub dla badacza — MVP”. Jedna VM na
 Laboratorium, The Littlest JupyterHub, kategoria **ogólnego przeznaczenia** (bez GPU).
 
 Pozycjonowanie względem standardów TRE (Five Safes, SATRE) i uczciwy status poszczególnych kontroli:
@@ -35,7 +37,7 @@ a nie do obrazu VM. WLB jest komponentem technicznym TRE, nie całym TRE.
 | **People** | tylko uprawnieni, uwierzytelnieni | Native Authenticator / Entra ID (MFA przez Conditional Access), konta `uNN`/`a01`, brak samorejestracji, admini huba **bez sudo** | ✅ |
 | **Projects** | separacja projektów/zbiorów | **jedna VM na Laboratorium** (ADR IMG-001) — izolacja na poziomie VM/sieci | ✅ per-VM (brak separacji wielu projektów w jednej VM — świadomy model) |
 | **Data** | dane minimalne, chronione | `/data-mart` **read-only** (`ReadOnlyPaths`), `/sluza-in` z odmową zapisu, domy badaczy `0700` na `/workspace` | ✅ odczyt; ◻️ import z kontrolą/skanowaniem — niedoprecyzowany |
-| **Settings** | środowisko bez wycieku | brak egresu (nftables per-UID + `EGRESS_ALLOW`), auditd (`-e 2`), AppArmor enforce, utwardzenie CIS, limity sesji (12 h), blokada pobierania (Traefik 403 + SIEM) | ◻️ **częściowe** — pełna egzekucja wymaga VDI (#18); otwarte `/api/contents`, schowek, zrzuty ekranu (#7) |
+| **Settings** | środowisko bez wycieku | brak egresu sieciowego (nftables per-UID + `EGRESS_ALLOW`), izolacja sesji SystemdSpawner (`NoNewPrivileges`, `isolate_tmp/devices`, `ReadOnlyPaths`, `TasksMax`), auditd niezmienny (`-e 2`), AppArmor enforce (zero profili `complain`), jedno jądro w obrazie (#9), blokada schowka po stronie VNC (#140), limity sesji (12 h), blokada pobierania (Traefik 403 + SIEM) | ◻️ **częściowe** — AppArmor nie izoluje per-aplikacja pakietów badacza (geany/kernele/DBeaver bez profilu); Lynis/CIS raportowo (`WLB_LYNIS_GATING=0`, świadome odstępstwo AIDE IMG-009); pełne domknięcie kanałów interaktywnych wymaga VDI (#18); otwarte `/api/contents`, schowek przeglądarki, zrzuty ekranu (#7) |
 | **Outputs** | wyniki **sprawdzone** przed wyjściem | śluza wyjściowa `/sluza-out` → kolejka + weryfikator integralności + kwarantanna wniosku (#20) | ◻️ **mechanizm transportu jest; kontrola ujawnienia (statystyczny przegląd wyników przez człowieka) — OTWARTA.** „Śluza nie stanowi zgody na eksport” |
 
 ### Airlock / śluza — jak robią to inni
@@ -51,8 +53,12 @@ jest workflow przeglądu wyników** (recenzent, decyzja, ślad) — to świadomi
 ### Co wzmacnia wiarygodność (assurance)
 
 Audyt zdarzeń (kontrakt obserwowalności → SIEM), niezmienność reguł audytu (`auditctl -e 2`),
-powtarzalny build (zamrożone wersje + SHA-pin), bramki CI (SAST/IaC/SCA/licencje/mutacje) i telemetria
-potoku — to elementy, które SATRE przypisuje do zarządzania zmianą, audytu i bezpieczeństwa informacji.
+kontrola wersji i integralności budowania (lockfile Python/R z testem `lock_drift`, SHA-pin głównych
+artefaktów; **pełna hermetyczność źródeł pozostaje w toku — #409**: apt/FSL/Flatpak pobierają bieżące
+wydania, `wlb_apt_snapshot_id` domyślnie pusty), bramki CI etapu 3 (SAST/IaC, SCA **zamrożonych**
+zależności, licencje, mutacje; skan CVE obrazu `image-sca` jest **raportowy** — `continue-on-error`),
+budżety wydajności (#10) i telemetria potoku — to elementy, które SATRE przypisuje do zarządzania
+zmianą, audytu, bezpieczeństwa informacji i dostępności (*Supporting Capabilities*).
 [Niezweryfikowane] Nie przeprowadzono formalnej samooceny SATRE (160 wymagań) ani audytu zgodności —
 to zadanie operatora przed akredytacją.
 
