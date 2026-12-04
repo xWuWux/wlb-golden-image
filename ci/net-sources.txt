@@ -2,8 +2,8 @@
 # Format wiersza (rozdzielony TAB-em):  tier<TAB>url<TAB>opis
 #
 # tier:
-#   reference  — kontrola egresu runnera. Niedostępny => runner nie ma sieci w ogóle
-#                (nie samo źródło) => net-preflight kończy się błędem (rc 1).
+#   reference  — sonda referencyjna; nieudany transfer => rc 1 (polityka #419).
+#                Nie dowodzi to niedostępności wszystkich innych źródeł.
 #   base       — źródła wspólne dla każdego flavora (apt, pip, GitHub, Packer, Flatpak).
 #   <flavor>   — źródła specyficzne dla flavora (radiologia, pediatria, ...).
 #
@@ -13,7 +13,7 @@
 #
 # Linie puste i zaczynające się od # są pomijane. URL kończy się "/" (sonda GET korzenia).
 
-reference	https://api.github.com/	GitHub API — kontrola egresu runnera
+reference	https://api.github.com/	GitHub API — sonda referencyjna
 base	https://github.com/	GitHub — repozytoria i wydania komponentów
 base	https://raw.githubusercontent.com/	surowe pliki z repozytoriów GitHub
 base	https://archive.ubuntu.com/	apt — pakiety bazowe Ubuntu
@@ -24,7 +24,7 @@ base	https://releases.hashicorp.com/	Packer — narzędzie budowy obrazu
 base	https://flathub.org/	Flatpak — aplikacje pulpitu (jamovi, office_apps)
 radiologia	https://fsl.fmrib.ox.ac.uk/	FSL/FSLeyes — rola neuro_apps
 radiologia	https://slicer-packages.kitware.com/	3D Slicer — rola neuro_apps
-pediatria	https://cloud.r-project.org/	CRAN — pakiety R (rola r_env)
-pediatria	https://packagemanager.posit.co/	Posit PM — binarne pakiety R
+base	https://cloud.r-project.org/	CRAN — pakiety R (rola r_env)
+base	https://packagemanager.posit.co/	Posit PM — binarne pakiety R
 pediatria	https://repo1.maven.org/maven2/	Maven Central — pgJDBC 42.7.14 (sterownik PostgreSQL, rola dbeaver)
 pediatria	https://github.com/dbeaver/dbeaver/releases/	DBeaver CE .deb (rola dbeaver; host github już w base)

@@ -14,17 +14,13 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
-- **Etap „0" net-preflight (#419):** `ci/net-preflight.sh` sonduje dostępność źródeł pobierania
-  komponentów (apt, pip, GitHub, Packer, Flatpak, FSL/Slicer, CRAN/Posit) przez HTTPS (`curl`:
-  kod + czas + orientacyjna przepustowość `%{speed_download}`) — nie `ping` (ICMP bywa blokowany
-  przez CDN → fałszywe negatywy) ani `iperf3` (wymaga serwera iperf3 po drugiej stronie). Źródła
-  w `ci/net-sources.txt` (`tier<TAB>url<TAB>opis`). Niebramkujący dla źródeł zewnętrznych
-  (adnotacja + podsumowanie runu, zgodnie z #409/#410); twardy błąd tylko gdy host referencyjny
-  (`api.github.com`) jest nieosiągalny = runner bez egresu. Job `net-preflight` działa równolegle
-  od startu i nie blokuje innych etapów (nie jest w `needs:` joba `ready`). Daje szybki zwrot
-  przyczyny, zanim etap 5 padnie na pobraniu. HTTP 429/408 klasyfikowane jako degradacja (nie
-  reachable) — to tryb, który zatrzymał pgJDBC z Maven Central na #405 pediatria; manifest obejmuje
-  `repo1.maven.org` i wydania DBeavera.
+- **Etap „0" net-preflight (#419, #420):** niezależna diagnostyka HTTPS z runnera,
+  z manifestem źródeł i podsumowaniem. Uwzględnia niezerowy kod curl również po HTTP 200,
+  odrzuca błędny/pusty manifest oraz konfigurację (rc 2), ogranicza przekierowania do HTTPS
+  i nie czyta `.curlrc`. Awaria reference daje rc 1 zgodnie z polityką #419, bez wnioskowania
+  o braku całej sieci; pozostałe awarie są raportowane (opcjonalna bramka `WLB_NET_GATING=1`).
+  Sonda nie sprawdza poprawności artefaktów ani połączeń z VM. Kontrakt i ograniczenia:
+  [`docs/net-preflight.md`](docs/net-preflight.md). Regresje obejmują stuby i lokalny serwer TLS.
 
 - **Pediatria: smoke GUI DBeavera i naprawy setupu klastra (#271, #406).** Smoke
   (`tests/dbeaver-gui-smoke.sh`) uruchamia wrapper DBeavera JAKO badacz w prywatnym TigerVNC + XFCE i
