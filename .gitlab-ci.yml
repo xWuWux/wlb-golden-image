@@ -1,0 +1,117 @@
+# Pipeline WLB na GitLab (IC20-804, zgłoszenie #25) — etapy 1–4b.
+# Logika jest w ci/*.sh i Makefile (ta sama lokalnie, w GitHub Actions i tutaj) — ten plik to CIENKA
+# nakładka: mapuje zdarzenia/zmienne GitLab na kontrakt skryptów i wywołuje je przez ci/guard.sh.
+# Shim platformy (ci/common.sh) rozpoznaje GitLab sam (ci_platform=gitlab): grupy sekcji, baza diffu MR.
+#
+# ZAKRES (WP3): przygotowanie (changes) + 1 Lint, 2 Build test, 3 Security, 3.5 Kontrakty obrazu,
+#   4 Testy jednostkowe, 4b Mutacje. POZA tym plikiem (osobne WP, wymaga runnera KVM):
+#   - 4d Modele formalne (Lean) — WP3+,
+#   - 5 Integracja/migracja (KVM) i 5a Budowa bazy — WP4 (runner z /dev/kvm),
+#   - 6a/6b Benchmarki/efemeryczne — WP9/WP10,
+#   - bramka „ready” — tu zastępuje ją status całego pipeline'u (redesign ready.py: #428).
+# Walidacja: glab ci lint (składnia zweryfikowana wobec tanuki).
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+stages:
+  - przygotowanie
+  - lint
+  - build
+  - security
+  - test
+  - mutacje
+
+variables:
+  GIT_DEPTH: "0" # pełna historia — gitleaks (baza..HEAD) i ci/changes.sh potrzebują bazy
+  TOOLS_DIR: "$CI_PROJECT_DIR/.tools"
+  DEBIAN_FRONTEND: noninteractive
+
+# Wspólna baza: narzędzia systemowe, które runner GitHub (ubuntu-24.04) ma z pudełka.
+# [Do potwierdzenia na runnerze GUMed, WP8] — jeśli runner ma własny obraz z tym zestawem,
+# `before_script` i `image` można usunąć.
+default:
+  image: ubuntu:24.04
+  cache:
+    key:
+      files:
+        - ci/install-tools.sh
+        - ci/requirements-lint.txt
+    paths:
+      - .tools/
+  before_script:
+    - apt-get update -qq
+    - apt-get install -yqq --no-install-recommends python3 python3-venv make git curl ca-certificates build-essential
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+
+# Mapowanie zdarzenia/bazy/etykiet GitLab na kontrakt ci/changes.sh (EVENT/BASE/LABELS/SCHEDULE).
+.changes_env: &changes_env
+  - |
+    case "$CI_PIPELINE_SOURCE" in
+      merge_request_event) export EVENT=pull_request ;;
+      schedule) export EVENT=schedule ;;
+      *) export EVENT=push ;;
+    esac
+  - export BASE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
+  - export LABELS="$(python3 -c "import os,json;print(json.dumps([x for x in os.environ.get('CI_MERGE_REQUEST_LABELS','').split(',') if x]))")"
+
+# Które kosztowne etapy uruchomić — wypisuje klucz=wartość (formal/image/flavors/...).
+# W GitLabie wynik idzie do artefaktu dotenv, więc kolejne joby dostają je jako zmienne.
+changes:
+  stage: przygotowanie
+  needs: []
+  script:
+    - *changes_env
+    - ci/changes.sh | tee changes.env
+  artifacts:
+    reports:
+      dotenv: changes.env
+    expire_in: 1 day
+
+lint:
+  stage: lint
+  needs: ["changes"]
+  script:
+    - ci/install-tools.sh lint
+    - ci/guard.sh --name "1. Lint" --timeout 10m --memory auto -- ci/lint.sh
+
+build-check:
+  stage: build
+  needs: ["lint"]
+  script:
+    - apt-get install -yqq --no-install-recommends cloud-init r-base-core nftables rsyslog
+    - ci/install-tools.sh lint
+    - ci/guard.sh --name "2. Build test" --timeout 15m --memory auto -- ci/build-check.sh
+
+security:
+  stage: security
+  needs: ["lint"]
+  script:
+    - ci/install-tools.sh security
+    - ci/guard.sh --name "3. Security" --timeout 20m --memory auto -- ci/security.sh
+
+observability:
+  stage: security
+  needs: ["lint"]
+  script:
+    - ci/install-tools.sh unit
+    - ci/guard.sh --name "3.5. Kontrakty obrazu" --timeout 10m --memory auto -- ci/observability.sh
+
+unit:
+  stage: test
+  needs: ["lint"]
+  script:
+    - apt-get install -yqq --no-install-recommends kcov sqlite3
+    - ci/install-tools.sh unit
+    - ci/guard.sh --name "4. Testy jednostkowe" --timeout 20m --memory auto -- ci/unit.sh
+
+mutation:
+  stage: mutacje
+  needs: ["unit"]
+  script:
+    - ci/install-tools.sh unit
+    - ci/guard.sh --name "4b. Testy mutacyjne" --timeout 30m --memory auto -- ci/mutation.sh
