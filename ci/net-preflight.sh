@@ -24,6 +24,9 @@
 #   WLB_NET_CURL    (curl)                binarka curl (nadpisywana w testach)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+# shellcheck source=ci/common.sh
+. "$(dirname "$0")/common.sh"
+set +e # common.sh ustawia -e; sonda sama klasyfikuje błędy curl/konfiguracji
 
 SOURCES=${WLB_NET_SOURCES:-ci/net-sources.txt}
 TIMEOUT=${WLB_NET_TIMEOUT:-10}
@@ -95,14 +98,18 @@ in_scope() { # $1=tier -> 0 gdy w zakresie (pusty filtr = wszystko; reference za
   return 1
 }
 
-annotate() { # $1=level(warning|error) $2=komunikat — tylko w GitHub Actions
-  [[ ${GITHUB_ACTIONS:-} == true ]] || return 0
-  printf '::%s title=net-preflight::%s\n' "$1" "$2"
+annotate() { # $1=level(warning|error) $2=komunikat — shim: GitHub adnotacja, GitLab/local tekst
+  ci_annotate "$1" "net-preflight" "$2"
 }
 
-summary() { # dopisuje wiersz do podsumowania runu, jeśli dostępne
-  [[ -n ${GITHUB_STEP_SUMMARY:-} ]] || return 0
-  printf '%s\n' "$1" >>"$GITHUB_STEP_SUMMARY"
+preflight_summary() { # dopisuje wiersz do podsumowania runu (GitHub plik / GitLab log)
+  local f
+  f=$(ci_summary_file)
+  if [[ -n $f ]]; then
+    printf '%s\n' "$1" >>"$f"
+  elif [[ "$(ci_platform)" == gitlab ]]; then
+    printf '%s\n' "$1"
+  fi
 }
 
 # Sonda jednego URL. Ustawia globalne: P_STATUS, P_SPEED, P_DETAIL.
@@ -154,10 +161,10 @@ mibps() { # $1=bajty/s (liczba nieujemna) -> MiB/s z jednym miejscem po przecink
 }
 
 echo "== Etap 0: sonda źródeł komponentów (#419)"
-summary "### Etap 0 — sonda źródeł komponentów (#419)"
-summary ""
-summary "| Źródło | tier | wynik | szczegóły | próbka |"
-summary "|---|---|---|---|---|"
+preflight_summary "### Etap 0 — sonda źródeł komponentów (#419)"
+preflight_summary ""
+preflight_summary "| Źródło | tier | wynik | szczegóły | próbka |"
+preflight_summary "|---|---|---|---|---|"
 
 reference_failed=0
 probe_errors=0
@@ -177,13 +184,13 @@ for pass in reference other; do
       reachable)
         local_speed="$(mibps "$P_SPEED") MiB/s"
         printf '  OK     [%s] %s — %s (%s)\n' "$tier" "$desc" "$P_DETAIL" "$local_speed"
-        summary "| $url | $tier | ✅ OK | $P_DETAIL | $local_speed |"
+        preflight_summary "| $url | $tier | ✅ OK | $P_DETAIL | $local_speed |"
         ;;
       degraded)
         problems=$((problems + 1))
         printf '  UWAGA  [%s] %s\n         %s — %s\n' "$tier" "$desc" "$url" "$P_DETAIL"
         annotate warning "$desc ($url): $P_DETAIL"
-        summary "| $url | $tier | ⚠️ degradacja | $P_DETAIL | — |"
+        preflight_summary "| $url | $tier | ⚠️ degradacja | $P_DETAIL | — |"
         ;;
       unreachable)
         problems=$((problems + 1))
@@ -191,18 +198,18 @@ for pass in reference other; do
           reference_failed=1
           printf '  BŁĄD   [%s] %s\n         %s — %s\n' "$tier" "$desc" "$url" "$P_DETAIL"
           annotate error "Nieudana sonda referencyjna: $desc ($url) — $P_DETAIL"
-          summary "| $url | $tier | ❌ transfer referencyjny nieudany | $P_DETAIL | — |"
+          preflight_summary "| $url | $tier | ❌ transfer referencyjny nieudany | $P_DETAIL | — |"
         else
           printf '  UWAGA  [%s] %s\n         %s — %s\n' "$tier" "$desc" "$url" "$P_DETAIL"
           annotate warning "Źródło nieosiągalne: $desc ($url) — $P_DETAIL"
-          summary "| $url | $tier | ⚠️ nieosiągalne | $P_DETAIL | — |"
+          preflight_summary "| $url | $tier | ⚠️ nieosiągalne | $P_DETAIL | — |"
         fi
         ;;
       error)
         probe_errors=$((probe_errors + 1))
         printf '  BŁĄD   [%s] %s — %s\n' "$tier" "$desc" "$P_DETAIL"
         annotate error "$desc: $P_DETAIL"
-        summary "| $url | $tier | ❌ błąd sondy | $P_DETAIL | — |"
+        preflight_summary "| $url | $tier | ❌ błąd sondy | $P_DETAIL | — |"
         ;;
     esac
   done
@@ -210,32 +217,32 @@ done
 
 echo
 if ((probe_errors)); then
-  summary "**❌ Błąd narzędzia sondy: wynik niekompletny.**"
+  preflight_summary "**❌ Błąd narzędzia sondy: wynik niekompletny.**"
   exit 2
 fi
 if ((reference_failed)); then
   echo "BŁĄD: transfer referencyjny nieudany — rc 1 zgodnie z polityką #419."
   echo "      Nie określa to dostępności innych źródeł ani przyczyny awarii."
-  summary ""
-  summary "**❌ Sonda referencyjna nieudana. Niezależne joby CI nie są przez nią zatrzymywane.**"
+  preflight_summary ""
+  preflight_summary "**❌ Sonda referencyjna nieudana. Niezależne joby CI nie są przez nią zatrzymywane.**"
   exit 1
 fi
 
 if ((GATING)) && ((problems)); then
   echo "BŁĄD: WLB_NET_GATING=1 i wykryto $problems niedostępnych/zdegradowanych źródeł."
-  summary ""
-  summary "**❌ Tryb bramkujący: $problems problemów ze źródłami.**"
+  preflight_summary ""
+  preflight_summary "**❌ Tryb bramkujący: $problems problemów ze źródłami.**"
   exit 1
 fi
 
 if ((problems)); then
   echo "OSTRZEŻENIE (#419): $problems źródeł zewnętrznych niedostępnych/zdegradowanych."
   echo "      Przyczyna nieustalona. NIE blokuję w trybie raportowania (#419)."
-  summary ""
-  summary "**⚠️ $problems źródeł zewnętrznych niedostępnych — przyczyna nieustalona, nie blokuję.**"
+  preflight_summary ""
+  preflight_summary "**⚠️ $problems źródeł zewnętrznych niedostępnych — przyczyna nieustalona, nie blokuję.**"
 else
   echo "Wszystkie źródła w zakresie są osiągalne (odpowiedź HTTP, nie test artefaktu)."
-  summary ""
-  summary "**✅ Wszystkie źródła w zakresie osiągalne.**"
+  preflight_summary ""
+  preflight_summary "**✅ Wszystkie źródła w zakresie osiągalne.**"
 fi
 exit 0
