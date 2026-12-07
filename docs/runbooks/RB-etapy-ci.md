@@ -117,6 +117,52 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 
 ---
 
+## Mapowanie na GitLab CI (odpowiednik 1:1 dla migracji)
+
+Stan `.gitlab-ci.yml` po #436 (zweryfikowany): joby `changes`, `lint`, `build-check`, `security`,
+`observability`, `unit`, `mutation` (stage'y `przygotowanie`→`mutacje`); `image: ubuntu:24.04`;
+outputy przez `artifacts:reports:dotenv` (job `changes`).
+
+| Etap | Odpowiednik / mechanizm GitLab CI | Stan |
+|---|---|---|
+| 0 Net-preflight | zwykły job (stage `przygotowanie`), ten sam `ci/net-preflight.sh` | do przeniesienia |
+| 1 Lint | job `lint` | **jest** (#436) |
+| 2 Build test | job `build-check` | **jest** (#436) |
+| 3 Security | job `security`; SARIF → `artifacts:reports:sast` | **jest**; raport SAST do dołożenia |
+| 3r Code scanning | brak osobnego joba; `artifacts:reports:sast` → widget MR / Vulnerability Report | `[Niezweryfikowane]` — na **Free** prezentacja ograniczona (dashboard/Vulnerability Report = Ultimate); artefakt powstaje |
+| 3.5 Kontrakty obrazu | job `observability` | **jest** (#436) |
+| 4 Unit | job `unit` — **wymaga `image: ubuntu:26.04`** (obecnie `24.04` → brak `kcov`, przyczyna #9089) | **jest**, obraz do zmiany |
+| 4b Mutacje | job `mutation` (`image: ubuntu:26.04`) | **jest** (#436) |
+| 4c Flaky | job z `rules` (manual/schedule/label) + `allow_failure: true` (= `continue-on-error`) | do przeniesienia |
+| 4d Modele formalne | job z instalacją Lean + `rules:changes` | do przeniesienia |
+| 5a Budowa bazy | job `tags: [kvm]` (runner `ipcmc-cortex-kvm`) + `artifacts:` (obraz) | do przeniesienia |
+| 5 Integracja | `parallel:matrix:` (flavory) + `tags: [kvm]` + `needs: [build-base]` + `dependencies` | do przeniesienia |
+| 6a Benchmarki | job `tags: [kvm]`, artefakt obrazu | do przeniesienia |
+| 6b OpenStack | job `environment:` + masked var `OPENSTACK_CLOUDS_YAML` + `rules` | do przeniesienia |
+| Gotowe do review | **brak odpowiednika `needs(results)`** — zastępuje go status całego pipeline'u | redesign (#428/#436) |
+
+### Mechanizmy: GitHub Actions → GitLab CI
+
+| GitHub Actions | GitLab CI |
+|---|---|
+| `needs:` | `needs:` (DAG) |
+| `if:` + `github.event_name` | `rules:` + `CI_PIPELINE_SOURCE` |
+| `strategy.matrix` | `parallel:matrix:` |
+| `container:` | `image:` |
+| `upload-/download-artifact` | `artifacts:` + `needs:artifacts` / `dependencies` |
+| `actions/cache` | `cache:` |
+| step `outputs` | `artifacts:reports:dotenv` (już w `changes`) |
+| `secrets.X` | masked/protected **CI/CD Variables** |
+| `environment:` | `environment:` |
+| `security-events: write` + `upload-sarif` | `artifacts:reports:sast` _(dashboard = Ultimate)_ |
+| `schedule` (cron) | **pipeline schedules** |
+| `workflow_dispatch` | `when: manual` / web / schedule |
+| self-hosted / KVM runner | runner `tags:` (np. `kvm`) |
+| `GITHUB_*` | `CI_*` (przez shim `ci/common.sh`) |
+
+> `[Niezweryfikowane]`: faktyczna obsługa `artifacts:reports:sast` i tagów runnerów na tanuki (Free)
+> — do potwierdzenia na żywym pipeline (etapy 1–4b już biegają, patrz `RB-runnery-testy.md`).
+
 ## Odtwarzanie w innym środowisku — podsumowanie zależności
 
 | Wymaganie | Etapy | Uwaga |
