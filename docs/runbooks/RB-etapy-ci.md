@@ -1,0 +1,136 @@
+# RB-etapy-ci: Etapy CI — co robią, co sprawdzają, czego wymagają (odtworzenie w innym środowisku)
+
+**Rola:** Administrator Platformy / Operator DevOps
+**Odniesienia:** Jira IC20-804; zgłoszenie #25 (migracja CI/CD)
+**Źródło prawdy:** `.github/workflows/ci.yml` + `ci/*.sh` + `Makefile` + `ci/install-tools.sh`.
+Logika etapów jest w `ci/*.sh` (ta sama lokalnie przez `make`, w GitHub Actions i w GitLab CI);
+pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
+
+> Cel dokumentu: umożliwić odtworzenie tych testów na **dowolnym** runnerze/środowisku. Dla każdego
+> etapu: **Co robi / Co sprawdza / Czego wymaga**. Elementy specyficzne dla GitHub Actions są oznaczone
+> „**Przenośność**". Powiązane: `RB-runnery-testy.md` (macierz runnery×testy z pipeline #9089).
+
+## Wspólna baza (dotyczy większości etapów)
+
+- **Interpreter:** `bash` + coreutils; **Python 3.12** (etapy 0–3, 3.5, 5–6). Etapy 4/4b/4c jawnie
+  w kontenerze **`ubuntu:26.04`** (dla `kcov`).
+- **Narzędzia CI:** `ci/install-tools.sh <grupy>` pobiera **przypięte wersje** do `.tools/`
+  (sha256; ponawianie). Grupy — patrz tabela niżej.
+- **Strażnik:** każdy ciężki krok biegnie pod `ci/guard.sh --name … --timeout … --memory auto -- <cmd>`
+  (limit czasu + pamięci; OOM/cgroup przez `systemd-run`, **degraduje do samego limitu czasu bez systemd**,
+  np. w kontenerze).
+- **Shim platformy:** `ci/common.sh` rozpoznaje GitHub/GitLab/lokalnie (`ci_platform`), ujednolica bazę
+  diffu, sekcje logu, adnotacje.
+- **Sieć:** egres HTTPS do pobrania narzędzi (`github.com`, PyPI) i — w etapie 0 — źródeł komponentów.
+
+### Grupy narzędzi (`ci/install-tools.sh`, do `.tools/`, przypięte)
+
+| Grupa | Zawartość | `sudo`? |
+|---|---|---|
+| `lint` | `shellcheck`, `shfmt`, `gitleaks` (binarki) + `venv-lint` (`ansible-lint`/`ansible-core`, `black`, `yamllint`, …) | nie |
+| `unit` | `bats` (git clone) + `venv-unit` (`pytest`, …). **`kcov` instaluje osobno CI (apt)** | nie (kcov: tak) |
+| `security` | `osv-scanner` (binarka) + **`oscap`/`openscap-utils` (apt, `sudo`)** + `venv-security` (SAST/IaC: `semgrep`, `checkov`, …) | **tak** (oscap) |
+| `e2e` | `venv-e2e` (`playwright`) + `playwright install --with-deps chromium` (**`sudo`**) + `libnss3-tools`/`certutil` (**`sudo`**) | **tak** |
+| `flaky` | `bats` + `venv-flaky` (jak unit + `pytest-randomly`) | nie |
+
+> **Przenośność (istotne):** `install-tools.sh` zakłada `sudo` dla `oscap`/`playwright`/`certutil`.
+> Na obrazie bez `sudo` (np. `ubuntu:24.04` jako root) etap 3 pada `sudo: command not found`
+> (potwierdzone w pipeline #9089). Odtwarzając w innym środowisku: zapewnić `sudo` **lub** uruchamiać
+> jako root z guardem `sudo` w skrypcie.
+
+---
+
+## 0. Net-preflight (źródła komponentów) — `ci/net-preflight.sh`
+- **Co robi:** sonda **HTTPS** (`curl`) dostępności źródeł pobierania komponentów budowy (apt/pip/GitHub/FSL/…) z perspektywy runnera; zwraca kod/czas/szybkość odpowiedzi. Nie ping, nie iperf3.
+- **Co sprawdza:** czy źródła z manifestu `ci/net-sources.txt` odpowiadają. Polityka: host `reference` nieosiągalny → rc 1; źródła zewnętrzne niedostępne → **nie blokuje** (adnotacja, #409/#410); `WLB_NET_GATING=1` → bramkuje.
+- **Czego wymaga:** `bash`, `curl`, `ca-certificates`; egres HTTPS; limit 5 min. **Nie** wymaga `.tools/`. Kontrakt/kody: `docs/net-preflight.md`.
+
+## 1. Lint, format i sekrety — `ci/lint.sh`
+- **Co robi:** najszybszy etap; lint/format kodu i skan sekretów. `FIX=1 ci/lint.sh` poprawia format.
+- **Co sprawdza:** `shellcheck`/`shfmt` (powłoka), `ansible-lint`/`yamllint`/`black` itd. (z `venv-lint`), **`gitleaks`** na całej historii git.
+- **Czego wymaga:** Python 3.12; grupa `lint`; **pełna historia git** (`fetch-depth: 0` dla gitleaks); `ci/guard.sh`. W tym samym jobie krok `changes` (`ci/changes.sh`, wejście `EVENT`/`BASE`/`LABELS`) liczy, które etapy 5–6 uruchomić.
+
+## 2. Build test — `ci/build-check.sh`
+- **Co robi:** walidacja definicji obrazu **bez budowania**.
+- **Co sprawdza:** `packer validate`, `ansible --syntax-check`, render szablonów + kompilacja wyników, walidacja `cloud-init` i konfiguracji generowanej przez `wlb-firstboot`.
+- **Czego wymaga:** Python 3.12; grupa `lint`; walidatory systemowe **`cloud-init`, `r-base-core`, `nftables`, `rsyslog`** (apt, `sudo`); **`ssh-keygen`/`openssh-client`** (klucz maszyny budującej — potwierdzony brak w #9089); Packer, Ansible.
+
+## 3. Security & compliance — `ci/security.sh`
+- **Co robi:** SAST, skan IaC, podatności zależności (SCA) i licencje.
+- **Co sprawdza:** `semgrep` (SAST), `checkov` (IaC), `osv-scanner` (SCA), skan licencji; produkuje SARIF (`build/sca/`). **To jedyna bramka podatności** (job 3r tylko publikuje).
+- **Czego wymaga:** Python 3.12; grupa `security` (→ `osv-scanner`, **`oscap` przez `sudo`**, `venv-security`); `ci/guard.sh`. Wynik skanu wystawiany jako outputy `semgrep`/`checkov` (`clean`/`findings`).
+
+## 3r. Publikacja Code scanning — *(krok workflow, nie `ci/*.sh`)*
+- **Co robi:** publikuje SARIF z etapu 3 do **GitHub Code scanning** (raport, nie druga bramka).
+- **Co sprawdza:** spójność manifestu (sha/run_id = ten przebieg), zgodność skrótów raportów; potwierdza przetworzenie SARIF przez GitHub.
+- **Czego wymaga:** **GitHub‑specyficzne** — `security-events: write` (jedyny job), `github/codeql-action/upload-sarif`, API `code-scanning/sarifs`. **Przenośność:** nie przenosi się 1:1; w GitLabie odpowiednikiem jest natywne `artifacts:reports:sast` (+ Vulnerability Report) — `[Niezweryfikowane]` czy włączone na tanuki. Konteksty bez publikacji (merge queue, Dependabot poza PR) → stan `unsupported`.
+
+## 3.5. Kontrakty obrazu — `ci/observability.sh`
+- **Co robi:** statyczna weryfikacja spójności kontraktów obrazu (część dynamiczna — czy zdarzenia docierają do SIEM — jest w etapie 5).
+- **Co sprawdza:** zgodność `observability/contract.yml`, dekoderów i reguł Wazuh (`observability/siem/wazuh/`) oraz zmiennych wdrożeniowych (`/etc/wlb/lab.env`) między kodem firstboot, wzorem `lab.env` i przykładem cloud-init.
+- **Czego wymaga:** Python 3.12; grupa `lint`. `[Niezweryfikowane]` zakres użycia menedżera Wazuh w kontenerze (komentarz w ci.yml wspomina #17; limit 20 min).
+
+## 4. Testy jednostkowe + pokrycie — `ci/unit.sh`
+- **Co robi:** testy jednostkowe z progami pokrycia.
+- **Co sprawdza:** `bats` (skrypty powłoki) + `pytest` (Python), progi pokrycia (podnoszone, nie obniżane bez uzasadnienia).
+- **Czego wymaga:** **kontener `ubuntu:26.04`**; apt: `ca-certificates curl git openssl jq kcov psmisc python3 python3-venv sqlite3`; grupa `unit`; **locale UTF-8** (`kcov` bez `LANG` daje 0% pokrycia na plikach z polskimi znakami); `sqlite3` (testy DR huba #306 — bez niego skip = błąd w 4b).
+
+## 4b. Testy mutacyjne (bramkujące) — `ci/mutation.sh`
+- **Co robi:** testy mutacyjne.
+- **Co sprawdza:** Python — `mutmut` mutuje `ci/verify_platform_images.py` i uruchamia jego testy; powłoka — harness tabelaryczny `ci/mutations/bash-mutations.tsv` (każda celowa mutacja MUSI zostać zabita przez wskazany test bats; przeżycie = czerwony).
+- **Czego wymaga:** kontener `ubuntu:26.04`; apt jak w etapie 4 (bez `kcov`); grupa `unit`; `sqlite3`.
+
+## 4c. Detekcja niestabilności (kolejność) — `ci/flaky_detect.py`
+- **Co robi:** **niebramkujący** (`continue-on-error`), opt‑in (nocny build wt., `workflow_dispatch`, etykieta `flaky-detect`). Wykrywa zależność testów od kolejności.
+- **Co sprawdza:** `pytest-randomly` tasuje kolejność (5 przebiegów `tests/unit`) — wykrywa flaky niewidoczne dla ponawiania w tej samej kolejności.
+- **Czego wymaga:** kontener `ubuntu:26.04`; apt jak w etapie 4; grupa `flaky` (`venv-flaky` + `pytest-randomly`); `.tools/bin` i `.tools/bats/bin` na `PATH`.
+
+## 4d. Modele wydania i decyzji eksportowej — `make formal-logic`
+- **Co robi:** buduje i weryfikuje modele formalne (Lean) i porównuje z walidatorem Python (#352). Uruchamiany gdy `formal != false` (zmiany kontraktu / harmonogram / ręcznie).
+- **Co sprawdza:** `cd formal && lake build && lake env lean Audit.lean`, następnie `python3 formal/compare.py` (zgodność modelu Lean z walidatorem Python).
+- **Czego wymaga:** **Lean 4** przypięty (`formal/lean-toolchain`), pobierany z release'ów leanprover z weryfikacją sha256 (archiwum linux x86_64); `lake`; Python 3.
+
+## 5a. Budowa bazy — `ci/integration.sh build-base`
+- **Co robi:** buduje bazowy golden image (Packer + Ansible, QEMU/KVM). Tylko gdy `image=true`.
+- **Co sprawdza:** że obraz bazowy się buduje; wylicza `IMAGE_DATE` (output joba — matrix 5 i 6 MUSZĄ użyć tej samej daty).
+- **Czego wymaga:** **`/dev/kvm`** (`ci/enable-kvm.sh`); **QEMU** (`qemu-system-x86 qemu-utils cloud-image-utils genisoimage`, apt `sudo`); grupy `lint security`; **dużo miejsca na dysku** (job zwalnia preinstal runnera); env `IMAGE_VERSION`, `IMAGE_DATE`; limit 90 min. Wynik: artefakt `output/` (obraz) + `build/artifacts/` (locki/SBOM).
+
+## 5. Integracja (`matrix.flavor`) — `ci/integration.sh`
+- **Co robi:** testy integracyjne i migracji na **prawdziwym obrazie** (per flavor; `general` zawsze gdy `image=true`, reszta opt‑in). Nie na każdym PR (koszt, #86).
+- **Co sprawdza:** (1) budowa, (2) VM z cloud-init + kryteria MVP, (3) migracja na istniejącym dysku (konta/UID/pliki/baza huba), (4) obserwowalność: zdarzenia → SIEM (rsyslog → odbiornik, dekodery/reguły Wazuh), (5) dryf `envs/*.lock`, (6) utwardzenie (Lynis; `WLB_LYNIS_GATING`), (7) SCA pakietów obrazu (raport).
+- **Czego wymaga:** `/dev/kvm`; QEMU; grupy `lint security e2e` (Playwright/Chromium do E2E pulpitu #206); artefakty z 5a (`image-*`, `build-artifacts`); miejsce na dysku; env `IMAGE_VERSION`/`IMAGE_DATE`/`REUSE_IMAGE=1`/`WLB_FLAVOR`/`WLB_BUILD_*`/`WLB_LYNIS_*`/`WLB_CHANNEL_*`; limit 180 min.
+
+## 6a. Benchmarki wydajności — `ci/perf.sh`
+- **Co robi:** benchmarki zbudowanego obrazu względem `ci/perf-budget.env`. Opt‑in (`perf=true`).
+- **Co sprawdza:** metryki vs budżet (`PERF_ENFORCE=0` → tylko raport; błędy pomiaru blokują); boot ×`PERF_BOOT_REPEAT`, pomiary ×`PERF_REPEAT`; weryfikacja sha256 obrazu.
+- **Czego wymaga:** `/dev/kvm`; QEMU; artefakt obrazu z 5a; limit 60 min.
+
+## 6b. Wdrożenie tymczasowe (OpenStack) — `ci/ephemeral-openstack.sh`
+- **Co robi:** tymczasowo wdraża obraz w projekcie testowym OpenStack i sprawdza kryteria akceptacji na realnej chmurze; sprząta wszystko (także po błędzie). Opt‑in: `ephemeral=true` **i** `vars.OPENSTACK_EPHEMERAL=true`.
+- **Co sprawdza:** cloud-init z metadanych, Neutron/Cinder, kryteria akceptacji na VM w chmurze.
+- **Czego wymaga:** `python-openstackclient`; **sekret `OPENSTACK_CLOUDS_YAML`** (→ `~/.config/openstack/clouds.yaml`); `OS_CLOUD`, `OS_TEST_FLAVOR`, `OS_TEST_NETWORK` (opcj. `OS_TEST_SSH_HOST`); **runner z łącznością do sieci testowej** (zwykle self‑hosted w sieci GUMed); `environment: openstack-test`; limit 90 min.
+
+## Gotowe do code review — `ci/ready.sh`
+- **Co robi:** końcowa bramka agregująca wyniki jobów (wymagany status check dla main).
+- **Co sprawdza:** etapy 1–4b (z 3.5) muszą przejść zawsze; 3r — gdy etap 3 wykonał skan; 5 — gdy zmiana dotyczy obrazu (`image=true`); 6 — gdy uruchomiony. Wejście: `NEEDS` (JSON wyników), `GITHUB_BASE_REF`.
+- **Czego wymaga:** agregat statusów jobów. **Przenośność:** GitLab nie ma odpowiednika `needs` z wynikami w tej formie — gotowość zastępuje status całego pipeline'u (redesign `ready.py`, #428/#436).
+
+---
+
+## Odtwarzanie w innym środowisku — podsumowanie zależności
+
+| Wymaganie | Etapy | Uwaga |
+|---|---|---|
+| `bash`, Python 3.12, git | wszystkie | 4/4b/4c w kontenerze `ubuntu:26.04` |
+| `.tools/` (`install-tools.sh`) | 1–3, 3.5, 5–6 | przypięte wersje; `security`/`e2e` wymagają `sudo` |
+| `sudo` | 2, 3, 5, 5a, 6 | apt (validators/QEMU/oscap) + playwright/certutil |
+| `ssh-keygen`/`openssh-client` | 2 | potwierdzony brak w #9089 |
+| `kcov` + locale UTF-8 | 4 | `ubuntu:26.04` ma kcov |
+| `/dev/kvm` + QEMU | 5, 5a, 6a | runner `ipcmc-cortex-kvm` (online) |
+| OpenStack (clouds.yaml, sieć testowa) | 6b | sekret + runner w sieci GUMed |
+| Lean 4 (przypięty) | 4d | pobierany z sha256 |
+| egres HTTPS | 0, 1–3, 5 | źródła komponentów + narzędzia |
+
+**Reprodukcja lokalna:** `gitlab-ci-local` (ten sam obraz `ubuntu:24.04`) odtwarza etapy 1–4b bez
+runnera — patrz `RB-runnery-testy.md`. Znane luki parytetu na minimalnym obrazie (sudo, openssh-client,
+kcov, CA bundle) są tam udokumentowane.
