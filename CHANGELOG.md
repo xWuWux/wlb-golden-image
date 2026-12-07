@@ -14,6 +14,13 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **`.gitlab-ci.yml` — pipeline GitLab, etapy 1–4b (#25, IC20-804).** Cienka nakładka wołająca te same
+  `ci/*.sh` przez `ci/guard.sh` (logika bez zmian; shim `ci/common.sh` rozpoznaje GitLab sam). Joby:
+  `changes` (gating → artefakt dotenv), `lint`, `build-check`, `security`, `observability`, `unit`,
+  `mutation`. Mapuje zdarzenia/bazę/etykiety GitLab na kontrakt `changes.sh` (`EVENT`/`BASE`/`LABELS`).
+  Zweryfikowane `glab ci lint` wobec tanuki (`valid: true`). Etap 5 (KVM), 4d (Lean), 6 i bramka
+  `ready` — osobno po konfiguracji runnera (WP4/WP8). Do cutoveru bramką merge pozostaje GitHub Actions.
+
 - **Etap „0" net-preflight: `curl rc=23/26` nie czerwieni już etapu (#430).** Błąd zapisu/odczytu
   transferu (`CURLE_WRITE_ERROR`/`READ_ERROR`) na pojedynczym źródle bywa przejściowy, więc nie jest
   już klasyfikowany jako lokalny błąd narzędzia (`exit 2`) — idzie ścieżką `unreachable`, niebramkującą
