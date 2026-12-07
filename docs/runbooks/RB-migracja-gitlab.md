@@ -31,6 +31,19 @@ Migrujemy jako **dwa repozytoria**, nie cztery:
 > `golden-image` na komponenty (image / deployment / kontrole TRE) to świadoma decyzja po migracji,
 > poparta ADR — nie efekt uboczny worktree.
 
+## Dual-run — NIE pushować bezpośrednio na tanuki
+
+Do cutoveru kod jest synchronizowany **jednokierunkowo GitHub → GitLab** przez osobny projekt
+`ip_cmc/wlb-golden-image-mirror-control` (`sync.sh` + harmonogram): **force-push co 30 min**,
+z archiwizacją przepisanych gałęzi w `mirror-archive/`. Konsekwencje:
+
+- **Źródłem prawdy jest GitHub.** Repo `ip_cmc/wlb/golden-image` na tanuki to **lustro** — wszelkie
+  commity wypchnięte tam bezpośrednio zostaną **nadpisane przy następnym syncu (≤30 min)**.
+- **Praca i bramka: GitHub.** Zmiany wchodzą przez PR na GitHubie (GitHub Actions = wymagana bramka
+  merge). Przestrzeń `mirror-archive/` na tanuki jest zastrzeżona — nie tworzyć tam gałęzi.
+- **Po cutoverze** (GitLab CI zielony + wyłączenie mirrora) źródłem prawdy staje się GitLab i dopiero
+  wtedy przechodzimy na push/MR na tanuki. Token push mirrora wygasa **2027-11-04** (zrotować wcześniej).
+
 ## Prerekwizyty wykonania importu (bramka G1)
 1. **Projekt/grupa docelowa na tanuki** + konto z rolą Maintainer/Owner.
 2. **Egres sieciowy GitLab → github.com** (importer pociąga z GitHuba). Jeśli brak → fallback (niżej).
