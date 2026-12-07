@@ -283,7 +283,7 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 
 ### Etap 4c — Detekcja niestabilności (`ci/flaky_detect.py`) — **NIE bramkuje**
 - **Uruchamia:** `pytest-randomly` 5× z losową kolejnością na `tests/unit`; klasyfikuje każdy test jako
-  `stable_pass` / `broken` / `flaky` (zależność od kolejności — Gruber, ICST 2021).
+  `stable_pass` / `broken` / `flaky` / `skipped` / `inconclusive` / `incomplete` (zależność od kolejności — Gruber, ICST 2021). `inconclusive` obejmuje mieszankę SKIP z PASS/FAIL/ERROR, a `incomplete` brak testu w części przebiegów; żadna z tych kategorii nie jest dowodem PASS.
 - **Wyzwalany opt-in:** `workflow_dispatch` / nocny build / etykieta `flaky-detect`. `continue-on-error`,
   **poza** `needs` bramy `ready` → czerwony nigdy nie blokuje merge. **Wyniki:** `flaky-detect-*` (90 dni).
 
