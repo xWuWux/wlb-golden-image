@@ -151,7 +151,7 @@ fi
   echo "image_sha256 $IMAGE_SHA256"
   echo "git_sha $(git rev-parse HEAD 2>/dev/null || echo unknown)"
   echo "git_dirty $(git diff --quiet HEAD 2>/dev/null && echo 0 || echo 1)"
-  echo "runner ${GITHUB_RUN_ID:-local}"
+  echo "runner $(ci_run_id)"
   echo "perf_repeat $REPEAT"
   echo "perf_boot_repeat $BOOT_REPEAT"
   echo "perf_enforce $ENFORCE"

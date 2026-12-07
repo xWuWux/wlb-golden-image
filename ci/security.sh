@@ -63,7 +63,7 @@ sarif_contract() {
       --sarif-output="$dir/semgrep.sarif" "$src" >/dev/null || true
     scan_with_status "$dir" checkov checkov -d "$src" --framework github_actions --compact --quiet \
       --output cli --output sarif --output-file-path "console,$dir/checkov.sarif" || true
-    env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY python3 ci/sarif_report.py prepare --sca-dir "$dir" --out-dir "$out"
+    ci_clean_env python3 ci/sarif_report.py prepare --sca-dir "$dir" --out-dir "$out"
   } >"$log" 2>&1 || rc=$?
   rm -rf "$src"
   python3 - "$out" "$log" "$rc" <<'PY'

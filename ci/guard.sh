@@ -16,6 +16,9 @@
 # --memory auto: cała pamięć maszyny minus 1 GB — zapas, który zawsze zostaje dla agenta runnera.
 # --optional: błąd nie przerywa (kod 0), ale jest raportowany jako ostrzeżenie.
 # --ok-codes: kody wyjścia oznaczające sukces (np. osv-scanner: 1 = znaleziono podatności — dla raportu to OK).
+# shellcheck source=ci/common.sh
+. "$(dirname "$0")/common.sh"
+set +e # common.sh ustawia -e; guard sam klasyfikuje kod wyjścia polecenia
 set -uo pipefail
 
 NAME="" TIMEOUT=30m MEMORY="" OPTIONAL=0 OK_CODES=0
@@ -85,7 +88,11 @@ printf '{"name": "%s", "status": "%s", "exit_code": %d, "seconds": %d, "timeout"
   >>"$LOG_DIR/guard.jsonl"
 
 annotate() { # annotate POZIOM TYTUŁ TREŚĆ — adnotacja GitHub (lokalnie: stderr)
-  if [[ -n ${GITHUB_ACTIONS:-} ]]; then echo "::$1 title=$2::$3"; else echo "guard: [$2] $3" >&2; fi
+  if [[ "$(ci_platform)" == github ]]; then
+    ci_annotate "$1" "$2" "$3"
+  else
+    echo "guard: [$2] $3" >&2
+  fi
 }
 level=error
 [[ $OPTIONAL == 1 ]] && level=warning
