@@ -46,9 +46,9 @@ last() { tail -1 "$GUARD_LOG_DIR/guard.jsonl"; }
 
 @test "adnotacje GitHub w CI" {
   GITHUB_ACTIONS=true run "$GUARD" --name ci-krok -- false
-  [[ $output == *"::error title=FAIL: ci-krok::Kod wyjścia 1"* ]]
+  [[ $output == *"::error title=FAIL%3A ci-krok::Kod wyjścia 1"* ]]
   GITHUB_ACTIONS=true run "$GUARD" --name ci-opc --optional -- false
-  [[ $output == *"::warning title=FAIL: ci-opc::"* ]]
+  [[ $output == *"::warning title=FAIL%3A ci-opc::"* ]]
 }
 
 @test "limit pamięci bez systemd: ostrzeżenie i tylko limit czasu" {

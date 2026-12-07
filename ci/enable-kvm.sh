@@ -6,9 +6,11 @@
 # nadajemy uprawnienia wprost. Brak samego urządzenia to cecha runnera (bez zagnieżdżonej
 # wirtualizacji), a nie błąd kodu — adnotacja "INFRA:" (ci/ci_failures.py: kategoria infra).
 set -euo pipefail
+# shellcheck source=ci/common.sh
+. "$(dirname "$0")/common.sh"
 
 if [[ ! -e /dev/kvm ]]; then
-  echo "::error title=INFRA: brak KVM::Runner nie udostępnia /dev/kvm (brak zagnieżdżonej wirtualizacji)"
+  ci_annotate error "INFRA: brak KVM" "Runner nie udostępnia /dev/kvm (brak zagnieżdżonej wirtualizacji)"
   exit 1
 fi
 
@@ -27,7 +29,7 @@ if [[ ! -w /dev/kvm ]]; then
   sudo chmod 0666 /dev/kvm
 fi
 [[ -w /dev/kvm ]] || {
-  echo "::error title=INFRA: brak dostępu do KVM::/dev/kvm istnieje, ale nie jest zapisywalne mimo chmod"
+  ci_annotate error "INFRA: brak dostępu do KVM" "/dev/kvm istnieje, ale nie jest zapisywalne mimo chmod"
   exit 1
 }
 ls -l /dev/kvm

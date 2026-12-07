@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Decyduje, które kosztowne etapy (5–6) uruchomić; wypisuje linie klucz=wartość dla $GITHUB_OUTPUT.
+# Decyduje, które kosztowne etapy (5–6) uruchomić; wypisuje linie klucz=wartość dla warstwy CI
+# (GitHub Actions / GitLab dotenv); format wyjścia jest neutralny platformowo.
 #   EVENT    pull_request | merge_group | push | workflow_dispatch | schedule
 #   BASE     baza do porównania zmian: PR → base.sha gałęzi docelowej; push → event.before (poprzedni main)
 #   LABELS   JSON z etykietami PR, np. ["perf","deploy-test","run-integration"]

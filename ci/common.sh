@@ -58,6 +58,10 @@ ci_summary_file() { # ścieżka pliku podsumowania joba (GitHub), albo pusto
   printf '%s' "${GITHUB_STEP_SUMMARY:-}"
 }
 
+ci_clean_env() { # uruchamia polecenie bez GitHub step summary/output (podproces nie ma czytać tych plików)
+  env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY "$@"
+}
+
 ci_diff_base() { # baza do diffu zmian PR/MR (gotowy git ref/SHA), albo pusto
   if [[ -n ${WLB_GITLEAKS_BASE:-} ]]; then
     printf '%s' "$WLB_GITLEAKS_BASE" # jawne nadpisanie (lokalnie/make)

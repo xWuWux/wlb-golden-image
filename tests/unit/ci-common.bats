@@ -96,6 +96,12 @@ in_env() {
   [[ "$output" == *"section_end:"*":wlb_Zewn"* ]]
 }
 
+@test "ci_clean_env: usuwa GITHUB_OUTPUT i GITHUB_STEP_SUMMARY z podprocesu" {
+  in_env GITHUB_ACTIONS=true GITHUB_OUTPUT=/tmp/out GITHUB_STEP_SUMMARY=/tmp/summary -- \
+    'ci_clean_env bash -c '\''env | grep -E "^GITHUB_(OUTPUT|STEP_SUMMARY)=" || true'\'''
+  [ -z "$output" ]
+}
+
 @test "summary: GitHub pisze do pliku, poza GitHubem na stdout" {
   f="$BATS_TEST_TMPDIR/s.md"
   in_env GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$f" -- 'printf "tresc\n" | summary'

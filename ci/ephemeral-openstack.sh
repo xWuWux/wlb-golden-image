@@ -24,7 +24,7 @@ IMAGE=${1:-$(find output -name '*.qcow2' -printf '%T@ %p\n' 2>/dev/null | sort -
   echo "Brak obrazu"
   exit 1
 }
-RUN_ID=wlb-ci-${GITHUB_RUN_ID:-local}-$(date +%s)
+RUN_ID=wlb-ci-$(ci_run_id)-$(date +%s)
 WORK=build/ephemeral
 mkdir -p "$WORK"
 ssh-keygen -q -t ed25519 -N '' -C "$RUN_ID" -f "$WORK/id_ed25519" <<<y >/dev/null

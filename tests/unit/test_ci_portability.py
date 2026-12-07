@@ -20,14 +20,8 @@ ALLOWLIST = {
     "common.sh": "shim platformy — jedyne miejsce, które zna GITHUB_*/CI_*",
     "image-meta.sh": "biblioteka źródłowana samodzielnie (release.bats) — przenośny fallback "
     "GITHUB_RUN_ID/CI_PIPELINE_ID bez zależności od shimu",
-    "enable-kvm.sh": "standalone, uruchamiany PRZED narzędziami (bez source common.sh)",
-    "guard.sh": "niskopoziomowy wrapper owijający wszystko, też konteksty bez common.sh",
-    "ready.sh": "inline-Python + struktura NEEDS (GitHub) — osobny redesign ready.py (WP)",
-    "net-preflight.sh": "etap 0, standalone z własnym annotate/summary (konwersja: kolejny inkrement)",
-    "changes.sh": "GITHUB_OUTPUT tylko w komentarzu; format wyjścia do uogólnienia (WP)",
-    "security.sh": "defensywne `env -u GITHUB_OUTPUT GITHUB_STEP_SUMMARY` dla podprocesu",
-    "perf.sh": "GITHUB_RUN_ID — do konwersji na ci_run_id (kolejny inkrement)",
-    "ephemeral-openstack.sh": "GITHUB_RUN_ID — do konwersji na ci_run_id (kolejny inkrement)",
+    "ready.sh": "inline-Python + struktura NEEDS (GitHub) — osobny redesign ready.py/neutralne "
+    "wejście; na GitLabie brak odpowiednika agregacji needs (#428)",
 }
 
 GITHUB_VAR = re.compile(r"\bGITHUB_[A-Z_]+")
@@ -40,6 +34,7 @@ SHIM_FUNCS = (
     "ci_ref_name",
     "ci_run_id",
     "ci_summary_file",
+    "ci_clean_env",
     "ci_annotate",
 )
 
