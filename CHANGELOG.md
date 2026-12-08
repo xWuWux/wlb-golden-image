@@ -14,7 +14,7 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
-- **Etap 4b: mianownik mutacji nie pomija nieprzetestowanych mutantów (#349).** `ci/mutation_score.py`
+- **Etap 4b: mianownik mutacji nie pomija nieprzetestowanych mutantów (#340).** `ci/mutation_score.py`
   raportuje dwie metryki: `tested_percent` (killed / killed+unlisted+timeouts+unknown) i `total_percent`
   (dolicza `no_tests`). `no tests`, timeout i nieznany status są osobnymi błędami; `no tests` ma
   zapadkę `PYTHON_NO_TESTS_MAX` (domyślnie 0 — twardy zakaz), a `total_percent` osobną bramkę

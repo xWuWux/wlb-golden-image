@@ -130,6 +130,7 @@ BATS
   [ "$status" -eq 1 ]
   [[ $output == *"error (skip)"* ]]
   [[ $output == *"przeżyły: **0**"* ]]
+  [[ $output == *"błędy: **1**"* ]]
   [[ $output != *"PRZEŻYŁ"* ]]
 }
 
@@ -160,4 +161,33 @@ BATS
   [ "$status" -eq 1 ]
   [[ $output == *"wybrał 2 testów"* ]]
   [[ $output == *"zły filtr"* ]]
+}
+
+
+@test "harness: po mutacji 1..0 przy rc=0 -> error (no tests), nie survived" {
+  # Bats 1.14 dla pustej kolekcji zwraca rc=1; ten test wymusza gałąź rc=0 + 1..0
+  # przez zaślepkę bats, bo to jedyny wariant, którego nie da się wyprodukować samym plikiem .bats.
+  mkdir -p "$SANDBOX/bin"
+  cat >"$SANDBOX/bin/bats" <<'BATS'
+#!/usr/bin/env bash
+last="${@: -1}"
+if grep -q 'MUTATED' "$last"; then
+  printf '1..0\n'
+  exit 0
+fi
+printf '1..1\nok 1 test\n'
+exit 0
+BATS
+  chmod +x "$SANDBOX/bin/bats"
+  cat >"$FIX/tests/unit/empty-after.bats" <<'BATS'
+#!/usr/bin/env bats
+MARKER
+BATS
+  printf 'tests/unit/empty-after.bats\tMARKER\tMUTATED\ttests/unit/empty-after.bats\t-\t1..0\n' >"$MUTATION_TABLE"
+  run env PATH="$SANDBOX/bin:$PATH" "$HARNESS"
+  [ "$status" -eq 1 ]
+  [[ $output == *"error (no tests)"* ]]
+  [[ $output == *"przeżyły: **0**"* ]]
+  [[ $output == *"błędy: **1**"* ]]
+  [[ $output != *"survived"* ]]
 }

@@ -115,6 +115,7 @@ tar -cf - -C "$REPO_ROOT" \
 
 killed=0
 survived=0
+error_count=0
 report=$(
   echo "### Mutacje powłoki (harness tabelaryczny)"
   echo
@@ -137,6 +138,7 @@ for row in "${ROWS[@]}"; do
   if [[ -z $ran || $ran == 0 ]]; then
     echo "BŁĄD: filtr '$filter' nie wybrał żadnego testu ($desc)" >&2
     errors=1
+    error_count=$((error_count + 1))
     report+=$'\n'"| $desc | \`$file\` | \`$test\`${filter:+ (-f \`$filter\`)} | **zły filtr** |"
     continue
   fi
@@ -144,12 +146,14 @@ for row in "${ROWS[@]}"; do
     echo "BŁĄD: baseline czerwony przed mutacją ($desc):" >&2
     tail -n 5 "$WORK/baseline.log" >&2
     errors=1
+    error_count=$((error_count + 1))
     report+=$'\n'"| $desc | \`$file\` | \`$test\`${filter:+ (-f \`$filter\`)} | **błąd baseline** |"
     continue
   fi
   if [[ $ran != 1 ]]; then
     echo "BŁĄD: filtr '$filter' wybrał $ran testów (wymagane dokładnie 1) ($desc)" >&2
     errors=1
+    error_count=$((error_count + 1))
     report+=$'\n'"| $desc | \`$file\` | \`$test\`${filter:+ (-f \`$filter\`)} | **zły filtr** |"
     continue
   fi
@@ -164,10 +168,12 @@ for row in "${ROWS[@]}"; do
     # Po mutacji test może zniknąć z kolekcji (np. błąd składni/ImportError). To nie jest survivor.
     result="error (no tests)"
     errors=1
+    error_count=$((error_count + 1))
   elif grep -Eiq '^ok [0-9]+ .* # skip' "$WORK/bats.log"; then
     # SKIP po mutacji nie jest dowodem zabicia ani przeżycia; to brak wyniku.
     result="error (skip)"
     errors=1
+    error_count=$((error_count + 1))
   elif [[ $rc == 0 && $ran_after == 1 ]] && grep -q '^ok 1 ' "$WORK/bats.log"; then
     result="**survived**"
     survived=$((survived + 1))
@@ -179,15 +185,16 @@ for row in "${ROWS[@]}"; do
   else
     result="error (bats rc=$rc)"
     errors=1
+    error_count=$((error_count + 1))
   fi
   report+=$'\n'"| $desc | \`$file\` | \`$test\`${filter:+ (-f \`$filter\`)} | $result |"
   cp "$REPO_ROOT/$file" "$WORK/$file" # przywrócenie przed kolejną mutacją
 done
-report+=$'\n\n'"Zabite: **$killed**, przeżyły: **$survived**."$'\n'
+report+=$'\n\n'"Zabite: **$killed**, przeżyły: **$survived**, błędy: **$error_count**."$'\n'
 if [[ -n $OUTPUT ]]; then
   printf '%s\n' "$report" >"$OUTPUT"
 else
   printf '%s\n' "$report"
 fi
-((survived == 0 && errors == 0)) || exit 1
+((survived == 0 && error_count == 0)) || exit 1
 echo "OK: wszystkie $killed mutacji zabite"
