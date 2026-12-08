@@ -1,7 +1,9 @@
 """Testy oceny mutacji dla etapu 4b (ci/mutation_score.py).
 
-Kluczowa decyzja z review: mianownik progu = killed + unlisted. Allowlisted survivory są
-równoważne, więc nie zaniżają wyniku; unlisted nadal czerwieni.
+Kluczowa decyzja z review: `tested_percent` = killed / (killed + unlisted + timeouts + unknown),
+`total_percent` dolicza `no_tests` do mianownika. Allowlisted survivory są równoważne, więc nie
+zaniżają wyniku; unlisted, timeout i nieznany status czerwienią. `no_tests` jest błędem i jest
+ograniczane zapadką `max_no_tests` — nie może rosnąć.
 """
 
 from ci import mutation_score as ms
@@ -34,21 +36,44 @@ def test_unlisted_liczy_sie_do_mianownika_i_czerwieni():
     assert any("< 85%" in f for f in score.failures(85.0))
 
 
-def test_no_tests_nie_wchodzi_do_mianownika():
+def test_no_tests_wchodzi_do_total_i_czerwieni():
     score = ms.evaluate(statuses(killed=4, survived=0, **{"no tests": 40}), set(), [])
     assert score.scored == 4
     assert score.percent == 100.0
+    assert score.total_scored == 44
+    assert score.total_percent == 9.090909090909092
     assert score.no_tests == 40
+    assert any("bez testów" in f for f in score.failures(85.0))
+
+
+def test_no_tests_ratchet_allows_baseline_but_not_growth():
+    score = ms.evaluate(statuses(killed=4, survived=0, **{"no tests": 40}), set(), [], max_no_tests=40)
+    assert score.failures(85.0) == []
+    grown = ms.evaluate(statuses(killed=4, survived=0, **{"no tests": 41}), set(), [], max_no_tests=40)
+    assert any("bez testów" in f for f in grown.failures(85.0))
+
+
+def test_same_no_tests_to_zero_procent():
+    score = ms.evaluate(statuses(**{"no tests": 10}), set(), [])
+    assert score.scored == 0
+    assert score.percent == 0.0
+    assert score.total_scored == 10
+    assert score.total_percent == 0.0
+    assert any("bez testów" in f for f in score.failures(85.0))
 
 
 def test_nieznany_status_to_blad():
     score = ms.evaluate(statuses(killed=1, suspicious=2), set(), [])
+    assert score.scored == 3
+    assert score.percent == 33.333333333333336
     assert score.unknown == {"suspicious": 2}
     assert any("Nieznane statusy" in f for f in score.failures(85.0))
 
 
 def test_timeout_to_blad():
     score = ms.evaluate(statuses(killed=1, timeout=1), set(), [])
+    assert score.scored == 2
+    assert score.percent == 50.0
     assert any("timeout" in f for f in score.failures(85.0))
 
 

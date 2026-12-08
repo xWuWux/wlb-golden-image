@@ -2,10 +2,11 @@
 # Stage 4b: testy mutacyjne (BLOKUJĄCE).
 #
 # Python: mutmut 3.x mutuje ci/verify_platform_images.py i uruchamia jego testy jednostkowe.
-# Mianownik progu to killed + unlisted (mutanty pokryte testami, bez allowlisty): „no tests” nie
-# wchodzi, bo globalny próg pokrycia stage 4 nie pilnuje pojedynczego pliku (znana luka — do
-# domknięcia testami main()), a mutanty z allowlisty są równoważne z definicji. Timeout mutanta
-# jest błędem: mutant „ucieka” przez zawieszenie testów, a nie przez ich jakość.
+# `tested_percent` = killed / (killed + unlisted + timeouts + unknown) — jakość asercji w kodzie,
+# który testy wykonują. `total_percent` dolicza `no_tests` do mianownika: nieprzetestowane mutanty
+# nie mogą zniknąć z raportu. `no_tests` jest ograniczane zapadką PYTHON_NO_TESTS_MAX (obecna luka
+# `main()` nie może rosnąć); timeout i nieznany status są twardymi błędami. Mutanty z allowlisty są
+# równoważne z definicji i nie zaniżają wyniku.
 #
 # Powłoka: harness tabelaryczny (ci/mutations/bash-mutations.tsv). Każda celowa mutacja skryptu
 # obrazu MUSI zostać zabita przez wskazany test bats; przeżycie = luka w testach = czerwony stage.
@@ -18,6 +19,7 @@ export PATH="$TOOLS_DIR/venv-unit/bin:$PATH"
 require mutmut bats pytest python3 sqlite3
 
 PYTHON_MUTATION_MIN=${PYTHON_MUTATION_MIN:-85}
+PYTHON_NO_TESTS_MAX=${PYTHON_NO_TESTS_MAX:-40} # zapadka: obecna luka `main()` w verify_platform_images.py; nie może rosnąć
 MUTMUT_MAX_CHILDREN=${MUTMUT_MAX_CHILDREN:-4}
 MUT=build/mutation
 rm -rf "$MUT" mutants .mutmut-cache
@@ -34,7 +36,8 @@ python_mutations() {
   mutmut results --all true >"$MUT/python-results.txt" || return 1
   # Ocena wyniku jest w ci/mutation_score.py — ma testy jednostkowe (tests/unit/test_mutation_score.py).
   python3 ci/mutation_score.py --results "$MUT/python-results.txt" --allowlist "$allowlist" \
-    --minimum "$PYTHON_MUTATION_MIN" --summary "$MUT/python-summary.md"
+    --minimum "$PYTHON_MUTATION_MIN" --max-no-tests "$PYTHON_NO_TESTS_MAX" \
+    --summary "$MUT/python-summary.md"
 }
 
 bash_mutations() {

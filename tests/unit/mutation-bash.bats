@@ -100,6 +100,39 @@ EOF
   [[ $output == *"błąd baseline"* ]]
 }
 
+@test "harness: baseline skip -> błąd, nie killed/survived" {
+  cat >"$FIX/tests/unit/skip.bats" <<'BATS'
+#!/usr/bin/env bats
+@test "zawsze skip" {
+  skip "brak środowiska"
+}
+BATS
+  printf 'ansible/roles/x/files/skrypt\techo one\techo two\ttests/unit/skip.bats\t-\tbaseline skip\n' >"$MUTATION_TABLE"
+  run "$HARNESS"
+  [ "$status" -eq 1 ]
+  [[ $output == *"baseline czerwony"* ]]
+  [[ $output == *"błąd baseline"* ]]
+}
+
+@test "harness: skip po mutacji -> error, nie survived" {
+  cat >"$FIX/tests/unit/skip-po-mutacji.bats" <<'BATS'
+#!/usr/bin/env bats
+@test "skip po mutacji" {
+  if grep -q 'echo two' "$BATS_TEST_DIRNAME/../../ansible/roles/x/files/skrypt"; then
+    skip "mutacja zmieniła warunek"
+  fi
+  run bash "$BATS_TEST_DIRNAME/../../ansible/roles/x/files/skrypt"
+  [ "${lines[0]}" = one ]
+}
+BATS
+  printf 'ansible/roles/x/files/skrypt\techo one\techo two\ttests/unit/skip-po-mutacji.bats\t-\tskip po mutacji\n' >"$MUTATION_TABLE"
+  run "$HARNESS"
+  [ "$status" -eq 1 ]
+  [[ $output == *"error (skip)"* ]]
+  [[ $output == *"przeżyły: **0**"* ]]
+  [[ $output != *"PRZEŻYŁ"* ]]
+}
+
 @test "harness: --output zapisuje raport do pliku" {
   printf 'ansible/roles/x/files/skrypt\techo one\techo two\ttests/unit/x.bats\t-\tzabita\n' >"$MUTATION_TABLE"
   report="$BATS_TEST_TMPDIR/raport.md"

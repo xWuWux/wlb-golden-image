@@ -74,14 +74,19 @@ nie w kodzie obrazu. Stage 4b jest **bramkujący**: wynik Pythona poniżej `PYTH
 
 1. Odtwórz lokalnie: `make mutation` (albo `ci/mutation-bash.sh` dla samej powłoki,
    `mutmut run` + `mutmut results --all true` dla Pythona). Artefakt: `build/mutation/`.
-2. Python: `python-summary.md` wypisuje zabite/przeżyte/„no tests”. Mutant „no tests” nie wchodzi do
-   progu, ale **globalny** próg pokrycia etapu 4 nie pilnuje pojedynczego pliku — w walidatorze wydania
-   ok. 40/145 mutantów jest w `main()`, poza progiem. To znana luka: domknięcie to testy `main()`
-   (argv/capsys) albo per-plikowy floor pokrycia dla mutowanego pliku. Przeżyty mutant spoza
-   allowlisty = twardy błąd; allowlista (`ci/mutations/python-allowlist.txt`) przyjmuje tylko
-   mutanty równoważne i **wymaga uzasadnienia po `#`** (brak uzasadnienia = błąd), a wpis, który
-   przestanie przeżywać, jest raportowany jako nieaktualny. Do progu wchodzi `killed + unlisted`:
-   mutanty z allowlisty są równoważne, więc nie zaniżają wyniku (104/104 = 100%).
+2. Python: `python-summary.md` raportuje osobno `killed`, `survived` (`allowed`/`unlisted`),
+   `no tests`, `timeout` i nieznane statusy oraz **dwie metryki**:
+   - `tested_percent` = `killed / (killed + unlisted + timeout + unknown)` — jakość asercji w kodzie,
+     który testy w ogóle wykonują;
+   - `total_percent` = `killed / (killed + unlisted + no_tests + timeout + unknown)` — pełne pokrycie
+     mutacyjne zakresu; `no tests` NIE znika z mianownika.
+   `no tests` jest osobnym błędem i jest ograniczane zapadką `--max-no-tests` (`PYTHON_NO_TESTS_MAX`,
+   domyślnie 40 — obecna luka `main()` w `ci/verify_platform_images.py`; **nie może rosnąć**). Docelowo
+   testy `main()` (argv/capsys) mają zbliżyć tę liczbę do 0. Timeout i nieznany status są twardymi
+   błędami. Przeżyty mutant spoza allowlisty = twardy błąd; allowlista
+   (`ci/mutations/python-allowlist.txt`) przyjmuje tylko mutanty równoważne i **wymaga uzasadnienia
+   po `#`** (brak uzasadnienia = błąd), a wpis, który przestanie przeżywać, jest raportowany jako
+   nieaktualny. Mutanty z allowlisty są równoważne, więc nie zaniżają wyniku.
    Komunikaty walidatora są częścią kontraktu CLI (`main()` je wypisuje), dlatego `match=` z anchorami
    celowo zabija mutanty zmieniające tekst — to nie jest „testowanie pod mutanty”, tylko kontrakt. Przeżyty mutant = dopisz asercję w teście (nie obniżaj
    progu); jeśli mutant jest równoważny (nie da się go zabić), uzasadnij to w PR.

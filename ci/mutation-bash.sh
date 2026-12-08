@@ -155,19 +155,30 @@ for row in "${ROWS[@]}"; do
   fi
   apply_mutation "$WORK/$file" "$old" "$new"
   if timeout -k 5 60 bats --formatter tap "${bats_args[@]}" >"$WORK/bats.log" 2>&1; then
+    rc=0
+  else
+    rc=$?
+  fi
+  ran_after=$(sed -n 's/^1\.\.\([0-9]*\).*/\1/p' "$WORK/bats.log" | head -1)
+  if [[ -z $ran_after || $ran_after == 0 ]]; then
+    # Po mutacji test może zniknąć z kolekcji (np. błąd składni/ImportError). To nie jest survivor.
+    result="error (no tests)"
+    errors=1
+  elif grep -Eiq '^ok [0-9]+ .* # skip' "$WORK/bats.log"; then
+    # SKIP po mutacji nie jest dowodem zabicia ani przeżycia; to brak wyniku.
+    result="error (skip)"
+    errors=1
+  elif [[ $rc == 0 && $ran_after == 1 ]] && grep -q '^ok 1 ' "$WORK/bats.log"; then
     result="**survived**"
     survived=$((survived + 1))
     echo "PRZEŻYŁ: $desc (mutacja: $old → $new)" >&2
     tail -n 5 "$WORK/bats.log" >&2
+  elif [[ $rc == 1 && $ran_after == 1 ]] && grep -q '^not ok 1 ' "$WORK/bats.log"; then
+    result="killed"
+    killed=$((killed + 1))
   else
-    rc=$?
-    if [[ $rc == 1 ]] && grep -qx '1\.\.1' "$WORK/bats.log" && grep -q '^not ok 1 ' "$WORK/bats.log"; then
-      result="killed"
-      killed=$((killed + 1))
-    else
-      result="error (bats rc=$rc)"
-      errors=1
-    fi
+    result="error (bats rc=$rc)"
+    errors=1
   fi
   report+=$'\n'"| $desc | \`$file\` | \`$test\`${filter:+ (-f \`$filter\`)} | $result |"
   cp "$REPO_ROOT/$file" "$WORK/$file" # przywrócenie przed kolejną mutacją
