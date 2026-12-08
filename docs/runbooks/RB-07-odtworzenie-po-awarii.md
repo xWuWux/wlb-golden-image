@@ -80,8 +80,10 @@ Do odtworzenia bazy służy skrypt `/usr/local/sbin/wlb-hub-db-restore` (#288, #
   - `6` — hub nie wystartował lub nie odpowiada na API w zadanym czasie (automatyczny rollback).
 
 > [!WARNING]
-> **RPO i spójność kont po odtworzeniu (do 1h utraty zmian):**
-> Odtworzenie bazy przywraca stan z momentu wykonania wybranej kopii. Oznacza to, że:
+> **RPO i spójność kont po odtworzeniu (zaakceptowane RPO ≤ 24 h; timer kopii godzinowy):**
+> Odtworzenie bazy przywraca stan z momentu wykonania wybranej kopii. Najnowsza kopia nie może być
+> starsza niż 24 h (`WLB_DR_RPO_MAX_H`); godzinowy timer zwykle daje znacznie mniejsze RPO, ale 24 h
+> jest górną zaakceptowaną granicą. Oznacza to, że:
 > - Konta utworzone po wykonaniu kopii nie będą istniały w bazie (wymagają ponownego założenia).
 > - Konta usunięte lub zablokowane po wykonaniu kopii **zostaną przywrócone jako aktywne**!
 > - Hasła zmienione po wykonaniu kopii zostaną cofnięte do stanu sprzed kopii.
