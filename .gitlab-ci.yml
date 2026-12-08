@@ -36,6 +36,9 @@ variables:
 # `before_script` i `image` można usunąć.
 default:
   image: ubuntu:24.04
+  # Runner IP_CMC (ipcmc-cortex-builder, VM 209): przyjmuje też MR, bez sekretów infrastruktury,
+  # kontenery bez privileged. Runnery instancji tanuki są dla projektu wyłączone.
+  tags: [image-build]
   cache:
     key:
       files:
@@ -101,15 +104,50 @@ security:
     - ci/install-tools.sh security
     - ci/guard.sh --name "3. Security" --timeout 20m --memory auto -- ci/security.sh
 
-# UWAGA: etap 3.5 (ci/observability.sh) przy CI=true jest fail-closed przy braku Dockera
-# (wazuh-logtest.sh + desktop-vnc-smoke.sh). Celowo NIE dodajemy tu docker:dind — udostępnienie
-# demona Dockera na runnerze wymaga osobnej decyzji bezpieczeństwa.
+# Etap 3.5: kontrakty statyczne tutaj, a sondy #17/#106 jako osobne joby we własnych obrazach —
+# bez dockera na runnerze (bez docker:dind i gniazda demona). ci/observability.sh z
+# WLB_PROBES=jobs pomija je w tym jobie; GitHub Actions dalej uruchamia je przez dockera.
 observability:
   stage: security
   needs: ["lint"]
+  variables:
+    WLB_PROBES: jobs
   script:
     - ci/install-tools.sh lint
     - ci/guard.sh --name "3.5. Kontrakty obrazu" --timeout 10m --memory auto -- ci/observability.sh
+
+# #17: dekodery i reguły Wazuh na prawdziwym menedżerze. Job działa W obrazie menedżera (ta sama
+# wersja co WAZUH_IMAGE w ci/wazuh-logtest.sh), który uruchamia samo analysisd — bez /init i dockera.
+observability-wazuh:
+  stage: security
+  needs: []
+  image:
+    name: wazuh/wazuh-manager:4.14.9@sha256:dbb337727a6b6b17e24b1ccfe4c6e95fd983286ba0ccbf29d568144aa9527c6b
+    entrypoint: [""]
+  cache: []
+  before_script: []
+  variables:
+    WAZUH_IN_IMAGE: "1"
+  script:
+    - ci/wazuh-logtest.sh tests/fixtures/siem-sample.log --require-all
+      --expect-untrusted sluza_out.export_request --expect-untrusted hub.login --expect-untrusted shell.command
+  artifacts:
+    when: always
+    paths: [build/wazuh/]
+    expire_in: 14 days
+
+# #106: realny wrapper TigerVNC Ubuntu 24.04 i polityka schowka. Obraz = ten sam przypięty
+# ubuntu:24.04, który ci/desktop-vnc-smoke.sh uruchamia przez dockera poza GitLabem.
+observability-vnc:
+  stage: security
+  needs: []
+  image: ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+  cache: []
+  before_script: []
+  variables:
+    VNC_SMOKE_IN_IMAGE: "1"
+  script:
+    - ci/desktop-vnc-smoke.sh
 
 unit:
   image: ubuntu:26.04  # kcov jest w archiwum Ubuntu od 26.04 (.github/workflows/ci.yml)
