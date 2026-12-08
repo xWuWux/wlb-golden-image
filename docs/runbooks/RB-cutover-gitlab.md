@@ -24,7 +24,7 @@
   bez `privileged`); **potwierdzenie uruchomieniem** — PR #445 (`kvm-probe`).
 - **Zgłoszenia:** narzędzie `migracja-issues/` gotowe i przepilotowane (3/166, usunięte); tanuki ma **0 issues**,
   scaffolding **33 labele + 3 milestone** założony. Snapshot: 166 issues (114/52), 327 komentarzy.
-- **Dokumentacja:** #427/#433/#434/#437/#438 scalone; #440 (parytet/etapy) po review; #445 (probe KVM).
+- **Dokumentacja/CI merged:** #427/#433/#434/#437/#438/#440 (docs), #439/#441/#442 (shim/portability/classify-skip), #447 (korekty docs) — scalone. Otwarte: #445 (probe KVM), #443 (#340 mutation), #444 (#288 DR, draft), #446 (ten plan); `ci/sondy-bez-dockera` (#17/#106 bez dockera, autor zespołu — MR !1 na tanuki).
 
 ---
 
@@ -59,7 +59,7 @@ Przenieść do `.gitlab-ci.yml` brakujące joby (dziś tylko 1–4b):
 - **Mostek statusów SHA mirror↔GitHub (WP5):** opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).
 
 ### WP-D — Walidacja dual-run  *(bramka G3 = go/no-go)*
-- **Macierz parytetu 15 jobów** (WP7): wyniki GitLab == GitHub Actions dla tych samych MR.
+- **Macierz parytetu 18 wpisów** (WP7, `ci/dual_run_parity.py`): 15 jobów `ci.yml` + 3 workflowy pomocnicze (`release`, `telemetry`/`ci-observability`, `retry`/`ci-retry`); wyniki GitLab == GitHub Actions dla tych samych MR.
 - **Okres dual-run:** kryterium z planu v0.1 — **4 tygodnie / 20 MR** bez rozjazdu (zgodne przebiegi,
   odsetek INFRA, czasy). Raport parytetu.
 - **Gate G3:** owner sign-off na podstawie raportu parytetu.
@@ -143,7 +143,7 @@ Przenieść do `.gitlab-ci.yml` brakujące joby (dziś tylko 1–4b):
 [ ] G1  1–4b zielone i stabilne (unit/security/observability rozwiązane — §3)
 [ ] G2  5 (general, KVM) zielony; 4c/4d/3r obecne; kvm-probe #445 zielony
 [ ] G2a Variables (2+9), protected main/tagi, runner KVM config
-[ ] G3  macierz parytetu 15 jobów == Actions; dual-run 4 tyg / 20 MR; owner sign-off
+[ ] G3  macierz parytetu 18 wpisów (ci/dual_run_parity.py) == Actions; dual-run 4 tyg / 20 MR; owner sign-off
 [ ] D1–D5, D-U, D-O zamknięte
 [ ] X.1 freeze GitHub ogłoszony
 [ ] X.3 SHA main GH==GL po ostatnim syncu
