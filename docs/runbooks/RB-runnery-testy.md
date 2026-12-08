@@ -54,7 +54,7 @@ w 26.04 (patrz niżej), więc to nie jest kwestia „włączyć universe".
 | Job | Wymaga na runnerze | Źródło braku | Fix |
 |---|---|---|---|
 | `security` | `sudo` (lub brak założenia sudo) | `ci/install-tools.sh:109` zakłada `sudo` | **guard sudo**: `SUDO=""` gdy root/brak sudo |
-| `unit` | `image: ubuntu:26.04` (kcov) + `jq`,`openssl`,`psmisc`,`sqlite3` | `kcov` **nie istnieje w 24.04** (noble; jest w 26.04); `ci/unit.sh:6` wymaga `jq` (+`sqlite3`), a `.gitlab-ci.yml` na 24.04 daje tylko `kcov sqlite3` | zmienić `image` na `ubuntu:26.04` (jak `ci.yml`) **lub** zbudować kcov ze źródła z pinem; dodać `jq openssl psmisc` |
+| `unit` | `image: ubuntu:26.04` (kcov) + `jq`/`openssl`/`psmisc` **[zrobione na main]** | `kcov` nie istnieje w 24.04 — **naprawione** (`image:26.04`, pakiety w `before_script`). **Bieżący bloker:** `kcov` nie może ptrace-attach w kontenerze | **pozostaje** `kcov` ptrace: config runnera (`cap_add:[SYS_PTRACE]`/`seccomp`) lub kcov tolerancyjny |
 | `observability` | (1) bundle CA w venv, (2) **Docker** | `certifi/cacert.pem` nieznaleziony; dodatkowo `ci/observability.sh:21,34` przy `CI=true` jest **fail-closed bez Dockera** (FAIL, nie SKIP) | `REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt`; zapewnić Docker (`docker:dind`/gniazdo) **lub** rozdzielić kontrakty statyczne od `wazuh_sample`/`desktop_smoke` |
 | `build-check` | `openssh-client` (`ssh-keygen`) | potwierdzona przyczyna `#9089` | dodać `openssh-client`; `sudo` w `build-check.sh` tylko dla `nft -c`/kopii do `/etc/rsyslog.d` → bez sudo **pomijane**, nie FAIL; `rsyslogd -N1` nie wymaga systemd |
 
@@ -71,8 +71,8 @@ npx --yes gitlab-ci-local lint    --variable CI_PIPELINE_SOURCE=merge_request_ev
 ```
 
 Potwierdzone lokalnie **zielone**: `changes`, `lint` (0 błędów, `symbol_refs` PASS) — to **nie całe 1–4b**.
-Zastrzeżenia: po zmianie `unit`/`mutation` na `ubuntu:26.04` to już nie „ten sam obraz" (wymaga
-`image` job-level); `observability` wymaga Dockera i **nie** jest odtwarzany bez niego.
+Zastrzeżenia: `unit`/`mutation` używają `ubuntu:26.04` (`image` job-level), więc to nie „ten sam obraz"
+co default `ubuntu:24.04`; `observability` wymaga Dockera i **nie** jest odtwarzany bez niego.
 
 ## 5. Mapowanie etap → runner (plan)
 
@@ -85,11 +85,16 @@ Zastrzeżenia: po zmianie `unit`/`mutation` na `ubuntu:26.04` to już nie „ten
 
 ## 6. Luki parytetu do zamknięcia (actionable)
 
-1. `ci/install-tools.sh` — **guard `sudo`** (root/brak sudo). _(osobny PR #441 — portability)_
-2. `.gitlab-ci.yml` — `before_script`/job-level: dodać `openssh-client`, `jq`, `openssl`, `psmisc`; ustawić CA bundle dla venv.
-3. `unit`/`mutation` — `image: ubuntu:26.04` (kcov nie istnieje w 24.04) **lub** build kcov ze źródła.
-4. `observability` — zapewnić Docker (`docker:dind`/gniazdo) albo rozdzielić kontrakty statyczne od `wazuh_sample`/`desktop_smoke` (fail-closed przy `CI=true`).
-5. `build-check` — po dodaniu `openssh-client` potwierdzić `nft -c`/`rsyslogd -N1` jako root (ssh-keygen był jedyną potwierdzoną przyczyną `#9089`; wg właściciela naprawione na nowszym commicie — zweryfikować).
+**✅ Zrobione na main (`e555fea`):**
+1. `ci/install-tools.sh` — guard `sudo` (root/`sudo -n`) — **#441 scalony**.
+2. `.gitlab-ci.yml` `before_script` — `openssh-client`, `jq`, `openssl`, `psmisc` — **dodane**.
+3. `unit`/`mutation` — `image: ubuntu:26.04` — **ustawione**.
+4. `build-check` — `ssh-keygen` (`openssh-client`) — **naprawione** (`build-check` zielony w `#9195`).
+
+**Pozostaje (zweryfikowane w `#9195`):**
+5. `unit` — `kcov` nie może **ptrace-attach** w kontenerze → **config runnera** (`cap_add:[SYS_PTRACE]`/`seccomp:unconfined`) **lub** kcov tolerancyjny (słabsza bramka pokrycia powłoki).
+6. `security` — `rm` zcache'owanego `venv-lint` → `Directory not empty` (overlayfs/cache) — do reprodukcji/naprawy.
+7. `observability` — kontrakty **#17/#106** bez Dockera — **PR #449** (`ci/sondy-bez-dockera`, review agy).
 
 ## 7. Status bramkowania
 
