@@ -69,11 +69,13 @@ cleanup() {
   local rc=$?
   trap - EXIT
   if ((MOVED && ! RESTORED)) && [[ -n $forensic && -d $forensic ]]; then
+    echo "wlb-hub-db-restore: rollback rc=$rc forensic=$forensic" >&2
     systemctl stop "$HUB_UNIT" 2>/dev/null || true
     rm -f "$HUB_DB" "$HUB_DB-wal" "$HUB_DB-shm" "$HUB_DB-journal" 2>/dev/null || true
     for f in "$forensic"/*; do
       [[ -e $f ]] && mv -f "$f" "$(dirname "$HUB_DB")/"
     done
+    check_db "$HUB_DB" || echo "wlb-hub-db-restore: OSTRZEŻENIE — baza po rollbacku wymaga ręcznej weryfikacji" >&2
   fi
   if ((START_HUB)); then
     systemctl start "$HUB_UNIT" 2>/dev/null || true
@@ -90,6 +92,7 @@ if [[ -z $FROM ]]; then
 fi
 [[ -n $FROM && -s $FROM ]] || die "brak spójnej kopii w $BACKUP_DIR" 3
 check_db "$FROM" || die "kopia $FROM nie przechodzi integrity_check" 3
+echo "wlb-hub-db-restore: start db=$HUB_DB from=$FROM"
 
 # 2. Hub musi być zatrzymany; timer nie może wystartować kopii w trakcie odtwarzania
 systemctl stop "$HUB_UNIT" || die "nie można zatrzymać huba ($HUB_UNIT)" 4

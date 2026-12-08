@@ -32,12 +32,25 @@ read -r uid password admin_password < <(remote_run "$ROOT/tests/migration-remote
 echo "   jupyter-migrant UID=$uid"
 
 echo "-- Wymiana dysku systemowego (dysk roboczy zostaje)"
+mig_rto_max_s=${WLB_DR_RTO_MAX_S:-600}
+mig_rto_start_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+mig_t0=$(date +%s)
+echo "MIGRATION_RTO_START=$mig_rto_start_iso"
 KEEP_WORKSPACE=1 "$ROOT/tests/stop-local.sh" >/dev/null
 KEEP_WORKSPACE=1 "$ROOT/tests/run-local.sh" "$TO" >/dev/null
 
 echo "-- VM docelowa"
 status=0
 remote_run "$ROOT/tests/migration-remote.sh" verify "$uid" "$password" "$admin_password" || status=$?
+mig_rto_end_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+mig_elapsed=$(($(date +%s) - mig_t0))
+echo "MIGRATION_RTO_END=$mig_rto_end_iso"
+echo "MIGRATION_RTO_SECONDS=$mig_elapsed"
+echo "   RTO odbudowy VM (RB-07a): ${mig_elapsed}s (limit ${mig_rto_max_s}s)"
+if ((mig_elapsed > mig_rto_max_s)); then
+  echo "BŁĄD: RTO odbudowy VM (RB-07a) przekroczyło limit ${mig_rto_max_s}s (${mig_elapsed}s)" >&2
+  status=1
+fi
 
 # Wycofanie (RB-05, DoD #106/#62): przywróć bazę sprzed migracji i wróć na stary obraz.
 # Pełny test schematu wymaga FROM i TO o różnych wersjach JupyterHub; przy tym samym obrazie
