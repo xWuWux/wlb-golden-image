@@ -7,9 +7,10 @@ Dwie metryki, bo jedna liczba miesza dwie różne rzeczy:
   mutacyjne zakresu, w którym `no tests` NIE może zniknąć z mianownika.
 
 Mutanty z allowlisty są równoważne z definicji, więc nie zaniżają wyniku. `no tests` jest osobnym
-błędem i jest ograniczane zapadką `--max-no-tests` (nie może rosnąć); timeout i nieznany status są
-twardymi błędami. Każdy przeżyty mutant spoza allowlisty to twardy błąd, a wpis allowlisty bez
-uzasadnienia po `#` też jest błędem. Nieaktualne wpisy allowlisty są tylko ostrzeżeniem.
+błędem, a domyślna zapadka `--max-no-tests=0` nie pozwala mu wystąpić; `total_percent` ma osobną
+bramkę (`--total-minimum`, domyślnie 85%), więc nawet dopuszczony dług nie chowa się w raporcie.
+Timeout i nieznany status są twardymi błędami. Każdy przeżyty mutant spoza allowlisty to twardy
+błąd, a wpis allowlisty bez uzasadnienia po `#` też jest błędem. Nieaktualne wpisy allowlisty są tylko ostrzeżeniem.
 """
 
 from __future__ import annotations
@@ -81,7 +82,7 @@ class Score:
     def total_percent(self) -> float:
         return 100.0 * self.killed / self.total_scored if self.total_scored else 0.0
 
-    def failures(self, minimum: float) -> list[str]:
+    def failures(self, minimum: float, total_minimum: float | None = None) -> list[str]:
         out: list[str] = []
         if self.allowlist_errors:
             out.append("Allowlista bez uzasadnienia:\n" + "\n".join(self.allowlist_errors))
@@ -101,6 +102,11 @@ class Score:
             out.append(f"{len(self.unlisted)} przeżyłych mutantów spoza allowlisty — dopisz test albo uzasadnij wpis")
         if self.scored and self.percent < minimum:
             out.append(f"Wynik mutacji {self.percent:.1f}% < {minimum:g}%")
+        if total_minimum is not None and self.total_scored and self.total_percent < total_minimum:
+            out.append(
+                f"Wynik całości (z no tests) {self.total_percent:.1f}% < {total_minimum:g}% "
+                "— nieprzetestowane mutanty nie mogą wypadać z progu"
+            )
         return out
 
 
@@ -125,16 +131,16 @@ def evaluate(
     )
 
 
-def render(score: Score, minimum: float) -> str:
+def render(score: Score, minimum: float, total_minimum: float | None = None) -> str:
     lines = [
         "### Mutacje Pythona (mutmut, `ci/verify_platform_images.py`)",
         "",
         "| Zabite | Przeżyły | z allowlisty | spoza allowlisty | Bez testów | Timeout | "
-        "Pokryte % | Całość % | Próg | Max no-tests |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "Pokryte % | Całość % | Próg | Próg całości | Max no-tests |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
         f"| {score.killed} | {len(score.survived)} | {len(score.allowed)} | {len(score.unlisted)} | "
         f"{score.no_tests} | {score.timeouts} | **{score.percent:.1f}%** | {score.total_percent:.1f}% | "
-        f"{minimum:g}% | {score.max_no_tests} |",
+        f"{minimum:g}% | {f'{total_minimum:g}%' if total_minimum is not None else '—'} | {score.max_no_tests} |",
         "",
     ]
     if score.unlisted:
@@ -158,6 +164,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allowlist", type=Path, required=True)
     parser.add_argument("--minimum", type=float, default=85.0)
     parser.add_argument(
+        "--total-minimum",
+        type=float,
+        default=85.0,
+        help="Osobny próg total_percent (no tests w mianowniku); domyślnie 85%%",
+    )
+    parser.add_argument(
         "--max-no-tests",
         type=int,
         default=0,
@@ -168,13 +180,14 @@ def main(argv: list[str] | None = None) -> int:
 
     allowed, allowlist_errors = load_allowlist(args.allowlist)
     score = evaluate(parse_results(args.results.read_text()), allowed, allowlist_errors, args.max_no_tests)
-    text = render(score, args.minimum)
+    text = render(score, args.minimum, args.total_minimum)
     print(text)
     if args.summary:
         args.summary.write_text(text)
-    for message in score.failures(args.minimum):
+    failures = score.failures(args.minimum, args.total_minimum)
+    for message in failures:
         print(f"BŁĄD: {message}", file=sys.stderr)
-    return 1 if score.failures(args.minimum) else 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

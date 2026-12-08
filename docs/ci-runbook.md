@@ -69,8 +69,9 @@ i nie blokuje bramki gotowości.
 ## mutation
 
 **Mutant przeżył (stage 4b).** Testy przeszły mimo celowo zmienionego kodu — to luka w testach,
-nie w kodzie obrazu. Stage 4b jest **bramkujący**: wynik Pythona poniżej `PYTHON_MUTATION_MIN`
-(domyślnie 85%) albo jakakolwiek przeżyta mutacja powłoki czerwieni pipeline.
+nie w kodzie obrazu. Stage 4b jest **bramkujący**: `tested_percent` poniżej `PYTHON_MUTATION_MIN` (domyślnie 85%),
+`total_percent` poniżej `PYTHON_MUTATION_TOTAL_MIN` (domyślnie 85%) albo jakakolwiek przeżyta mutacja
+powłoki czerwieni pipeline.
 
 1. Odtwórz lokalnie: `make mutation` (albo `ci/mutation-bash.sh` dla samej powłoki,
    `mutmut run` + `mutmut results --all true` dla Pythona). Artefakt: `build/mutation/`.
@@ -80,10 +81,10 @@ nie w kodzie obrazu. Stage 4b jest **bramkujący**: wynik Pythona poniżej `PYTH
      który testy w ogóle wykonują;
    - `total_percent` = `killed / (killed + unlisted + no_tests + timeout + unknown)` — pełne pokrycie
      mutacyjne zakresu; `no tests` NIE znika z mianownika.
-   `no tests` jest osobnym błędem i jest ograniczane zapadką `--max-no-tests` (`PYTHON_NO_TESTS_MAX`,
-   domyślnie 40 — obecna luka `main()` w `ci/verify_platform_images.py`; **nie może rosnąć**). Docelowo
-   testy `main()` (argv/capsys) mają zbliżyć tę liczbę do 0. Timeout i nieznany status są twardymi
-   błędami. Przeżyty mutant spoza allowlisty = twardy błąd; allowlista
+   `no tests` jest osobnym błędem i ma zapadkę `--max-no-tests` (`PYTHON_NO_TESTS_MAX`, domyślnie **0**
+   — twardy zakaz). `total_percent` ma **własną bramkę** `PYTHON_MUTATION_TOTAL_MIN` (domyślnie 85%),
+   więc nawet dopuszczony dług nie chowa się w raporcie. Testy `main()` (argv/capsys) domykają tę lukę.
+   Timeout i nieznany status są twardymi błędami. Przeżyty mutant spoza allowlisty = twardy błąd; allowlista
    (`ci/mutations/python-allowlist.txt`) przyjmuje tylko mutanty równoważne i **wymaga uzasadnienia
    po `#`** (brak uzasadnienia = błąd), a wpis, który przestanie przeżywać, jest raportowany jako
    nieaktualny. Mutanty z allowlisty są równoważne, więc nie zaniżają wyniku.

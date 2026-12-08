@@ -16,10 +16,11 @@ pierwszym Laboratorium na klastrze).
 
 - **Etap 4b: mianownik mutacji nie pomija nieprzetestowanych mutantów (#349).** `ci/mutation_score.py`
   raportuje dwie metryki: `tested_percent` (killed / killed+unlisted+timeouts+unknown) i `total_percent`
-  (dolicza `no_tests`). `no tests`, timeout i nieznany status są osobnymi błędami; `no tests` jest
-  ograniczane zapadką `PYTHON_NO_TESTS_MAX` (domyślnie 40 — obecna luka `main()`, nie może rosnąć).
-  Wcześniej `no tests` wypadało z mianownika, więc wynik mógł pokazać 100% mimo nieprzetestowanych
-  mutantów. Zaktualizowano testy i runbook; próg `PYTHON_MUTATION_MIN` bez zmian.
+  (dolicza `no_tests`). `no tests`, timeout i nieznany status są osobnymi błędami; `no tests` ma
+  zapadkę `PYTHON_NO_TESTS_MAX` (domyślnie 0 — twardy zakaz), a `total_percent` osobną bramkę
+  `PYTHON_MUTATION_TOTAL_MIN` (domyślnie 85%). Wcześniej `no tests` wypadało z mianownika, więc wynik
+  mógł pokazać 100% mimo nieprzetestowanych mutantów. Dodano testy `main()` (`argv`/`capsys`) dla
+  `ci/verify_platform_images.py`; `no tests` spadło z 40 do 0. Zaktualizowano testy i runbook.
 
 - **`.gitlab-ci.yml` — pipeline GitLab, etapy 1–4b (#25, IC20-804).** Cienka nakładka wołająca te same
   `ci/*.sh` przez `ci/guard.sh` (logika bez zmian; shim `ci/common.sh` rozpoznaje GitLab sam). Joby:
