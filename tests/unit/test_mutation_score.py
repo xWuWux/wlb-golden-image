@@ -1,7 +1,9 @@
 """Testy oceny mutacji dla etapu 4b (ci/mutation_score.py).
 
-Kluczowa decyzja z review: mianownik progu = killed + unlisted. Allowlisted survivory są
-równoważne, więc nie zaniżają wyniku; unlisted nadal czerwieni.
+Kluczowa decyzja z review: `tested_percent` = killed / (killed + unlisted + timeouts + unknown),
+`total_percent` dolicza `no_tests` do mianownika. Allowlisted survivory są równoważne, więc nie
+zaniżają wyniku; unlisted, timeout i nieznany status czerwienią. `no_tests` jest błędem, domyślna
+zapadka `max_no_tests=0` nie pozwala mu wystąpić, a `total_minimum` jest osobną bramką.
 """
 
 from ci import mutation_score as ms
@@ -34,21 +36,52 @@ def test_unlisted_liczy_sie_do_mianownika_i_czerwieni():
     assert any("< 85%" in f for f in score.failures(85.0))
 
 
-def test_no_tests_nie_wchodzi_do_mianownika():
+def test_no_tests_wchodzi_do_total_i_czerwieni():
     score = ms.evaluate(statuses(killed=4, survived=0, **{"no tests": 40}), set(), [])
     assert score.scored == 4
     assert score.percent == 100.0
+    assert score.total_scored == 44
+    assert score.total_percent == 9.090909090909092
     assert score.no_tests == 40
+    assert any("bez testów" in f for f in score.failures(85.0))
+
+
+def test_no_tests_ratchet_allows_baseline_but_not_growth():
+    score = ms.evaluate(statuses(killed=4, survived=0, **{"no tests": 40}), set(), [], max_no_tests=40)
+    assert score.failures(85.0) == []
+    grown = ms.evaluate(statuses(killed=4, survived=0, **{"no tests": 41}), set(), [], max_no_tests=40)
+    assert any("bez testów" in f for f in grown.failures(85.0))
+
+
+def test_total_percent_has_own_gate():
+    # Nawet gdy ratchet dopuszcza dług, total_percent musi przekroczyć własny próg.
+    score = ms.evaluate(statuses(killed=4, survived=0, **{"no tests": 40}), set(), [], max_no_tests=40)
+    failures = score.failures(85.0, total_minimum=85.0)
+    assert any("Wynik całości" in f for f in failures)
+    assert any("9.1% < 85%" in f for f in failures)
+
+
+def test_same_no_tests_to_zero_procent():
+    score = ms.evaluate(statuses(**{"no tests": 10}), set(), [])
+    assert score.scored == 0
+    assert score.percent == 0.0
+    assert score.total_scored == 10
+    assert score.total_percent == 0.0
+    assert any("bez testów" in f for f in score.failures(85.0))
 
 
 def test_nieznany_status_to_blad():
     score = ms.evaluate(statuses(killed=1, suspicious=2), set(), [])
+    assert score.scored == 3
+    assert score.percent == 33.333333333333336
     assert score.unknown == {"suspicious": 2}
     assert any("Nieznane statusy" in f for f in score.failures(85.0))
 
 
 def test_timeout_to_blad():
     score = ms.evaluate(statuses(killed=1, timeout=1), set(), [])
+    assert score.scored == 2
+    assert score.percent == 50.0
     assert any("timeout" in f for f in score.failures(85.0))
 
 
@@ -85,8 +118,9 @@ def test_parse_results_radzi_sobie_z_nazwami_i_statusami():
 
 def test_render_zawiera_tabele_i_listy():
     score = ms.evaluate(statuses(killed=1, survived=2), {"survived-0"}, [])
-    text = ms.render(score, 85.0)
+    text = ms.render(score, 85.0, 85.0)
     assert "| Zabite |" in text
+    assert "Próg całości" in text
     assert "spoza allowlisty" in text
     assert "`survived-1`" in text
 
@@ -98,7 +132,22 @@ def test_main_zwraca_zero_i_zapisuje_summary(tmp_path):
     allow.write_text("m-2  # równoważny\n")
     summary = tmp_path / "summary.md"
     assert (
-        ms.main(["--results", str(results), "--allowlist", str(allow), "--minimum", "85", "--summary", str(summary)])
+        ms.main(
+            [
+                "--results",
+                str(results),
+                "--allowlist",
+                str(allow),
+                "--minimum",
+                "85",
+                "--total-minimum",
+                "85",
+                "--max-no-tests",
+                "0",
+                "--summary",
+                str(summary),
+            ]
+        )
         == 0
     )
     assert "100.0%" in summary.read_text()
