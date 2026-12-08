@@ -180,3 +180,26 @@ mutation:
     - apt-get install -yqq --no-install-recommends sqlite3
     - ci/install-tools.sh unit
     - ci/guard.sh --name "4b. Testy mutacyjne" --timeout 30m --memory auto -- ci/mutation.sh
+
+# Probe runnera KVM (fundament etapu 5, WP8). Potwierdza /dev/kvm i QEMU na runnerze z tagiem `kvm`.
+# NIEBRAMKUJĄCY (allow_failure) i tylko na `main` (runner KVM GUMed działa tylko na main). Cel: zdjąć
+# z dokumentacji „do potwierdzenia uruchomieniem" — zielony = /dev/kvm dostępne, czerwony = brak KVM.
+# Po potwierdzeniu staje się fundamentem etapu 5 (budowa obrazu / integracja).
+kvm-probe:
+  stage: build
+  needs: []
+  tags: [kvm]
+  allow_failure: true
+  cache: [] # sonda nie używa .tools/ (szybciej; P3 review #445)
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+  script:
+    - apt-get install -yqq --no-install-recommends qemu-system-x86 qemu-utils
+    - echo "== /dev/kvm ==" && ls -l /dev/kvm || true
+    # Właściwy sygnał = /dev/kvm czytelne i zapisywalne (niezależnie od sudo/udevd w enable-kvm.sh).
+    - test -r /dev/kvm && test -w /dev/kvm && echo "KVM r/w OK" || { echo "BRAK dostępu r/w do /dev/kvm"; exit 1; }
+    # enable-kvm.sh tylko informacyjnie: w kontenerze bez sudo/udevd może paść mimo działającego /dev/kvm.
+    - ci/enable-kvm.sh || echo "enable-kvm.sh pominięte/nieudane (sudo/udevd w kontenerze) — /dev/kvm już r/w"
+    - qemu-system-x86_64 --version
+    - echo "KVM probe OK — runner $CI_RUNNER_DESCRIPTION"
