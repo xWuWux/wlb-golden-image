@@ -2,12 +2,13 @@
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from platform_image_cases import FAULTS, stage_candidate
 
-from ci.verify_platform_images import CATALOG, unique_keys, verify
+from ci.verify_platform_images import CATALOG, main, unique_keys, verify
 
 
 def test_catalog_covers_packer_variants():
@@ -138,3 +139,58 @@ def test_one_byte_images_are_accepted(tmp_path: Path):
             "base_sha256": hashlib.sha256(b"x").hexdigest() if parent else None,
         }
     verify("1.2.0", _candidate(tmp_path, {"schema": 1, "version": "1.2.0", "images": payload_images}), tmp_path)
+
+
+def _run_main(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["verify_platform_images.py", *argv])
+
+
+def test_main_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    manifest = stage_candidate(tmp_path, "none")
+    _run_main(monkeypatch, "1.2.0", str(manifest), str(tmp_path))
+    assert main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_main_reports_value_error_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    manifest = stage_candidate(tmp_path, "none")
+    _run_main(monkeypatch, "1.2", str(manifest), str(tmp_path))
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "invalid platform image set: expected target version X.Y.Z\n"
+
+
+def test_main_reports_os_error_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    _run_main(monkeypatch, "1.2.0", str(tmp_path / "missing.json"), str(tmp_path))
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("invalid platform image set: ")
+
+
+def test_main_help_has_documented_contract(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    _run_main(monkeypatch, "--help")
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 0
+    captured = capsys.readouterr()
+    assert "Verify the image subset of a WLB platform release candidate" in captured.out
+    assert "target platform version X.Y.Z" in captured.out
+    assert "trusted staging directory containing <variant>.qcow2" in captured.out
+    assert "XX" not in captured.out
+
+
+def test_main_requires_all_arguments(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    _run_main(monkeypatch)
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert "the following arguments are required: version, manifest, directory" in captured.err
