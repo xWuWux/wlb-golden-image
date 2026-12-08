@@ -62,8 +62,19 @@ cloud_init_schema() {
   return $rc
 }
 
+# as_root POLECENIE... — uruchamia polecenie jako root albo przez sudo -n; inaczej zwraca 1.
+as_root() {
+  if [[ $(id -u) -eq 0 ]]; then
+    "$@"
+  elif sudo -n true 2>/dev/null; then
+    sudo -n "$@"
+  else
+    return 1
+  fi
+}
+
 # wlb-firstboot w piaskownicy na przykładowym lab.env; wynik (nftables, rsyslog, config huba) sprawdzany
-# prawdziwymi narzędziami, jeśli są dostępne (nft -c wymaga uprawnień — w CI przez sudo)
+# prawdziwymi narzędziami, jeśli są dostępne (nft -c wymaga root/sudo — w CI przez root lub sudo -n)
 firstboot_output() {
   local sb stubs
   sb=$(mktemp -d)
@@ -103,17 +114,17 @@ PY
   rm -rf "$sb"
 
   python3 -m py_compile "$OUT/50-wlb-lab.py" "$OUT/60-wlb-limits.py"
-  if command -v nft >/dev/null && sudo -n true 2>/dev/null; then
-    sudo nft -c -f "$OUT/nftables.conf"
+  if command -v nft >/dev/null && as_root true 2>/dev/null; then
+    as_root nft -c -f "$OUT/nftables.conf"
   else
-    echo "nft -c wymaga sudo — pomijam (w CI wykonywane)"
+    echo "nft -c wymaga root/sudo — pomijam (w CI wykonywane)"
   fi
-  if command -v rsyslogd >/dev/null && sudo -n true 2>/dev/null; then
+  if command -v rsyslogd >/dev/null && as_root true 2>/dev/null; then
     # AppArmor (Ubuntu) pozwala rsyslogd czytać konfigurację tylko z /etc/rsyslog* — sprawdzamy tam
     local check=/etc/rsyslog.d/zz-wlb-ci-check.conf rc=0
-    sudo cp "$OUT/60-wlb-siem.conf" "$check"
-    sudo rsyslogd -N1 -f "$check" || rc=$?
-    sudo rm -f "$check"
+    as_root cp "$OUT/60-wlb-siem.conf" "$check"
+    as_root rsyslogd -N1 -f "$check" || rc=$?
+    as_root rm -f "$check"
     return $rc
   elif command -v rsyslogd >/dev/null; then
     rsyslogd -N1 -f "$OUT/60-wlb-siem.conf"
