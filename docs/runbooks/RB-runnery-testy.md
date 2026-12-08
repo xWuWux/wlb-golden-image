@@ -91,10 +91,13 @@ co default `ubuntu:24.04`; `observability` wymaga Dockera i **nie** jest odtwarz
 3. `unit`/`mutation` — `image: ubuntu:26.04` — **ustawione**.
 4. `build-check` — `ssh-keygen` (`openssh-client`) — **naprawione** (`build-check` zielony w `#9195`).
 
-**Pozostaje (zweryfikowane w `#9195`):**
-5. `unit` — `kcov` nie może **ptrace-attach** w kontenerze → **config runnera** (`cap_add:[SYS_PTRACE]`/`seccomp:unconfined`) **lub** kcov tolerancyjny (słabsza bramka pokrycia powłoki).
-6. `security` — `rm` zcache'owanego `venv-lint` → `Directory not empty` (overlayfs/cache) — do reprodukcji/naprawy.
-7. `observability` — kontrakty **#17/#106** bez Dockera — **PR #449** (`ci/sondy-bez-dockera`, review agy).
+**✅ Rozwiązane przez #449 (pipeline main `#9232` zielony na runnerze `ipcmc-cortex-builder`):**
+5. `unit` — `kcov`/ptrace: **przechodzi** na runnerze IP_CMC (kontener dopuszcza ptrace); nie trzeba `cap_add` na współdzielonym runnerze.
+6. `security` — cache `venv-lint`: **przechodzi** na runnerze IP_CMC (inne środowisko cache).
+7. `observability` — #17/#106: **przechodzi** jako `observability-vnc`/`observability-wazuh` (sondy w obrazie joba, **bez Dockera**).
+
+> Zmiana kluczowa: shared runnery instancji tanuki są **wyłączone dla projektu**; joby jadą na runner IP_CMC
+> przez `tags:[image-build]` (#449). To przeniesienie rozwiązało blokery `#9195` bez decyzji D-U/D-O.
 
 ## 7. Status bramkowania
 
