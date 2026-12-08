@@ -14,7 +14,7 @@
 
 ## 1. Stan na 2026-12-08 (zweryfikowany)
 
-- **Kod:** zmigrowany; `main` identyczny GitHub↔GitLab (`3e79b31`). Mirror `mirror-control`: jednokierunkowy
+- **Kod:** zmigrowany; `main` identyczny GitHub↔GitLab (`e555fea`). Mirror `mirror-control`: jednokierunkowy
   **force-push GitHub→GitLab co 30 min** (token wygasa 2027-11-04). Gałęzie zsynchronizowane (GL ma dodatkowo
   `mirror-archive/`).
 - **CI na projekcie 62:** włączone (`builds_access_level=enabled`, `auto_devops=false`); pipeline'y biegają na push.
@@ -26,7 +26,7 @@
   bez `privileged`); **potwierdzenie uruchomieniem** — PR #445 (`kvm-probe`).
 - **Zgłoszenia:** narzędzie `migracja-issues/` gotowe i przepilotowane (3/166, usunięte); tanuki ma **0 issues**,
   scaffolding **33 labele + 3 milestone** założony. Snapshot: 166 issues (114/52), 327 komentarzy.
-- **Scalone (main `3e79b31`):** #427/#433/#434/#437/#438/#440 (docs), #439/#441/#442 (shim/portability/classify-skip), #447 (korekty docs). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #443 (#340 mutation), #444 (#288 DR, draft), #445 (probe KVM), #446 (ten plan), #449 (`ci/sondy-bez-dockera` #17/#106 bez Dockera — praca zespołu, ocalona z tanuki MR !1).
+- **Scalone (main `e555fea`):** #427/#433/#434/#437/#438/#440 (docs), #439/#441/#442 (shim/portability/classify-skip), #447 (korekty docs), #443 (#340 mutation). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #444 (#288 DR, draft), #445 (probe KVM), #446 (ten plan), #449 (`ci/sondy-bez-dockera` #17/#106 bez Dockera — praca zespołu, ocalona z tanuki MR !1).
 
 ---
 
