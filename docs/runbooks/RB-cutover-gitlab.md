@@ -18,8 +18,10 @@
   **force-push GitHub→GitLab co 30 min** (token wygasa 2027-11-04). Gałęzie zsynchronizowane (GL ma dodatkowo
   `mirror-archive/`).
 - **CI na projekcie 62:** włączone (`builds_access_level=enabled`, `auto_devops=false`); pipeline'y biegają na push.
-  Etapy **1–4b (częściowo):** `changes`/`lint`/`build-check` zielone; `security`/`unit`/`observability` czerwone
-  (przyczyny w §3: `security`=cache venv, `unit`=kcov ptrace, `observability`=#17/#106 Docker — PR #449).
+  Etapy **1–4b: ✅ ZIELONE na GitLab main** (pipeline `#9232`, sha `ea0331d`, runner `ipcmc-cortex-builder`):
+  `changes`/`lint`/`build-check`/`security`/`unit`/`mutation`/`observability` (+ `observability-vnc`/`observability-wazuh`).
+  **#449** przeniósł joby na runner IP_CMC (`tags:[image-build]`; shared runnery tanuki wyłączone dla projektu) i
+  tym samym rozwiązał `unit` (ptrace), `security` (cache venv) oraz `observability` #17/#106 (split bez Dockera).
   **Zrobione na main:** `unit`/`mutation` `image: ubuntu:26.04`; `before_script` z `openssh-client`/`jq`/`openssl`/`psmisc`;
   guard `sudo` (#441). Etapy **5–6:** jeszcze **nie przeniesione** do `.gitlab-ci.yml`.
 - **Runner KVM:** `ipcmc-cortex-kvm` online (wg właściciela: `tags:[kvm]`, `/dev/kvm`, 12 GB/7 CPU, tylko `main`,
@@ -68,7 +70,13 @@ Przenieść do `.gitlab-ci.yml` brakujące joby (dziś tylko 1–4b):
 
 ---
 
-## 3. Blokery 1–4b i decyzje (stan 2026-12-08, pipeline #9195)
+## 3. Blokery 1–4b i decyzje — ✅ ROZWIĄZANE (pipeline #9232)
+
+> **Status 2026-12-08:** wszystkie trzy blokery **rozwiązane przez #449** (routing na runner IP_CMC
+> `tags:[image-build]` + split observability `vnc`/`wazuh` bez Dockera). Pipeline main `#9232` zielony
+> na `ipcmc-cortex-builder`: `unit` (kcov/ptrace), `security` (cache) i `observability` (#17/#106) przechodzą.
+> Decyzje **D-U/D-O stają się bezprzedmiotowe** (nie trzeba cap na współdzielonym runnerze ani `docker:dind`).
+> Poniżej diagnoza historyczna (pipeline #9195, runner `tanuki-docker-r1`):
 
 | Job | Realna przyczyna (zweryfikowana w logu) | Natura | Decyzja |
 |---|---|---|---|
