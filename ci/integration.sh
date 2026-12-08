@@ -354,6 +354,14 @@ acceptance() {
   else
     echo "Brak /tmp/acceptance.xml na VM — raport JUnit etapu 5 pominięty"
   fi
+  if "${SSH[@]}" 'sudo test -f /tmp/wlb-dr-rto.json' 2>/dev/null; then
+    "${SSH[@]}" 'sudo cat /tmp/wlb-dr-rto.json' >"$LOGS/dr-rto.json" || true
+  fi
+  local dr_nonce=""
+  dr_nonce=$(sed -n 's/^DR_PROBE_NONCE=//p' "$LOGS/$logname.log" 2>/dev/null | tail -1)
+  if [[ -n $dr_nonce ]]; then
+    WLB_SIEM_WAIT=30 siem_wait_event "phase=after nonce=$dr_nonce" 1 || true
+  fi
   sleep 10 # dostarczenie ostatnich zdarzeń z kolejki rsyslog
   collect_vm_logs acceptance
   tests/stop-local.sh
@@ -367,6 +375,7 @@ acceptance() {
     kill "$proxy" 2>/dev/null
     wait "$proxy" 2>/dev/null
   fi
+  verify_dr_event_history "$LOGS/$logname.log" "$LOGS/acceptance-journal.log" "$LOGS/siem.log" || rc=1
   {
     echo "### Kryteria akceptacji MVP"
     echo
@@ -401,6 +410,59 @@ siem_wait_event() {
     sleep 2
   done
   return 1
+}
+
+# Weryfikacja ciągłości historii zdarzeń podczas próby DR (99-dr-odtworzenie-bazy.sh) po stronie hosta:
+# potwierdza na zapisanych logach VM (journal) oraz dostarczonych przez rsyslog/TLS do SIEM ($LOGS/siem.log),
+# że para markerów phase=before/after dla tego samego nonce dotarła w kolejności bez luki.
+verify_dr_event_history() {
+  local acc_log=$1 journal_log=$2 siem_log=$3
+  python3 - "$acc_log" "$journal_log" "$siem_log" <<'PY'
+import re, sys
+from pathlib import Path
+
+acc_text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace") if Path(sys.argv[1]).is_file() else ""
+m = re.findall(r"^DR_PROBE_NONCE=(\S+)$", acc_text, re.MULTILINE)
+if not m:
+    if not acc_text or "Wynik:" not in acc_text:
+        # VM nie wystartowała albo test przerwał się przed summary — wcześniejszy rc już jest niezerowy.
+        sys.exit(0)
+    if "DR_PROBE_SKIPPED=1" in acc_text:
+        has_prior_fail = bool(re.search(r"^\s+FAIL\s+", acc_text, re.MULTILINE))
+        has_skip_line = "DR: pominięto niszczącą symulację" in acc_text
+        has_restore = "wlb-hub-db-restore kończy się sukcesem" in acc_text
+        if has_prior_fail and has_skip_line and not has_restore:
+            sys.exit(0)
+        print(
+            "BŁĄD: DR_PROBE_SKIPPED=1 bez wcześniejszego FAIL / jawnego SKIP bramki — odrzucono (fail-closed)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print("BŁĄD: zakończony run akceptacyjny bez znacznika DR_PROBE_NONCE", file=sys.stderr)
+    sys.exit(1)
+
+nonce = m[-1]
+before_tok = f"phase=before nonce={nonce}"
+after_tok = f"phase=after nonce={nonce}"
+
+for label, log_path, need_hub in (
+    ("journal VM", Path(sys.argv[2]), True),
+    ("SIEM (rsyslog/TLS)", Path(sys.argv[3]), False),
+):
+    if not log_path.is_file() or log_path.stat().st_size == 0:
+        print(f"BŁĄD: brak pliku {label} ({log_path}) do weryfikacji historii DR", file=sys.stderr)
+        sys.exit(1)
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    ib, ia = text.find(before_tok), text.find(after_tok)
+    if ib == -1 or ia == -1 or ib >= ia:
+        print(f"BŁĄD: brak ciągłości markerów DR w {label} ({ib=}, {ia=}, nonce={nonce})", file=sys.stderr)
+        sys.exit(1)
+    if need_hub and "jupyterhub" not in text[ib:ia] and "User logged in:" not in text[ib:ia]:
+        print(f"BŁĄD: brak zdarzeń jupyterhub między before a after w {label}", file=sys.stderr)
+        sys.exit(1)
+
+print(f"OK: ciągłość historii zdarzeń DR potwierdzona (journal + SIEM, nonce={nonce})")
+PY
 }
 
 siem_delivery() {
