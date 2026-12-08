@@ -35,6 +35,18 @@ download() {
   }
 }
 
+# apt_install PAKIET... — instaluje pakiety jako root albo przez sudo -n (fail-closed).
+apt_install() {
+  if [[ $(id -u) -eq 0 ]]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+  elif sudo -n true 2>/dev/null; then
+    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+  else
+    echo "BŁĄD: instalacja pakietów ($*) wymaga uprawnień root lub sudo -n" >&2
+    return 1
+  fi
+}
+
 # PyPI bywa chwilowo niedostępny: domyślne 5 prób po 15 s nie wystarcza na kilkuminutową przerwę
 PIP_OPTS=(-q --retries 10 --timeout 60)
 
@@ -106,7 +118,7 @@ install_security() {
     chmod +x "$TOOLS_DIR/bin/osv-scanner"
   fi
   # oscap: skan OVAL Canonical (USN) obrazu w etapie 5 (#3) — pakiet systemowy, bez gotowej binarki.
-  command -v oscap >/dev/null || sudo apt-get install -y --no-install-recommends openscap-utils
+  command -v oscap >/dev/null || apt_install openscap-utils
   venv venv-security ci/requirements-security.txt
 }
 
@@ -114,12 +126,17 @@ install_e2e() {
   # Playwright + Chromium w warstwie TESTOWEJ runnera (#206); obraz badacza ich nie zawiera.
   # Nie domyślna grupa: `make tools` nie ściąga ~150 MB przeglądarki bez potrzeby.
   venv venv-e2e ci/requirements-e2e.txt
-  # --with-deps instaluje biblioteki systemowe Chromium przez sudo (na runnerze GitHub bez hasła).
+  # --with-deps wewnątrz Playwrighta woła `sudo apt-get`, gdy proces nie działa jako root.
+  # Nie owijamy tego w apt_install na ślepo — bez root i sudo -n przerywamy czytelnie przed startem.
+  if [[ $(id -u) -ne 0 ]] && ! sudo -n true 2>/dev/null; then
+    echo "BŁĄD: playwright install --with-deps wymaga uprawnień root lub sudo -n" >&2
+    return 1
+  fi
   "$TOOLS_DIR/venv-e2e/bin/python" -m playwright install --with-deps chromium
   # #277: zaufanie do testowego CA Huba (WLB_E2E_CA) wpisujemy do tymczasowego NSS DB Chromium.
   # Bez certutil (libnss3-tools) test pulpitu kończy się ERROR — świadomie, żeby nie maskować
   # problemu TLS flagą --ignore-certificate-errors.
-  command -v certutil >/dev/null || sudo apt-get install -y --no-install-recommends libnss3-tools
+  command -v certutil >/dev/null || apt_install libnss3-tools
 }
 
 install_flaky() {
