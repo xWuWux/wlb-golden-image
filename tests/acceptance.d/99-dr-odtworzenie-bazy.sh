@@ -34,6 +34,16 @@ expect_ok "Badacz $R1 loguje się przed symulacją awarii (#288)" \
   test "$(hub_login "$R1" "${PW[$R1]}")" = 302
 
 # 1. Świeża, spójna kopia (test -s PRZED integrity_check — pusta ścieżka nie może udać „ok")
+# Najpierw wiek kopii, która już istnieje: świeżo wykonana kopia nie dowodzi, że RPO było dotrzymane
+# przed testem. Brak wcześniejszej kopii -> SKIP, nie FAIL (pierwszy przebieg na nowej VM).
+dr_latest_before=$(find "$DR_BK_DIR" -maxdepth 1 -type f -name 'jupyterhub-*.sqlite' -printf '%T@ %p\n' |
+  sort -nr | head -1 | cut -d' ' -f2-)
+if [[ -n $dr_latest_before ]]; then
+  expect_ok "Istniejąca kopia mieści się w RPO ${DR_RPO_MAX_H}h przed testem (#288)" \
+    bash -c "[[ -n \$(find '$DR_BK_DIR' -maxdepth 1 -type f -name 'jupyterhub-*.sqlite' -newermt '-${DR_RPO_MAX_H} hours' -print -quit) ]]"
+else
+  skip "DR: brak wcześniejszej kopii — RPO sprawdzane na świeżej kopii (#288)"
+fi
 expect_ok "Kopia bazy huba na żądanie przed symulacją (#288)" \
   systemctl start wlb-hub-db-backup.service
 dr_latest=$(find "$DR_BK_DIR" -maxdepth 1 -type f -name 'jupyterhub-*.sqlite' -printf '%T@ %p\n' |
