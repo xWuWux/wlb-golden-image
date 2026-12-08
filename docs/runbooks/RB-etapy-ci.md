@@ -27,7 +27,7 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 
 | Grupa | Zawartość | `sudo`? |
 |---|---|---|
-| `lint` | `shellcheck`, `shfmt`, `gitleaks` (binarki) + `venv-lint` (`ansible-lint`/`ansible-core`, `black`, `yamllint`, …) | nie |
+| `lint` | `shellcheck`, `shfmt`, `gitleaks` (binarki) + `venv-lint` (`ansible-lint`/`ansible-core`, `ruff`, `yamllint`, `PyYAML`) | nie |
 | `unit` | `bats` (git clone) + `venv-unit` (`pytest`, …). **`kcov` instaluje osobno CI (apt)** | nie (kcov: tak) |
 | `security` | `osv-scanner` (binarka) + **`oscap`/`openscap-utils` (apt, `sudo`)** + `venv-security` (SAST/IaC: `semgrep`, `checkov`, …) | **tak** (oscap) |
 | `e2e` | `venv-e2e` (`playwright`) + `playwright install --with-deps chromium` (**`sudo`**) + `libnss3-tools`/`certutil` (**`sudo`**) | **tak** |
@@ -47,7 +47,7 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 
 ## 1. Lint, format i sekrety — `ci/lint.sh`
 - **Co robi:** najszybszy etap; lint/format kodu i skan sekretów. `FIX=1 ci/lint.sh` poprawia format.
-- **Co sprawdza:** `shellcheck`/`shfmt` (powłoka), `ansible-lint`/`yamllint`/`black` itd. (z `venv-lint`), **`gitleaks`** na całej historii git.
+- **Co sprawdza:** `shellcheck`/`shfmt` (powłoka), `ansible-lint`/`yamllint` + **`ruff check`/`ruff format --check`** (Python; `ci/lint.sh:28-29`, **nie `black`**), **`gitleaks`** na całej historii git.
 - **Czego wymaga:** Python 3.12; grupa `lint`; **pełna historia git** (`fetch-depth: 0` dla gitleaks); `ci/guard.sh`. W tym samym jobie krok `changes` (`ci/changes.sh`, wejście `EVENT`/`BASE`/`LABELS`) liczy, które etapy 5–6 uruchomić.
 
 ## 2. Build test — `ci/build-check.sh`
@@ -68,7 +68,7 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 ## 3.5. Kontrakty obrazu — `ci/observability.sh`
 - **Co robi:** statyczna weryfikacja spójności kontraktów obrazu (część dynamiczna — czy zdarzenia docierają do SIEM — jest w etapie 5).
 - **Co sprawdza:** zgodność `observability/contract.yml`, dekoderów i reguł Wazuh (`observability/siem/wazuh/`) oraz zmiennych wdrożeniowych (`/etc/wlb/lab.env`) między kodem firstboot, wzorem `lab.env` i przykładem cloud-init.
-- **Czego wymaga:** Python 3.12; grupa `lint`. `[Niezweryfikowane]` zakres użycia menedżera Wazuh w kontenerze (komentarz w ci.yml wspomina #17; limit 20 min).
+- **Czego wymaga:** Python 3.12; grupa `lint`; **Docker** — przy `CI=true` `ci/observability.sh:21,34` jest **fail-closed bez Dockera** (`wazuh_sample`/`desktop_smoke` zwracają FAIL, nie SKIP). W GitLabie job musi dostać Docker (`docker:dind`/gniazdo) **albo** rozdzielić kontrakty statyczne od sond wymagających Dockera — decyzja bezpieczeństwa, nie detal. `[Niezweryfikowane]` zakres menedżera Wazuh w kontenerze (#17; limit 20 min).
 
 ## 4. Testy jednostkowe + pokrycie — `ci/unit.sh`
 - **Co robi:** testy jednostkowe z progami pokrycia.
@@ -172,11 +172,12 @@ outputy przez `artifacts:reports:dotenv` (job `changes`).
 | `sudo` | 2, 3, 5, 5a, 6 | apt (validators/QEMU/oscap) + playwright/certutil |
 | `ssh-keygen`/`openssh-client` | 2 | potwierdzony brak w #9089 |
 | `kcov` + locale UTF-8 | 4 | `ubuntu:26.04` ma kcov |
-| `/dev/kvm` + QEMU | 5, 5a, 6a | runner `ipcmc-cortex-kvm` (online) |
+| `/dev/kvm` + QEMU | 5, 5a, 6a | runner `ipcmc-cortex-kvm` (`tags:[kvm]`, tylko `main`, wg właściciela `/dev/kvm`/12 GB/7 CPU; **do potwierdzenia uruchomieniem**) |
 | OpenStack (clouds.yaml, sieć testowa) | 6b | sekret + runner w sieci GUMed |
 | Lean 4 (przypięty) | 4d | pobierany z sha256 |
 | egres HTTPS | 0, 1–3, 5 | źródła komponentów + narzędzia |
 
-**Reprodukcja lokalna:** `gitlab-ci-local` (ten sam obraz `ubuntu:24.04`) odtwarza etapy 1–4b bez
-runnera — patrz `RB-runnery-testy.md`. Znane luki parytetu na minimalnym obrazie (sudo, openssh-client,
-kcov, CA bundle) są tam udokumentowane.
+**Reprodukcja lokalna:** `gitlab-ci-local` odtwarza **część** jobów (`changes`/`lint`) na obrazie
+z `.gitlab-ci.yml`; po zmianie `unit`/`mutation` na `ubuntu:26.04` trzeba ustawić `image` job-level,
+a `observability` wymaga Dockera i bez niego nie jest odtwarzany. To **pętla diagnostyczna, nie dowód
+parytetu** — patrz `RB-runnery-testy.md` (luki: `sudo`, `openssh-client`, `kcov`/26.04, `jq`/`openssl`/`psmisc`, CA bundle, Docker).
