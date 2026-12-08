@@ -87,7 +87,8 @@ EOF
   echo a >f
   git add f
   git commit -qm init
-  unset GITHUB_RUN_ID
+  # poza CI: bez identyfikatora przebiegu GitHub Actions i GitLab CI (ci/image-meta.sh bierze oba)
+  unset GITHUB_RUN_ID CI_PIPELINE_ID
   image_provenance
   [[ $GIT_COMMIT =~ ^[0-9a-f]{40}$ ]]
   [ "$GIT_DIRTY" -eq 0 ]
@@ -111,7 +112,8 @@ EOF
 }
 
 @test "release.sh: brak tagu przerywa (#12)" {
-  GITHUB_REF_NAME='' run bash "$REPO_ROOT/ci/release.sh"
+  # bez nazwy refu z żadnej platformy CI (ci/common.sh: GITHUB_REF_NAME, potem CI_COMMIT_REF_NAME)
+  GITHUB_REF_NAME='' CI_COMMIT_REF_NAME='' run bash "$REPO_ROOT/ci/release.sh"
   [ "$status" -ne 0 ]
   [[ $output == *"podaj tag"* ]]
 }

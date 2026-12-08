@@ -14,9 +14,18 @@ run_check "Kontrakt metryk WLB (#22)" python3 ci/metrics_check.py --static
 run_check "Kontrakt zmiennych wdrożeniowych: lab.env ↔ wlb-firstboot ↔ przykłady cloud-init" \
   python3 ci/deployment_vars.py
 
+# Sondy #17 i #106 potrzebują obrazu (menedżer Wazuh, Ubuntu 24.04). GitHub Actions uruchamia je
+# przez dockera; GitLab CI — jako osobne joby w tych obrazach (bez dockera na runnerze):
+# WLB_PROBES=jobs pomija je tutaj, a joby observability-wazuh/observability-vnc mają je jako bramkę.
+probes_in_jobs() {
+  [[ ${WLB_PROBES:-} == jobs ]] || return 1
+  echo "sonda w osobnym jobie GitLab CI ($1) — tu tylko kontrakty statyczne"
+}
+
 # Dekodery i reguły Wazuh na prawdziwym menedżerze (#17), na próbce z każdym zdarzeniem kontraktu.
 # W CI docker jest zawsze; lokalnie bez dockera krok jest pomijany z ostrzeżeniem (jak kcov w unit.sh).
 wazuh_sample() {
+  probes_in_jobs observability-wazuh && return 0
   if ! command -v docker >/dev/null; then
     [[ -z ${CI:-} ]] || return 1
     echo "docker niedostępny — pomijam test Wazuh (lokalnie: zainstaluj docker albo polegaj na CI)"
@@ -30,6 +39,7 @@ run_check "Wazuh: dekodery i reguły na próbce strumienia (#17)" wazuh_sample
 # Wersja Ubuntu i wrapper zgodne z obrazem. Test startuje prywatny VNC w kontenerze,
 # nigdy na żywej VM ani w istniejącej sesji badacza.
 desktop_smoke() {
+  probes_in_jobs observability-vnc && return 0
   if ! command -v docker >/dev/null; then
     [[ -z ${CI:-} ]] || return 1
     echo "docker niedostępny — pomijam lokalny test TigerVNC"
