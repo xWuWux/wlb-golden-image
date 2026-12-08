@@ -4,13 +4,31 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # Manifest obrazu Ubuntu przypięty po SHA256; pakiety instalujemy z repozytorium Ubuntu 24.04.
 image='ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852'
-command -v docker >/dev/null || {
-  echo "Brak dockera" >&2
-  exit 1
-}
-docker run --rm --interactive --network bridge \
-  --mount "type=bind,src=$ROOT/ansible/roles/desktop/files/vncserver-config-mandatory,dst=/tmp/wlb-vnc-config,readonly" \
-  "$image" bash -se <<'CONTAINER'
+# VNC_SMOKE_IN_IMAGE=1: skrypt działa już w tym obrazie (job GitLab CI z image: $image), jako root
+# w jednorazowym kontenerze joba — test idzie wprost, bez dockera na runnerze.
+if [[ -n ${VNC_SMOKE_IN_IMAGE:-} ]]; then
+  grep -q '^VERSION_ID="24.04"' /etc/os-release || {
+    echo 'VNC_SMOKE_IN_IMAGE=1 poza Ubuntu 24.04' >&2
+    exit 1
+  }
+  [[ $(id -u) == 0 ]] || {
+    echo 'VNC_SMOKE_IN_IMAGE=1 wymaga roota (jednorazowy kontener joba)' >&2
+    exit 1
+  }
+  cp "$ROOT/ansible/roles/desktop/files/vncserver-config-mandatory" /tmp/wlb-vnc-config
+  run_smoke() { bash -se; }
+else
+  command -v docker >/dev/null || {
+    echo "Brak dockera" >&2
+    exit 1
+  }
+  run_smoke() {
+    docker run --rm --interactive --network bridge \
+      --mount "type=bind,src=$ROOT/ansible/roles/desktop/files/vncserver-config-mandatory,dst=/tmp/wlb-vnc-config,readonly" \
+      "$image" bash -se
+  }
+fi
+run_smoke <<'CONTAINER'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -qq -y --no-install-recommends tigervnc-standalone-server xterm >/dev/null
