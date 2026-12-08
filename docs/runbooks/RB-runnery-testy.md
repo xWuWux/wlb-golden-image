@@ -4,8 +4,10 @@
 **Odniesienia:** Jira IC20-804; zgłoszenie #25 (migracja CI/CD), #428 (warstwa platformy, WP2)
 **Powiązane:** `RB-migracja-gitlab.md`, `.gitlab-ci.yml`, `ci/install-tools.sh`, `ci/guard.sh`
 
-> Dokument żywy. Podstawa: **pierwszy realny pipeline GitLab `#9089`** (projekt `ip_cmc/wlb/golden-image`,
-> id 62, `ref=main`, 2026-12-07). Służy pi (#428 / domykanie parytetu) i agy (WP7 / raport parytetu).
+> **Właściciel:** Administrator Platformy / Operator DevOps. **Ostatnia weryfikacja:** 2026-12-07.
+> **Aktualizacja wymagana po:** każdym merge do `.gitlab-ci.yml`, zmianie obrazu runnera lub nowym runnerze.
+> **Źródło dowodowe:** pipeline `#9089` — `https://tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image/-/pipelines/9089`
+> (jeden przebieg `source=schedule`; nie dowodzi stabilności jobów 1–4b). Służy pi (#428) i agy (WP7).
 
 ## 1. Inwentarz runnerów (dostępne dla projektu 62, online 2026-12-07)
 
@@ -15,12 +17,15 @@
 | 3 | `tanuki-docker-r1` | tak | **docker** — obsłużył etapy 1–4b w `#9089` |
 | 6 | `ipcmc-cortex-r1` | tak | ogólny |
 | 7 | `ipcmc-cortex-builder` | tak | _[Niezweryfikowane]_ budowa (kandydat na etap 5a) |
-| 8 | `ipcmc-cortex-kvm` | tak | _[Niezweryfikowane]_ **KVM** (kandydat na etap 5) |
+| 8 | `ipcmc-cortex-kvm` | tak | KVM (etap 5) — specyfikacja niżej |
 
-> _[Niezweryfikowane]_ tagi i faktyczne możliwości (KVM, vCPU, dysk) — endpoint szczegółów runnera
-> (`/projects/62/runners/:id`) jest niedostępny tokenem projektowym; role wywnioskowane z nazw.
-> **Istotne:** wbrew wcześniejszemu wnioskowi „brak KVM" (dotyczył tylko `tanuki-docker-r1`),
-> runner `ipcmc-cortex-kvm` jest **online** — etap 5 nie jest zablokowany brakiem runnera.
+> Tagi i możliwości runnerów przez API (`/projects/62/runners/:id`) są **niedostępne tokenem projektowym**
+> — poniższe pochodzi od właściciela infrastruktury (nie z niezależnej sondy API):
+> runner KVM: `tags: [kvm]`, kontener z `/dev/kvm`, **bez** `privileged`, **12 GB / 7 CPU**, **tylko `main`**,
+> współdzielony z buildami GUMed. **Nadal niezweryfikowane uruchomieniem:** `ipcmc-cortex-kvm` jest online,
+> ale nazwa i deklaracja nie są dowodem — etap 5 pozostaje **niepotwierdzony do czasu** przejścia joba
+> z `tags: [kvm]` oraz `ci/enable-kvm.sh` (sprawdzenie `/dev/kvm`) i `qemu-system-x86_64 --version`.
+> _[Niezweryfikowane]_ przypisanie `ipcmc-cortex-builder`→5a i `ipcmc-cortex-r1` (role z nazw).
 
 ## 2. Pierwszy realny pipeline `#9089` (2026-12-07, source=schedule, ref=main)
 
@@ -32,29 +37,31 @@ przez `workflow:rules` → użyto jednorazowego harmonogramu (`source=schedule`,
 |---|---|---|---|---|---|
 | `changes` | przygotowanie | ✅ success | 27 s | docker | — |
 | `lint` | lint | ✅ success | 71 s | `tanuki-docker-r1` | — |
-| `build-check` | build | ❌ failed | 95 s | `tanuki-docker-r1` | `ssh-keygen: command not found` (+ brak systemd/rsyslog) |
+| `build-check` | build | ❌ failed | 95 s | `tanuki-docker-r1` | `ssh-keygen: command not found` (potwierdzona przyczyna; ostrzeżenia systemd/rsyslog **nie** były przyczyną) |
 | `security` | security | ❌ failed | 47 s | docker | `ci/install-tools.sh:109: sudo: command not found` |
 | `observability` | security | ❌ failed | 55 s | docker | `Could not find a suitable TLS CA certificate bundle … certifi/cacert.pem` |
 | `unit` | test | ❌ failed | 25 s | docker | `E: Unable to locate package kcov` |
 | `mutation` | mutacje | ⏭️ skipped | — | — | zależy od `unit` (failed) |
 
-**Wniosek:** wszystkie porażki to **braki pakietów / założenie `sudo`** na minimalnym obrazie
-`ubuntu:24.04`, który GitHub Actions (`ubuntu-24.04`) ma preinstalowane. To nie błędy logiki testów.
+**Wniosek:** porażki są dwóch klas (nie wszystkie to „brak pakietu"): (a) **braki pakietów / założenie
+`sudo`** na minimalnym obrazie `ubuntu:24.04` (build-check, security, unit) — GitHub Actions ma je
+preinstalowane; (b) **konfiguracja** — `observability` padł na bundle CA w venvie (nie brak pakietu).
+To nie błędy logiki testów. Uwaga: `kcov` **nie istnieje** w Ubuntu 24.04 (noble) — jest dopiero
+w 26.04 (patrz niżej), więc to nie jest kwestia „włączyć universe".
 
 ## 3. Macierz: test → wymaganie środowiska → fix
 
 | Job | Wymaga na runnerze | Źródło braku | Fix |
 |---|---|---|---|
 | `security` | `sudo` (lub brak założenia sudo) | `ci/install-tools.sh:109` zakłada `sudo` | **guard sudo**: `SUDO=""` gdy root/brak sudo |
-| `build-check` | `openssh-client` (`ssh-keygen`) | `before_script` nie instaluje | dodać `openssh-client` |
-| `unit` | `kcov` | pakiet spoza domyślnych repo | źródło `universe` lub alternatywa pokrycia |
-| `observability` | poprawny bundle CA w venv | `certifi/cacert.pem` nieznaleziony | `REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt` / `PIP_CERT` |
-| `build-check` | brak systemd/rsyslog toleruj | kontener bez systemd | `ci/build-check.sh`/`guard.sh` — degradacja (już częściowo w `guard.sh`) |
+| `unit` | `image: ubuntu:26.04` (kcov) + `jq`,`openssl`,`psmisc`,`sqlite3` | `kcov` **nie istnieje w 24.04** (noble; jest w 26.04); `ci/unit.sh:6` wymaga `jq` (+`sqlite3`), a `.gitlab-ci.yml` na 24.04 daje tylko `kcov sqlite3` | zmienić `image` na `ubuntu:26.04` (jak `ci.yml`) **lub** zbudować kcov ze źródła z pinem; dodać `jq openssl psmisc` |
+| `observability` | (1) bundle CA w venv, (2) **Docker** | `certifi/cacert.pem` nieznaleziony; dodatkowo `ci/observability.sh:21,34` przy `CI=true` jest **fail-closed bez Dockera** (FAIL, nie SKIP) | `REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt`; zapewnić Docker (`docker:dind`/gniazdo) **lub** rozdzielić kontrakty statyczne od `wazuh_sample`/`desktop_smoke` |
+| `build-check` | `openssh-client` (`ssh-keygen`) | potwierdzona przyczyna `#9089` | dodać `openssh-client`; `sudo` w `build-check.sh` tylko dla `nft -c`/kopii do `/etc/rsyslog.d` → bez sudo **pomijane**, nie FAIL; `rsyslogd -N1` nie wymaga systemd |
 
 ## 4. Reprodukcja lokalna (bez tanuki) — `gitlab-ci-local`
 
-`gitlab-ci-local` używa **tego samego obrazu** (`ubuntu:24.04`), więc reprodukuje powyższe błędy i
-pozwala naprawiać + walidować bez runnera GUMed (Docker + `npx` wystarczą):
+`gitlab-ci-local` uruchamia joby na obrazie z `.gitlab-ci.yml` i pozwala naprawiać + walidować **część**
+etapów bez runnera GUMed (Docker + `npx`). **To pętla diagnostyczna, nie dowód parytetu:**
 
 ```bash
 cd wlb-golden-image
@@ -63,24 +70,26 @@ npx --yes gitlab-ci-local changes --variable CI_PIPELINE_SOURCE=merge_request_ev
 npx --yes gitlab-ci-local lint    --variable CI_PIPELINE_SOURCE=merge_request_event
 ```
 
-Potwierdzone lokalnie **zielone**: `changes`, `lint` (0 błędów, `symbol_refs` PASS). Pozostałe joby
-reprodukują te same braki środowiska co `#9089` — to pętla fix→walidacja bez tanuki.
+Potwierdzone lokalnie **zielone**: `changes`, `lint` (0 błędów, `symbol_refs` PASS) — to **nie całe 1–4b**.
+Zastrzeżenia: po zmianie `unit`/`mutation` na `ubuntu:26.04` to już nie „ten sam obraz" (wymaga
+`image` job-level); `observability` wymaga Dockera i **nie** jest odtwarzany bez niego.
 
 ## 5. Mapowanie etap → runner (plan)
 
 | Etap | Runner docelowy | Uwaga |
 |---|---|---|
 | 1–4b (lint/build/security/test/mutacje) | `tanuki-docker-r1` (docker) | działa po domknięciu braków pakietów |
-| 5 (integracja / budowa obrazu, KVM) | `ipcmc-cortex-kvm` _[Niezweryfikowane]_ | wymaga `/dev/kvm`; runner online |
-| 5a (budowa bazy) | `ipcmc-cortex-builder` _[Niezweryfikowane]_ | artefakt bazy ≥6 GB (5a→5) |
+| 5 (integracja / budowa obrazu, KVM) | `ipcmc-cortex-kvm` (`tags: [kvm]`, tylko `main`) | wg właściciela: `/dev/kvm`, 12 GB / 7 CPU, bez `privileged`; **do potwierdzenia uruchomieniem** |
+| 5a (budowa bazy) | `ipcmc-cortex-builder` _[Niezweryfikowane]_ | artefakt bazy ≥6 GB (5a→5); rola z nazwy |
 | 6a/6b (benchmarki / efemeryczne) | OpenStack / efemeryczny | WP9/WP10 |
 
 ## 6. Luki parytetu do zamknięcia (actionable)
 
-1. `ci/install-tools.sh` — **guard `sudo`** (dotyczy każdego runnera bez sudo). _(poza allowlistą #428)_
-2. `.gitlab-ci.yml` `before_script` — dodać `sudo openssh-client`; ustawić CA bundle dla venv.
-3. `unit` — źródło `kcov` (`universe`) lub zamiennik pokrycia.
-4. `build-check`/`guard.sh` — potwierdzić degradację bez systemd (OOM/cgroup — powiązane z WP4/INFRA-75).
+1. `ci/install-tools.sh` — **guard `sudo`** (root/brak sudo). _(osobny PR #441 — portability)_
+2. `.gitlab-ci.yml` — `before_script`/job-level: dodać `openssh-client`, `jq`, `openssl`, `psmisc`; ustawić CA bundle dla venv.
+3. `unit`/`mutation` — `image: ubuntu:26.04` (kcov nie istnieje w 24.04) **lub** build kcov ze źródła.
+4. `observability` — zapewnić Docker (`docker:dind`/gniazdo) albo rozdzielić kontrakty statyczne od `wazuh_sample`/`desktop_smoke` (fail-closed przy `CI=true`).
+5. `build-check` — po dodaniu `openssh-client` potwierdzić `nft -c`/`rsyslogd -N1` jako root (ssh-keygen był jedyną potwierdzoną przyczyną `#9089`; wg właściciela naprawione na nowszym commicie — zweryfikować).
 
 ## 7. Status bramkowania
 
