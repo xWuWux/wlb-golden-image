@@ -6,10 +6,13 @@ zestaw testów kilka razy z RÓŻNYMI ziarnami `pytest-randomly` (losowa kolejno
 powtórzeniami w sesji (`pytest-repeat`), zbiera JUnit XML z każdego przebiegu i klasyfikuje każdy
 test:
 
-  stable_pass — przeszedł (poza SKIP) we WSZYSTKICH przebiegach,
-  broken      — upadł we WSZYSTKICH przebiegach: to NIE jest flaky, lecz realna porażka,
-                której nie wolno kwarantannować ani ukrywać — sygnalizujemy ją osobno,
-  flaky       — wynik RÓŻNI się między przebiegami (nondeterminizm / zależność od kolejności).
+  stable_pass  — PASS we WSZYSTKICH przebiegach (bez SKIP i bez braków),
+  broken       — FAIL/ERROR we WSZYSTKICH przebiegach: to NIE jest flaky, lecz realna porażka,
+                 której nie wolno kwarantannować ani ukrywać — sygnalizujemy ją osobno,
+  flaky        — co najmniej jeden PASS i jeden FAIL/ERROR, wszystkie przebiegi obecne,
+  skipped      — SKIP we WSZYSTKICH przebiegach,
+  inconclusive — mieszanka SKIP z PASS/FAIL/ERROR: brak jednoznacznego dowodu stabilności,
+  incomplete   — test brakuje w części przebiegów (brak raportu/wykonania); nie jest PASS.
 
 Uzasadnienie kolejności: w Pythonie dominującą przyczyną flaky jest zależność od kolejności testów
 (Gruber i in., ICST 2021 — ~59%), niewidoczna dla ponawiania w tej samej kolejności. Dlatego mierzymy
@@ -50,6 +53,8 @@ VERDICT_STABLE = "stable_pass"
 VERDICT_BROKEN = "broken"
 VERDICT_FLAKY = "flaky"
 VERDICT_SKIPPED = "skipped"
+VERDICT_INCONCLUSIVE = "inconclusive"
+VERDICT_INCOMPLETE = "incomplete"
 
 
 @dataclass(frozen=True)
@@ -131,7 +136,9 @@ def classify(
     """Klasyfikuje każdy test_id na podstawie wyników wielu przebiegów.
 
     Śledzi obserwowane statusy, ziarna niepowodzeń i ewentualne braki testów w części przebiegów.
-    Brak test_id w części przebiegów oznacza niespójność kolekcji/wykonania i jest klasyfikowany jako flaky.
+    Brak test_id w części przebiegów oznacza niespójność kolekcji/wykonania i jest klasyfikowany jako
+    ``incomplete``. Mieszanka SKIP z PASS/FAIL/ERROR jest ``inconclusive``, nie ``stable_pass`` ani
+    ``broken``: SKIP nie jest dowodem wykonania.
     """
     actual_seeds = list(seeds) if seeds is not None else list(range(len(runs)))
     all_ids: set[str] = set()
@@ -160,19 +167,23 @@ def classify(
             elif st == STATUS_SKIP:
                 skip_seeds.append(seed)
 
-        if missing_seeds and (fail_seeds or pass_seeds or skip_seeds):
-            # Brak testu w części przebiegów oznacza niespójność wykonania (kolekcja/wyścig)
-            verdict = VERDICT_FLAKY
-        elif not fail_seeds and not pass_seeds and not missing_seeds:
+        if missing_seeds:
+            # Brak testu w części przebiegów: nie można twierdzić o stabilności ani o realnej porażce.
+            verdict = VERDICT_INCOMPLETE
+        elif skip_seeds and not fail_seeds and not pass_seeds:
             verdict = VERDICT_SKIPPED
-        elif fail_seeds and not pass_seeds and not missing_seeds:
-            verdict = VERDICT_BROKEN
+        elif skip_seeds:
+            # SKIP nie jest dowodem PASS ani FAIL; mieszanka jest niejednoznaczna.
+            verdict = VERDICT_INCONCLUSIVE
         elif fail_seeds and pass_seeds:
             verdict = VERDICT_FLAKY
-        elif pass_seeds and not fail_seeds and not missing_seeds:
+        elif fail_seeds:
+            verdict = VERDICT_BROKEN
+        elif pass_seeds:
             verdict = VERDICT_STABLE
         else:
-            verdict = VERDICT_FLAKY
+            # Nieznany status z JUnit nie może udawać SKIP; brak dowodu -> niejednoznaczne.
+            verdict = VERDICT_INCONCLUSIVE
 
         verdicts[test_id] = verdict
         details[test_id] = {
@@ -195,11 +206,13 @@ def build_payload(
     """Buduje znormalizowany ładunek JSON (kontrakt danych lane'u detekcji)."""
     flaky = sorted(t for t, v in verdicts.items() if v == VERDICT_FLAKY)
     broken = sorted(t for t, v in verdicts.items() if v == VERDICT_BROKEN)
+    inconclusive = sorted(t for t, v in verdicts.items() if v == VERDICT_INCONCLUSIVE)
+    incomplete = sorted(t for t, v in verdicts.items() if v == VERDICT_INCOMPLETE)
     if details is None and isinstance(verdicts, ClassificationResult):
         details = verdicts.details
 
     payload: dict = {
-        "schema_version": 1,
+        "schema_version": 2,
         "target": target,
         "seeds": list(seeds),
         "runs": len(seeds),
@@ -208,9 +221,13 @@ def build_payload(
             VERDICT_FLAKY: len(flaky),
             VERDICT_BROKEN: len(broken),
             VERDICT_SKIPPED: sum(1 for v in verdicts.values() if v == VERDICT_SKIPPED),
+            VERDICT_INCONCLUSIVE: len(inconclusive),
+            VERDICT_INCOMPLETE: len(incomplete),
         },
         "flaky": flaky,
         "broken": broken,
+        "inconclusive": inconclusive,
+        "incomplete": incomplete,
     }
     if details:
         payload["details"] = details
@@ -237,6 +254,8 @@ def render_summary(payload: dict) -> str:
         f"| **niestabilne (flaky)** | **{counts.get(VERDICT_FLAKY, 0)}** |",
         f"| zepsute (broken, realna porażka) | {counts.get(VERDICT_BROKEN, 0)} |",
         f"| pominięte (skip) | {counts.get(VERDICT_SKIPPED, 0)} |",
+        f"| niejednoznaczne (inconclusive, SKIP+mix) | {counts.get(VERDICT_INCONCLUSIVE, 0)} |",
+        f"| niekompletne (incomplete, brak przebiegu) | {counts.get(VERDICT_INCOMPLETE, 0)} |",
         "",
     ]
     if payload.get("flaky"):
@@ -253,18 +272,33 @@ def render_summary(payload: dict) -> str:
                 fail_info = f" (brak w ziarnach: {missing_seeds})" if missing_seeds else ""
                 reproduce_seed = seeds_list[0] if seeds_list else 1000
             lines.append(f"- `{t}`{fail_info}")
-            short_name = t.split("::")[-1]
             lines.append(
-                f"  Odtworzenie: `PYTEST_RANDOMLY_SEED={reproduce_seed} pytest -p randomly {target} -k '{short_name}'`"
+                f"  Odtworzenie: `PYTEST_RANDOMLY_SEED={reproduce_seed} pytest -p randomly "
+                f"--randomly-seed={reproduce_seed} {target}`"
             )
+        lines.append("")
+        lines.append(
+            "Najpierw uruchom pełny target (bez `-k`), żeby zachować poprzednika zanieczyszczającego stan; "
+            "minimalizację sekwencji wykonaj dopiero po odtworzeniu."
+        )
         lines.append("")
     if payload.get("broken"):
         lines.append("**Zepsute (padły we WSZYSTKICH przebiegach — realna porażka, nie flaky; nie kwarantannować):**")
         for t in payload["broken"]:
             lines.append(f"- `{t}`")
         lines.append("")
-    if not payload.get("flaky") and not payload.get("broken"):
-        lines.append("Brak niestabilnych i zepsutych testów w tym przebiegu.")
+    if payload.get("inconclusive"):
+        lines.append("**Niejednoznaczne (SKIP zmieszany z PASS/FAIL/ERROR — brak dowodu stabilności):**")
+        for t in payload["inconclusive"]:
+            lines.append(f"- `{t}`")
+        lines.append("")
+    if payload.get("incomplete"):
+        lines.append("**Niekompletne (test brakuje w części przebiegów — brak raportu/wykonania, nie PASS):**")
+        for t in payload["incomplete"]:
+            lines.append(f"- `{t}`")
+        lines.append("")
+    if not any(payload.get(k) for k in ("flaky", "broken", "inconclusive", "incomplete")):
+        lines.append("Brak niestabilnych, zepsutych, niejednoznacznych i niekompletnych testów w tym przebiegu.")
         lines.append("")
     return "\n".join(lines)
 
@@ -353,7 +387,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cwd", default=None, help="Katalog roboczy dla uruchomienia pytest.")
     parser.add_argument("--reports", default="build/test-reports/flaky-detect", help="Katalog raportów JUnit.")
     parser.add_argument("--out", default="build/ci-logs/flaky-detect.json", help="Plik wyjściowy JSON.")
-    parser.add_argument("--gate", action="store_true", help="Niezerowy kod przy flaky/broken (lokalnie, NIE w CI).")
+    parser.add_argument(
+        "--gate",
+        action="store_true",
+        help="Niezerowy kod przy broken (1), flaky/inconclusive/incomplete (2); lokalnie, NIE w CI.",
+    )
     args = parser.parse_args(argv)
 
     if args.runs < 2:
@@ -459,7 +497,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.gate:
         if payload["broken"]:
             return 1
-        if payload["flaky"]:
+        if payload["flaky"] or payload["inconclusive"] or payload["incomplete"]:
             return 2
     return 0
 

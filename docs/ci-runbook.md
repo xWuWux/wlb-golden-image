@@ -110,13 +110,18 @@ Jak działa: `ci/flaky_detect.py` uruchamia `tests/unit` kilka razy z różnymi 
   (dominująca przyczyna flaky w Pythonie: Gruber i in., ICST 2021). Napraw przyczynę, nie objaw:
   izoluj stan (fixture per-test, rollback), zamień `sleep` na warunek gotowości, nie polegaj na
   kolejności kolekcji. Odtworzenie podane w podsumowaniu: `PYTEST_RANDOMLY_SEED=<seed> pytest -p randomly tests/unit`.
-- `broken` — test padł we **WSZYSTKICH** przebiegach. To **NIE** jest flaky, tylko realna porażka
-  (albo test, albo kod). **Nie wolno go kwarantannować ani ukrywać** — napraw jak zwykły FAIL.
+- `broken` — test padł we **WSZYSTKICH** przebiegach (FAIL/ERROR, bez SKIP i bez braków). To **NIE** jest
+  flaky, tylko realna porażka (albo test, albo kod). **Nie wolno go kwarantannować ani ukrywać** — napraw
+  jak zwykły FAIL.
+- `skipped` — SKIP we wszystkich przebiegach; to nie jest dowód PASS.
+- `inconclusive` — SKIP zmieszany z PASS/FAIL/ERROR; brak jednoznacznego dowodu stabilności.
+- `incomplete` — test brakuje w części przebiegów (brak raportu/wykonania); nie jest PASS.
 
 Opt-in: nocny pełny build (wt., cron `0 3 * * 2`), ręcznie (`workflow_dispatch`) lub etykieta PR
 `flaky-detect`. Artefakty: `flaky-detect.json` oraz per-run raporty JUnit XML `flaky-detect-seed*.xml`.
 Lokalnie: `.tools/venv-flaky/bin/python ci/flaky_detect.py --target tests/unit --runs 5` (dodaj
-`--gate` dla niezerowego kodu wyjścia przy flaky (kod 2) / broken (kod 1) — tylko lokalnie, nigdy w CI).
+`--gate` dla niezerowego kodu wyjścia przy broken (kod 1) / flaky, inconclusive, incomplete (kod 2) —
+tylko lokalnie, nigdy w CI).
 Parametry bezpieczeństwa wykonawcy (`RunResult`): `--timeout` (domyślnie 600s, zabija grupę procesów `SIGKILL`),
 `--min-tests` (domyślnie 1, chroni przed fałszywym GREEN przy błędach kolekcji/pustym raporcie) oraz czyszczenie starych raportów XML.
 
