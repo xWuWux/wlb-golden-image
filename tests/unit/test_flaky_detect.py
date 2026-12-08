@@ -104,17 +104,35 @@ def test_classify_skip_only_is_skipped():
     assert detect.classify(runs)["m::t"] == detect.VERDICT_SKIPPED
 
 
-def test_classify_skip_plus_pass_is_stable():
-    # skip w części przebiegów nie czyni testu niestabilnym, jeśli pozostałe to pass.
+def test_classify_skip_plus_pass_is_inconclusive():
+    # SKIP nie jest dowodem PASS; PASS+SKIP nie potwierdza stabilnego wykonania.
     runs = [{"m::t": "skip"}, {"m::t": "pass"}]
-    assert detect.classify(runs)["m::t"] == detect.VERDICT_STABLE
+    res = detect.classify(runs)
+    assert res["m::t"] == detect.VERDICT_INCONCLUSIVE
+    assert res.details["m::t"]["skip_seeds"] == [0]
+    assert res.details["m::t"]["pass_seeds"] == [1]
 
 
-def test_classify_missing_in_some_runs_marked_flaky():
-    # Jeśli test nie wystąpił we wszystkich przebiegach, kolekcja/wykonanie jest niespójne.
+def test_classify_fail_plus_skip_is_inconclusive():
+    # SKIP nie jest dowodem FAIL; FAIL+SKIP nie potwierdza realnej porażki we wszystkich przebiegach.
+    runs = [{"m::t": "fail"}, {"m::t": "skip"}]
+    res = detect.classify(runs)
+    assert res["m::t"] == detect.VERDICT_INCONCLUSIVE
+    assert res.details["m::t"]["fail_seeds"] == [0]
+    assert res.details["m::t"]["skip_seeds"] == [1]
+
+
+def test_classify_unknown_status_is_inconclusive():
+    # Nieznany status z JUnit nie może udawać SKIP; to brak dowodu, nie stabilność.
+    res = detect.classify([{"m::t": "unknown"}, {"m::t": "unknown"}])
+    assert res["m::t"] == detect.VERDICT_INCONCLUSIVE
+
+
+def test_classify_missing_in_some_runs_marked_incomplete():
+    # Jeśli test nie wystąpił we wszystkich przebiegach, nie można twierdzić o stabilności.
     runs = [{"a::t": "pass"}, {}]
     res = detect.classify(runs, [1000, 1001])
-    assert res["a::t"] == detect.VERDICT_FLAKY
+    assert res["a::t"] == detect.VERDICT_INCOMPLETE
     assert res.details["a::t"]["missing_seeds"] == [1001]
 
 
@@ -126,10 +144,31 @@ def test_build_payload_counts_and_lists():
         "d": detect.VERDICT_SKIPPED,
     }
     payload = detect.build_payload(verdicts, [1, 2], "tests/unit")
-    assert payload["counts"] == {"stable_pass": 1, "flaky": 1, "broken": 1, "skipped": 1}
+    assert payload["schema_version"] == 2
+    assert payload["counts"] == {
+        "stable_pass": 1,
+        "flaky": 1,
+        "broken": 1,
+        "skipped": 1,
+        "inconclusive": 0,
+        "incomplete": 0,
+    }
     assert payload["flaky"] == ["a"]
     assert payload["broken"] == ["b"]
     assert payload["seeds"] == [1, 2]
+
+
+def test_build_payload_inconclusive_and_incomplete_lists():
+    verdicts = {
+        "inc": detect.VERDICT_INCONCLUSIVE,
+        "missing": detect.VERDICT_INCOMPLETE,
+        "stable": detect.VERDICT_STABLE,
+    }
+    payload = detect.build_payload(verdicts, [1, 2], "tests/unit")
+    assert payload["counts"]["inconclusive"] == 1
+    assert payload["counts"]["incomplete"] == 1
+    assert payload["inconclusive"] == ["inc"]
+    assert payload["incomplete"] == ["missing"]
 
 
 def test_render_summary_marks_broken_as_real_failure():
@@ -143,6 +182,24 @@ def test_render_summary_gives_reproduce_hint_for_flaky():
     payload = detect.build_payload({"x::t": detect.VERDICT_FLAKY}, [42], "tests/unit")
     out = detect.render_summary(payload)
     assert "PYTEST_RANDOMLY_SEED=42" in out
+    assert "--randomly-seed=42" in out
+    assert "-k '" not in out
+    assert "tests/unit" in out
+
+
+def test_render_summary_marks_inconclusive_and_incomplete():
+    payload = detect.build_payload(
+        {
+            "inc": detect.VERDICT_INCONCLUSIVE,
+            "missing": detect.VERDICT_INCOMPLETE,
+        },
+        [1, 2],
+        "tests/unit",
+    )
+    out = detect.render_summary(payload)
+    assert "Niejednoznaczne" in out
+    assert "Niekompletne" in out
+    assert "Brak niestabilnych, zepsutych, niejednoznacznych i niekompletnych" not in out
 
 
 def test_render_summary_uses_actual_failing_seed():
@@ -161,9 +218,18 @@ def test_render_summary_uses_actual_failing_seed():
 
 
 def test_render_summary_handles_empty_seeds():
-    payload = {"counts": {}, "seeds": [], "runs": 0, "target": "tests/unit", "flaky": [], "broken": []}
+    payload = {
+        "counts": {},
+        "seeds": [],
+        "runs": 0,
+        "target": "tests/unit",
+        "flaky": [],
+        "broken": [],
+        "inconclusive": [],
+        "incomplete": [],
+    }
     out = detect.render_summary(payload)
-    assert "Brak niestabilnych i zepsutych testów" in out
+    assert "Brak niestabilnych, zepsutych, niejednoznacznych i niekompletnych" in out
 
 
 def test_run_suite_unlinks_stale_xml_before_run(tmp_path, monkeypatch):
@@ -263,6 +329,32 @@ def test_main_gate_returns_one_on_broken(tmp_path, monkeypatch):
     assert rc == 1
 
 
+def test_main_gate_returns_two_on_inconclusive(tmp_path, monkeypatch):
+    def fake_run_suite(target, seed, reports_dir, repeat=0, timeout=600, cwd=None):
+        status = "pass" if seed % 2 else "skip"
+        xml = _junit(reports_dir / f"flaky-detect-seed{seed}.xml", [("m", "t", status)])
+        return detect.RunResult(seed=seed, xml=xml, exit_code=0, tests=1, duration_s=0.1)
+
+    monkeypatch.setattr(detect, "run_suite", fake_run_suite)
+    rc = detect.main(
+        ["--runs", "2", "--seed-base", "0", "--gate", "--out", str(tmp_path / "o.json"), "--reports", str(tmp_path)]
+    )
+    assert rc == 2
+
+
+def test_main_gate_returns_two_on_incomplete(tmp_path, monkeypatch):
+    def fake_run_suite(target, seed, reports_dir, repeat=0, timeout=600, cwd=None):
+        cases = [("m", "t", "pass")] if seed % 2 else []
+        xml = _junit(reports_dir / f"flaky-detect-seed{seed}.xml", cases)
+        return detect.RunResult(seed=seed, xml=xml, exit_code=0, tests=1, duration_s=0.1)
+
+    monkeypatch.setattr(detect, "run_suite", fake_run_suite)
+    rc = detect.main(
+        ["--runs", "2", "--seed-base", "0", "--gate", "--out", str(tmp_path / "o.json"), "--reports", str(tmp_path)]
+    )
+    assert rc == 2
+
+
 def test_main_rejects_pytest_exit_code_error(tmp_path, monkeypatch):
     """Weryfikuje, że kod błędu wykonania pytest (np. 5=no tests, 2=interrupted) kończy się kodem 2."""
 
@@ -314,11 +406,11 @@ def test_main_rejects_invalid_timeout(tmp_path):
     assert rc == 2
 
 
-def test_classify_skip_plus_missing_is_flaky():
-    """Weryfikuje, że test obecny jako skip w jednym przebiegu, a brakujący w innym, jest flaky."""
+def test_classify_skip_plus_missing_is_incomplete():
+    """Weryfikuje, że test obecny jako skip w jednym przebiegu, a brakujący w innym, jest niekompletny."""
     runs = [{"m::t": "skip"}, {}]
     res = detect.classify(runs, [1000, 1001])
-    assert res["m::t"] == detect.VERDICT_FLAKY
+    assert res["m::t"] == detect.VERDICT_INCOMPLETE
     assert res.details["m::t"]["missing_seeds"] == [1001]
     assert res.details["m::t"]["skip_seeds"] == [1000]
 
