@@ -1,31 +1,31 @@
-# RB-runnery-testy: Runnery GitLab CI i parytet testów (etapy 1–4b)
+# RB-runnery-testy: Runnery GitLab CI i parytet testów (etapy 1–5)
 
 **Rola:** Administrator Platformy / Operator DevOps
 **Odniesienia:** Jira IC20-804; zgłoszenie #25 (migracja CI/CD), #428 (warstwa platformy, WP2)
 **Powiązane:** `RB-migracja-gitlab.md`, `.gitlab-ci.yml`, `ci/install-tools.sh`, `ci/guard.sh`
 
-> **Właściciel:** Administrator Platformy / Operator DevOps. **Ostatnia weryfikacja:** 2026-12-07.
+> **Właściciel:** Administrator Platformy / Operator DevOps. **Ostatnia weryfikacja:** 2026-12-09.
 > **Aktualizacja wymagana po:** każdym merge do `.gitlab-ci.yml`, zmianie obrazu runnera lub nowym runnerze.
 > **Źródło dowodowe:** pipeline `#9089` — `https://tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image/-/pipelines/9089`
 > (jeden przebieg `source=schedule`; nie dowodzi stabilności jobów 1–4b). Służy pi (#428) i agy (WP7).
 
-## 1. Inwentarz runnerów (dostępne dla projektu 62, online 2026-12-07)
+## 1. Inwentarz runnerów (dostępne dla projektu 62, inwentarz 2026-12-07; runner KVM — stan 2026-12-09)
 
 | id | Nazwa | Online | Rola (wg nazwy / obserwacji) |
 |---|---|---|---|
 | 1 | *(bez opisu)* | tak | — |
 | 3 | `tanuki-docker-r1` | tak | **docker** — obsłużył etapy 1–4b w `#9089` |
 | 6 | `ipcmc-cortex-r1` | tak | ogólny |
-| 7 | `ipcmc-cortex-builder` | tak | _[Niezweryfikowane]_ budowa (kandydat na etap 5a) |
-| 8 | `ipcmc-cortex-kvm` | tak | KVM (etap 5) — specyfikacja niżej |
+| 7 | `ipcmc-cortex-builder` | tak | joby 1–4b (#449); **nie** 5a |
+| 8 | `ipcmc-cortex-kvm` | tak | KVM (etap 5, #451) — specyfikacja niżej |
 
 > Tagi i możliwości runnerów przez API (`/projects/62/runners/:id`) są **niedostępne tokenem projektowym**
 > — poniższe pochodzi od właściciela infrastruktury (nie z niezależnej sondy API):
-> runner KVM: `tags: [kvm]`, kontener z `/dev/kvm`, **bez** `privileged`, **12 GB / 7 CPU**, **tylko `main`**,
-> współdzielony z buildami GUMed. **Nadal niezweryfikowane uruchomieniem:** `ipcmc-cortex-kvm` jest online,
-> ale nazwa i deklaracja nie są dowodem — etap 5 pozostaje **niepotwierdzony do czasu** przejścia joba
-> z `tags: [kvm]` oraz `ci/enable-kvm.sh` (sprawdzenie `/dev/kvm`) i `qemu-system-x86_64 --version`.
-> _[Niezweryfikowane]_ przypisanie `ipcmc-cortex-builder`→5a i `ipcmc-cortex-r1` (role z nazw).
+> runner KVM: `tags: [kvm]`, kontener z `/dev/kvm`, **bez** `privileged`, **24 vCPU / 64 GiB / 500 GB**,
+> **3 joby naraz po 14 GiB / 7 CPU**, **tylko chronione refy** (bez MR), współdzielony z buildami GUMed.
+> Etap 5 (#451) wdrożony; wymaga zielonego przebiegu `5 (general)` na chronionym refie (bramka G2).
+> `kvm-probe` (#445) sprawdza `/dev/kvm` i `qemu-system-x86_64 --version`.
+> _[Niezweryfikowane]_ `ipcmc-cortex-r1` (rola z nazwy).
 
 ## 2. Pierwszy realny pipeline `#9089` (2026-12-07, source=schedule, ref=main)
 
@@ -78,10 +78,10 @@ co default `ubuntu:24.04`; `observability` wymaga Dockera i **nie** jest odtwarz
 
 | Etap | Runner docelowy | Uwaga |
 |---|---|---|
-| 1–4b (lint/build/security/test/mutacje) | `tanuki-docker-r1` (docker) | działa po domknięciu braków pakietów |
-| 5 (integracja / budowa obrazu, KVM) | `ipcmc-cortex-kvm` (`tags: [kvm]`, tylko `main`) | wg właściciela: `/dev/kvm`, 12 GB / 7 CPU, bez `privileged`; **do potwierdzenia uruchomieniem** |
-| 5a (budowa bazy) | `ipcmc-cortex-builder` _[Niezweryfikowane]_ | artefakt bazy ≥6 GB (5a→5); rola z nazwy |
-| 6a/6b (benchmarki / efemeryczne) | OpenStack / efemeryczny | WP9/WP10 |
+| 1–4b (lint/build/security/test/mutacje) | `ipcmc-cortex-builder` (`tags: [image-build]`) | #449; shared runnery tanuki wyłączone dla projektu |
+| 5 (integracja / budowa obrazu, KVM) | `ipcmc-cortex-kvm` (`tags: [kvm]`, tylko chronione refy) | VM 250: 24 vCPU / 64 GiB / 500 GB, 3 joby po 14 GiB / 7 CPU, bez `privileged`; obraz 5a→5 przez `/ci-images` (bez artefaktów GitLaba) — #451 |
+| 5a (budowa bazy) | `ipcmc-cortex-kvm` (`build-base` w potoku podrzędnym #451) | obraz + `build/artifacts` + `image_date` do `/ci-images/wlb-golden-image/<id potoku>`; sprzątanie po 2 dniach |
+| 6a/6b (benchmarki / efemeryczne) | 6a: KVM (WP9); 6b: **Proxmox** (WP10, P4) | 6b **poza sprintem**; GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` |
 
 ## 6. Luki parytetu do zamknięcia (actionable)
 
