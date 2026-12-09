@@ -14,6 +14,15 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **WP5 (#25a): mostek statusów dual-run GitLab → GitHub + neutralny pipeline-id.** Nowy
+  `ci/gitlab_status_bridge.py` mapuje wynik pipeline'u GitLaba na GitHub commit status po SHA
+  (`context: dual-run/gitlab`, fail-closed dla `skipped`/`manual`/`canceled`); dla MR bierze
+  `diff_refs.head_sha`, nie merge-SHA. `ci/ci_gitlab.py` normalizuje pipeline/joby GitLaba do
+  kontraktu telemetrii i retry, a `ci/ci_context.py` + `ci/common.sh` dają neutralny
+  `WLB_CI_RUN_ID`/`ci_run_id` (bez wymuszania `GITHUB_RUN_ID`). `ci_telemetry.py` i
+  `ci_failures.py` przyjmują `--pipeline-id`/`--platform gitlab`. Workflow
+  `.github/workflows/dual-run-status.yml` jest **manualny** — aktywacja tokenu później.
+
 - **Etap 4b: mianownik mutacji nie pomija nieprzetestowanych mutantów (#340).** `ci/mutation_score.py`
   raportuje dwie metryki: `tested_percent` (killed / killed+unlisted+timeouts+unknown) i `total_percent`
   (dolicza `no_tests`). `no tests`, timeout i nieznany status są osobnymi błędami; `no tests` ma

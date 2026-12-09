@@ -29,6 +29,9 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from ci_context import context as ci_context
+from ci_gitlab import GitLab
+
 API = "https://api.github.com"
 SERVICE = "wlb-golden-image-ci"
 EXPORT_ATTEMPTS = 3  # przerwy 1 s, 2 s — kolektor chwilowo niedostępny nie gubi telemetrii przebiegu
@@ -74,6 +77,12 @@ class GitHub:
     def history(self, workflow_id: int, limit: int) -> list[dict]:
         runs = self.get(f"actions/workflows/{workflow_id}/runs?status=completed&per_page={limit}")["workflow_runs"]
         return [{"run": r, "jobs": self.jobs(r["id"], r.get("run_attempt", 1))} for r in runs]
+
+    def annotations(self, job: dict) -> list[dict]:
+        return self.fetch(f"{job['check_run_url']}/annotations", self.token) if job.get("check_run_url") else []
+
+    def latest_sha(self, ref: str) -> str:
+        return self.get(f"branches/{ref}")["commit"]["sha"]
 
 
 # --- konwersje ---------------------------------------------------------------------------------
@@ -438,17 +447,38 @@ def export_otlp(endpoint: str, headers_env: str, payloads: dict[str, dict], post
 
 def main(argv=None, gh: GitHub | None = None, post=http_json) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--run-id", type=int, required=True)
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
+    parser.add_argument("--run-id", type=int, help="alias zgodności; lepiej --pipeline-id")
+    parser.add_argument("--pipeline-id", type=int, help="neutralny identyfikator przebiegu")
+    parser.add_argument("--platform", choices=["github", "gitlab"], help="domyślnie wykrywana")
+    parser.add_argument("--project-id", default=os.environ.get("CI_PROJECT_ID", "62"))
+    parser.add_argument("--gitlab-url", default=os.environ.get("CI_API_V4_URL"))
     parser.add_argument("--attempt", type=int)
     parser.add_argument("--history", type=int, default=30, help="liczba przebiegów do trendu (0 = bez)")
     parser.add_argument("--out", type=Path, default=Path("build/ci-telemetry"))
     args = parser.parse_args(argv)
-    gh = gh or GitHub(args.repo, os.environ.get("GITHUB_TOKEN"))
 
-    run = gh.run(args.run_id)
-    jobs = gh.jobs(args.run_id, args.attempt or run.get("run_attempt", 1))
-    stats = job_stats(gh.history(run["workflow_id"], args.history)) if args.history else {}
+    ctx = ci_context()
+    platform = args.platform or ("github" if gh is not None else ctx.platform)
+    raw_id = args.pipeline_id or args.run_id or ctx.pipeline_id
+    if raw_id in ("", "local"):
+        parser.error("podaj --pipeline-id (albo ustaw WLB_CI_RUN_ID/CI_PIPELINE_ID)")
+    try:
+        run_id = int(raw_id)
+    except (TypeError, ValueError):
+        parser.error(f"pipeline-id nie jest liczbą: {raw_id}")
+    if platform == "gitlab":
+        provider = GitLab(args.gitlab_url, args.project_id)
+    elif gh is not None:
+        provider = gh
+    else:
+        if not args.repo:
+            parser.error("--repo jest wymagane dla GitHuba (albo GITHUB_REPOSITORY)")
+        provider = GitHub(args.repo, os.environ.get("GITHUB_TOKEN"))
+
+    run = provider.run(run_id)
+    jobs = provider.jobs(run_id, args.attempt or run.get("run_attempt", 1))
+    stats = job_stats(provider.history(run["workflow_id"], args.history)) if args.history else {}
     traces, trace_id = build_traces(run, jobs)
     metrics = build_metrics(run, jobs, stats)
     logs, jsonl = build_logs(run, jobs, trace_id)

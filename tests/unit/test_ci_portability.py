@@ -33,6 +33,7 @@ SHIM_FUNCS = (
     "ci_base_ref",
     "ci_ref_name",
     "ci_run_id",
+    "ci_sha",
     "ci_summary_file",
     "ci_clean_env",
     "ci_annotate",
