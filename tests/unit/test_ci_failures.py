@@ -134,3 +134,69 @@ def test_diagnose_bez_decyzji_i_bez_bledow(capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "Błąd testu lub narzędzia" in out and "Automatyczne ponowienie" not in out
     assert "Brak nieudanych jobów." in cf.report({"id": 1}, [], None)
+
+
+# --- WP5: neutralny pipeline-id i adapter GitLaba ------------------------------------------------
+
+
+class FakeGitLabFailures:
+    def __init__(self):
+        self.retried = []
+
+    def run(self, pipeline_id):
+        return {**RUN, "id": pipeline_id, "workflow_id": "62", "head_branch": "main"}
+
+    def jobs(self, pipeline_id, attempt):
+        return [
+            {
+                **INFRA,
+                "conclusion": "failure",
+                "failure_reason": "runner_system_failure",
+                "check_run_url": None,
+            }
+        ]
+
+    def annotations(self, job):
+        return []
+
+    def latest_sha(self, ref):
+        assert ref == "main"
+        return "abc"
+
+    def retry_failed(self, pipeline_id):
+        self.retried.append(pipeline_id)
+
+
+def test_main_gitlab_pipeline_id_and_retry(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    fake = FakeGitLabFailures()
+    monkeypatch.setattr(cf, "GitLab", lambda *a, **k: fake)
+    assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "9232"], gh=fake) == 0
+    assert fake.retried == [9232]
+    out = capsys.readouterr().out
+    assert "Automatyczne ponowienie: TAK" in out
+
+
+def test_main_neutral_pipeline_id_from_env(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setenv("WLB_CI_RUN_ID", "77")
+    gh = FakeGitHub([TEST])
+    assert cf.main(["diagnose", "--repo", "o/r"], gh=gh) == 0
+    assert "Błąd testu lub narzędzia" in capsys.readouterr().out
+
+
+def test_allow_failure_job_is_not_real_failure():
+    allowed = {**TEST, "allow_failure": True}
+    assert cf.classify_job(allowed, [], "failure") is None
+
+
+def test_retry_with_pipeline_id_uses_run_id_in_url():
+    gh = FakeGitHub([INFRA, GATE])
+    assert cf.main(["retry", "--repo", "o/r", "--pipeline-id", "9232", "--platform", "github"], gh=gh) == 0
+    assert gh.posted == [f"{cf.API}/repos/o/r/actions/runs/9232/rerun-failed-jobs"]
+
+
+def test_non_numeric_pipeline_id_is_parser_error(monkeypatch):
+    monkeypatch.setenv("WLB_CI_RUN_ID", "abc")
+    with pytest.raises(SystemExit):
+        cf.main(["diagnose", "--repo", "o/r"], gh=FakeGitHub([TEST]))

@@ -410,3 +410,50 @@ def test_otlp_semantyka_czasy_korelacja_severity():
     for r in lbody["resourceLogs"][0]["scopeLogs"][0]["logRecords"]:
         assert 1 <= r["severityNumber"] <= 24
         assert r["spanId"] in span_ids  # log skorelowany ze spanem śladu
+
+
+# --- WP5: neutralny pipeline-id i adapter GitLaba ------------------------------------------------
+
+
+class FakeGitLabTelemetry:
+    def __init__(self, *args, **kwargs):
+        self.calls = []
+
+    def run(self, pipeline_id):
+        self.calls.append(("run", pipeline_id))
+        return {**RUN, "id": pipeline_id, "workflow_id": "62"}
+
+    def jobs(self, pipeline_id, attempt):
+        self.calls.append(("jobs", pipeline_id, attempt))
+        return JOBS
+
+    def history(self, workflow_id, limit):
+        self.calls.append(("history", workflow_id, limit))
+        return history()
+
+
+def test_main_neutral_pipeline_id_from_env(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    monkeypatch.setenv("WLB_CI_RUN_ID", "77")
+    gh = FakeGitHub()
+    assert ct.main(["--repo", "r", "--history", "0", "--out", str(tmp_path)], gh=gh) == 0
+    assert ("jobs", 77, 1) in gh.calls
+    assert "Telemetria CI" in capsys.readouterr().out
+
+
+def test_main_gitlab_provider_uses_pipeline_id(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    fake = FakeGitLabTelemetry()
+    monkeypatch.setattr(ct, "GitLab", lambda *a, **k: fake)
+    assert ct.main(["--platform", "gitlab", "--pipeline-id", "9232", "--history", "0", "--out", str(tmp_path)]) == 0
+    assert ("run", 9232) in fake.calls
+    assert ("jobs", 9232, 1) in fake.calls
+    assert "Telemetria CI" in capsys.readouterr().out
+
+
+def test_non_numeric_pipeline_id_is_parser_error(monkeypatch, tmp_path):
+    monkeypatch.setenv("WLB_CI_RUN_ID", "abc")
+    with pytest.raises(SystemExit):
+        ct.main(["--repo", "r", "--out", str(tmp_path)], gh=FakeGitHub())
