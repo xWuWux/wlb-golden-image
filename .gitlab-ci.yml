@@ -17,6 +17,8 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "web"'
+    # Uruchomienie przez API (np. glab/skrypty, test etapu 5 na chronionej gałęzi) = jak „Run pipeline”.
+    - if: '$CI_PIPELINE_SOURCE == "api"'
 
 stages:
   - przygotowanie
@@ -58,6 +60,8 @@ default:
     case "$CI_PIPELINE_SOURCE" in
       merge_request_event) export EVENT=pull_request ;;
       schedule) export EVENT=schedule ;;
+      # ręczne uruchomienie (UI „Run pipeline” albo API) = workflow_dispatch: pełny build, image=true
+      web | api) export EVENT=workflow_dispatch ;;
       *) export EVENT=push ;;
     esac
   - export BASE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
