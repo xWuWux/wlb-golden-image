@@ -266,6 +266,7 @@ etap-5:
 # VM; /workspace zostaje). Tylko po zielonym etapie 5 i tylko gdy zmienił się obraz (image=true) —
 # zmiany samej dokumentacji nie przebudowują Laboratoriów. Token: zmienna grupy ip_cmc
 # IPCMC_INFRA_TRIGGER_TOKEN (chroniona, maskowana; pozwala tylko uruchomić pipeline main infry).
+# Projekt 3 = ip_cmc/infrastructure (numer jak w sync.sh mirrora).
 # Zastępuje wywołanie z synchronizacji mirrora (ip_cmc/wlb-golden-image-mirror-control, sync.sh).
 powiadom-infrastrukture:
   stage: integracja
@@ -286,5 +287,5 @@ powiadom-infrastrukture:
         --form token="$IPCMC_INFRA_TRIGGER_TOKEN" --form ref=main \
         --form "variables[WLB_DEV_AUTO]=true" \
         --form "variables[WLB_DEV_REASON]=wlb-golden-image@${CI_COMMIT_SHORT_SHA}" \
-        "${CI_API_V4_URL}/projects/ip_cmc%2Finfrastructure/trigger/pipeline" --output /dev/null
+        "${CI_API_V4_URL}/projects/3/trigger/pipeline" --output /dev/null
       echo "Main ${CI_COMMIT_SHORT_SHA}: uruchomiono wlb_dev_update w ip_cmc/infrastructure."
