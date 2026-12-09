@@ -41,13 +41,24 @@ in_env() {
   [ "$output" = feat/x ]
 }
 
-@test "ci_run_id: GitHub / GitLab / local" {
+@test "ci_run_id: neutralny WLB_CI_RUN_ID > GitHub > GitLab > local" {
+  in_env WLB_CI_RUN_ID=333 GITHUB_RUN_ID=111 CI_PIPELINE_ID=222 -- 'ci_run_id'
+  [ "$output" = 333 ]
   in_env GITHUB_RUN_ID=111 -- 'ci_run_id'
   [ "$output" = 111 ]
   in_env CI_PIPELINE_ID=222 -- 'ci_run_id'
   [ "$output" = 222 ]
   in_env -- 'ci_run_id'
   [ "$output" = local ]
+}
+
+@test "ci_sha: neutralny WLB_CI_SHA > GitHub > GitLab" {
+  in_env WLB_CI_SHA=aaa GITHUB_SHA=bbb CI_COMMIT_SHA=ccc -- 'ci_sha'
+  [ "$output" = aaa ]
+  in_env GITHUB_SHA=bbb -- 'ci_sha'
+  [ "$output" = bbb ]
+  in_env CI_COMMIT_SHA=ccc -- 'ci_sha'
+  [ "$output" = ccc ]
 }
 
 @test "ci_diff_base: GitHub origin/<base>, GitLab MR SHA, nadpisanie" {
@@ -109,4 +120,14 @@ in_env() {
   grep -q tresc "$f"
   in_env -- 'printf "tresc\n" | summary'
   [ "$output" = tresc ]
+}
+
+@test "ci-context.sh: neutralny WLB_CI_RUN_ID i platforma" {
+  run env -i PATH="$PATH" HOME="$HOME" WLB_CI_RUN_ID=333 WLB_CI_SHA=aaa WLB_CI_REF=main \
+    bash -c "cd '$REPO_ROOT' && ci/ci-context.sh"
+  [ "$status" -eq 0 ]
+  [[ $output == *"platform=local"* ]]
+  [[ $output == *"run_id=333"* ]]
+  [[ $output == *"sha=aaa"* ]]
+  [[ $output == *"ref=main"* ]]
 }
