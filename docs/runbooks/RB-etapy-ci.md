@@ -131,7 +131,7 @@ outputy przez `artifacts:reports:dotenv` (job `changes`).
 | 3 Security | job `security`; SARIF → `artifacts:reports:sast` | **jest**; raport SAST do dołożenia |
 | 3r Code scanning | brak osobnego joba; `artifacts:reports:sast` → widget MR / Vulnerability Report | `[Niezweryfikowane]` — na **Free** prezentacja ograniczona (dashboard/Vulnerability Report = Ultimate); artefakt powstaje |
 | 3.5 Kontrakty obrazu | job `observability` | **jest** (#436) |
-| 4 Unit | job `unit` — **wymaga `image: ubuntu:26.04`** (obecnie `24.04` → brak `kcov`, przyczyna #9089) | **jest**, obraz do zmiany |
+| 4 Unit | job `unit` — `image: ubuntu:26.04` **ustawione** (kcov); bieżący bloker: `kcov` ptrace-attach w kontenerze | **jest** (26.04); pozostaje config runnera |
 | 4b Mutacje | job `mutation` (`image: ubuntu:26.04`) | **jest** (#436) |
 | 4c Flaky | job z `rules` (manual/schedule/label) + `allow_failure: true` (= `continue-on-error`) | do przeniesienia |
 | 4d Modele formalne | job z instalacją Lean + `rules:changes` | do przeniesienia |
@@ -178,6 +178,6 @@ outputy przez `artifacts:reports:dotenv` (job `changes`).
 | egres HTTPS | 0, 1–3, 5 | źródła komponentów + narzędzia |
 
 **Reprodukcja lokalna:** `gitlab-ci-local` odtwarza **część** jobów (`changes`/`lint`) na obrazie
-z `.gitlab-ci.yml`; po zmianie `unit`/`mutation` na `ubuntu:26.04` trzeba ustawić `image` job-level,
+z `.gitlab-ci.yml`; `unit`/`mutation` mają `image: ubuntu:26.04` (job-level),
 a `observability` wymaga Dockera i bez niego nie jest odtwarzany. To **pętla diagnostyczna, nie dowód
 parytetu** — patrz `RB-runnery-testy.md` (luki: `sudo`, `openssh-client`, `kcov`/26.04, `jq`/`openssl`/`psmisc`, CA bundle, Docker).
