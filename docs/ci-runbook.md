@@ -177,6 +177,11 @@ który sam ponawia pobieranie (`curl --retry-all-errors`) i sprawdza sumy SHA-25
 3. Jeśli awaria dotyczy ciągle tego samego kroku, oznacz go jako problem do zbadania (issue)
    i dopisz obejście do przewodnika.
 
+> **Uwaga o nazwie „INFRA-75”:** to **nie** ticket Jira i **nie** nazwa kodu — skrót z planu WP4
+> oznaczający właśnie kategorię `infra` („INFRA” w `ci/ci_failures.py`, ponowienie w
+> `.github/workflows/ci-retry.yml`). Kody 124/137 zwraca `ci/guard.sh` (timeout/OOM), więc nie są
+> identyfikatorem ticketu.
+
 ## cancelled
 
 **Anulowane.** Nowszy commit w PR przerwał poprzedni przebieg (`cancel-in-progress`) albo ktoś
