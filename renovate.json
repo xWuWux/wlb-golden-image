@@ -18,13 +18,15 @@
       "description": "Grupa narzedzi CI (odpowiednik Dependabot groups: ci-tools).",
       "matchManagers": ["pip_requirements"],
       "matchFileNames": ["ci/requirements-*.in"],
-      "groupName": "ci-tools"
+      "groupName": "ci-tools",
+      "minimumReleaseAge": "7 days"
     },
     {
       "description": "jupyterhub: major wchodzi razem ze zmiana TLJH w obrazie, nie osobno w CI (jak dependabot.yml ignore).",
       "matchPackageNames": ["jupyterhub"],
       "matchUpdateTypes": ["major"],
-      "enabled": false
+      "enabled": false,
+      "minimumReleaseAge": "7 days"
     }
   ]
 }
