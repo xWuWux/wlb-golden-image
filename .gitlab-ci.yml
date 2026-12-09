@@ -25,6 +25,7 @@ stages:
   - security
   - test
   - mutacje
+  - integracja
 
 variables:
   GIT_DEPTH: "0" # pełna historia — gitleaks (baza..HEAD) i ci/changes.sh potrzebują bazy
@@ -203,3 +204,41 @@ kvm-probe:
     - ci/enable-kvm.sh || echo "enable-kvm.sh pominięte/nieudane (sudo/udevd w kontenerze) — /dev/kvm już r/w"
     - qemu-system-x86_64 --version
     - echo "KVM probe OK — runner $CI_RUNNER_DESCRIPTION"
+
+# Etap 5 (5a budowa bazy + 5 integracja per wariant, KVM). Warianty zależą od ci/changes.sh,
+# a `rules:` GitLaba nie widzą changes.env — więc potok podrzędny generuje ci/gitlab_stage5.py.
+# Runner `kvm` (ipcmc-cortex-kvm) przyjmuje tylko chronione refy: etap 5 biegnie na `main`
+# (i ręcznie na chronionych gałęziach), nie w MR. Obraz 5a→5 przez /ci-images na runnerze.
+.etap5_rules:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+
+etap-5-plan:
+  extends: .etap5_rules
+  stage: integracja
+  needs: [changes]
+  image: python:3.12-alpine
+  cache: []
+  before_script: []
+  script:
+    - python3 ci/gitlab_stage5.py > stage5.yml
+    - cat stage5.yml
+  artifacts:
+    paths: [stage5.yml]
+    expire_in: 7 days
+
+etap-5:
+  extends: .etap5_rules
+  stage: integracja
+  needs: [etap-5-plan, lint, unit]
+  inherit:
+    default: false
+  variables:
+    PARENT_PIPELINE_ID: $CI_PIPELINE_ID
+  trigger:
+    include:
+      - artifact: stage5.yml
+        job: etap-5-plan
+    strategy: depend
