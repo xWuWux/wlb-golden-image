@@ -46,12 +46,16 @@ ci_base_ref() { # gałąź docelowa PR/MR (bez prefiksu origin/), albo pusto
   printf '%s' "${WLB_BASE_REF:-${GITHUB_BASE_REF:-${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}}}"
 }
 
-ci_ref_name() { # nazwa gałęzi/tagu bieżącego refa, albo pusto
-  printf '%s' "${GITHUB_REF_NAME:-${CI_COMMIT_REF_NAME:-}}"
+ci_ref_name() { # nazwa gałęzi/tagu bieżącego refa, albo pusto (WLB_CI_REF ma pierwszeństwo)
+  printf '%s' "${WLB_CI_REF:-${GITHUB_REF_NAME:-${CI_COMMIT_REF_NAME:-}}}"
 }
 
-ci_run_id() { # identyfikator przebiegu CI, albo "local"
-  printf '%s' "${GITHUB_RUN_ID:-${CI_PIPELINE_ID:-local}}"
+ci_run_id() { # identyfikator przebiegu CI, albo "local" (WLB_CI_RUN_ID ma pierwszeństwo)
+  printf '%s' "${WLB_CI_RUN_ID:-${GITHUB_RUN_ID:-${CI_PIPELINE_ID:-local}}}"
+}
+
+ci_sha() { # SHA commita, albo pusto (neutralne WLB_CI_SHA ma pierwszeństwo)
+  printf '%s' "${WLB_CI_SHA:-${GITHUB_SHA:-${CI_COMMIT_SHA:-}}}"
 }
 
 ci_summary_file() { # ścieżka pliku podsumowania joba (GitHub), albo pusto
