@@ -113,7 +113,8 @@ security:
     # publikujemy tylko zsanityzowane build/code-scanning/*.sarif + manifest, nie surowe build/sca/*.sarif.
     - |
       ci/guard.sh --name "3. Security" --timeout 20m --memory auto -- ci/security.sh || sec_rc=$?
-      ci/guard.sh --name "3. Raporty SARIF" --timeout 5m --memory auto -- python3 ci/sarif_report.py prepare --sca-dir build/sca --out-dir build/code-scanning || true
+      ci/guard.sh --name "3. Raporty SARIF" --timeout 5m --memory auto -- \
+        python3 ci/sarif_report.py prepare --sca-dir build/sca --out-dir build/code-scanning || true
       exit "${sec_rc:-0}"
   artifacts:
     name: code-scanning-sarif
