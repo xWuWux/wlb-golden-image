@@ -3,7 +3,7 @@
 **Rola:** Administrator Platformy / Operator DevOps + właściciel migracji (decyzje G/D)
 **Odniesienia:** Jira IC20-804 (epik IC20-575); zgłoszenie #25 (CI/CD)
 **Powiązane:** `RB-migracja-gitlab.md` (kod/issues), `RB-etapy-ci.md` + `RB-runnery-testy.md` (parytet), `migracja-issues/`
-**Ostatnia weryfikacja stanu:** 2026-12-08. **Aktualizować po:** każdym domkniętym WP lub decyzji D.
+**Ostatnia weryfikacja stanu:** 2026-12-09. **Aktualizować po:** każdym domkniętym WP lub decyzji D.
 
 > **Cel (stan docelowy):** `tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image` staje się **źródłem prawdy** —
 > kod, **zgłoszenia i MR** trafiają na GitLab; mirror GitHub→GitLab **wyłączony**; GitHub archiwalny
@@ -12,23 +12,27 @@
 
 ---
 
-## 1. Stan na 2026-12-08 (zweryfikowany)
+## 1. Stan na 2026-12-09 (zweryfikowany)
 
-- **Kod:** zmigrowany; `main` identyczny GitHub↔GitLab (`e555fea`). Mirror `mirror-control`: jednokierunkowy
-  **force-push GitHub→GitLab co 30 min** (token wygasa 2027-11-04). Gałęzie zsynchronizowane (GL ma dodatkowo
-  `mirror-archive/`).
+- **Kod:** zmigrowany; GitHub `main` = `b057f19`, GitLab `main` = `742b5f0` (mirror dogania co 30 min).
+  Mirror `mirror-control`: jednokierunkowy **force-push GitHub→GitLab co 30 min** (token wygasa 2027-11-04).
+  Gałęzie zsynchronizowane (GL ma dodatkowo `mirror-archive/`).
 - **CI na projekcie 62:** włączone (`builds_access_level=enabled`, `auto_devops=false`); pipeline'y biegają na push.
   Etapy **1–4b: ✅ ZIELONE na GitLab main** (pipeline `#9232`, sha `ea0331d`, runner `ipcmc-cortex-builder`):
   `changes`/`lint`/`build-check`/`security`/`unit`/`mutation`/`observability` (+ `observability-vnc`/`observability-wazuh`).
   **#449** przeniósł joby na runner IP_CMC (`tags:[image-build]`; shared runnery tanuki wyłączone dla projektu) i
   tym samym rozwiązał `unit` (ptrace), `security` (cache venv) oraz `observability` #17/#106 (split bez Dockera).
   **Zrobione na main:** `unit`/`mutation` `image: ubuntu:26.04`; `before_script` z `openssh-client`/`jq`/`openssl`/`psmisc`;
-  guard `sudo` (#441). Etapy **5–6:** jeszcze **nie przeniesione** do `.gitlab-ci.yml`.
-- **Runner KVM:** `ipcmc-cortex-kvm` online (wg właściciela: `tags:[kvm]`, `/dev/kvm`, 12 GB/7 CPU, tylko `main`,
-  bez `privileged`); **potwierdzenie uruchomieniem** — PR #445 (`kvm-probe`).
+  guard `sudo` (#441). **Etap 5: ✅ wdrożony (#451)** — `etap-5-plan`/`etap-5` generują potok podrzędny
+  (`ci/gitlab_stage5.py`): `build-base` (5a) + `integration:<flavor>`; obraz 5a→5 przez `/ci-images`
+  na runnerze, **nie przez artefakty GitLaba**; tylko chronione refy. **6a/6b:** poza pierwszym cutoverem;
+  6b = **Proxmox** (WP10, P4, poza sprintem).
+- **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): `tags:[kvm]`, `/dev/kvm`, **24 vCPU / 64 GiB / 500 GB**,
+  **3 joby naraz po 14 GiB / 7 CPU**, tylko chronione refy (bez MR); bez `privileged`. Etap 5 (#451);
+  `kvm-probe` #445.
 - **Zgłoszenia:** narzędzie `migracja-issues/` gotowe i przepilotowane (3/166, usunięte); tanuki ma **0 issues**,
   scaffolding **33 labele + 3 milestone** założony. Snapshot: 166 issues (114/52), 327 komentarzy.
-- **Scalone (main `e555fea`):** #427/#433/#434/#437/#438/#440 (docs), #439/#441/#442 (shim/portability/classify-skip), #447 (korekty docs), #443 (#340 mutation). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #444 (#288 DR, draft), #445 (probe KVM), #446 (ten plan), #449 (`ci/sondy-bez-dockera` #17/#106 bez Dockera — praca zespołu, ocalona z tanuki MR !1).
+- **Scalone (main `b057f19`):** #427/#433/#434/#437/#438/#440 (docs), #439/#441/#442 (shim/portability/classify-skip), #447 (korekty docs), #443 (#340 mutation), **#451** (etap 5 GitLab). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #444 (#288 DR, draft), #445 (probe KVM), #446 (ten plan), #449 (`ci/sondy-bez-dockera` #17/#106 bez Dockera — praca zespołu, ocalona z tanuki MR !1).
 
 ---
 
@@ -42,24 +46,32 @@ Doprowadzić `.gitlab-ci.yml` (etapy 1–4b) do zielonego i stabilnego. Blokery 
   ≥3 kolejne przebiegi na `main` + ≥3 MR, bez flakowania.
 
 ### WP-B — Parytet CI 5–6  *(bramka G2)*
-Przenieść do `.gitlab-ci.yml` brakujące joby (dziś tylko 1–4b):
-- **5a/5 (KVM):** `build-base` + `integration` (matrix flavorów, `parallel:matrix`), `tags:[kvm]`,
-  `needs`+`artifacts` (obraz 5a→5). **Prereq:** zielony `kvm-probe` (#445).
+Joby 1–4b są; etap 5 wdrożony w #451. Do domknięcia zostają 4c/4d/3r i bramka:
+- **5a/5 (KVM): ✅ #451.** `ci/gitlab_stage5.py` generuje potok podrzędny z flag `ci/changes.sh`:
+  `build-base` (5a) + `integration:<flavor>` (`general` zawsze, reszta wg flag). `tags:[kvm]`,
+  `needs:[build-base]`; obraz 5a→5 idzie przez `/ci-images/wlb-golden-image/<id potoku nadrzędnego>`
+  na runnerze, **nie przez artefakty GitLaba** (sprzątanie po 2 dniach). Tylko chronione refy (nie MR).
+  Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB, 3 joby po 14 GiB / 7 CPU.
+  **Prereq:** zielony `kvm-probe` (#445).
 - **4d (Lean):** `formal-logic` — instalacja Lean + `rules:changes`.
 - **4c (flaky):** job `rules`(manual/schedule/label) + `allow_failure:true`.
 - **3r (Code scanning):** `artifacts:reports:sast` (semgrep/checkov). `[Niezweryfikowane]` zakres na GitLab **Free**
   (Vulnerability Report/Security Dashboard = Ultimate; artefakt powstaje).
 - **ready:** brak odpowiednika `needs(results)` → zastępuje status całego pipeline'u.
-- **6a/6b:** decyzja D3 (zakres) — plan sprintu wyłącza efemeryczny 6b; 6a/6b po cutoverze dopuszczalne.
-- **Gate G2:** 5 (general) zielony na `main`; 4c/4d/3r obecne i zielone w swoim trybie.
+- **6a/6b:** 6b = **Proxmox** (WP10, P4) — **poza sprintem** i poza pierwszym cutoverem; GUMed
+  **nie ma OpenStacka**, więc wariant OpenStack i zmienne `OPENSTACK_*`/`OS_*` nie są potrzebne.
+  6a (WP9) opcjonalnie po cutoverze.
+- **Gate G2:** 5 (general) zielony na `main` (po #451); 4c/4d/3r obecne i zielone w swoim trybie.
 
 ### WP-C — Infrastruktura i sekrety  *(bramka G2a)*
-- **Zmienne CI/CD (GitLab → Settings → CI/CD → Variables):** odtworzyć 2 masked
-  (`OPENSTACK_CLOUDS_YAML`, `OTEL_EXPORTER_OTLP_HEADERS`) + 9 zwykłych (`OPENSTACK_EPHEMERAL`,
-  `OPENSTACK_RUNNER`, `OS_CLOUD`, `OS_TEST_FLAVOR`, `OS_TEST_NETWORK`, `OTEL_EXPORTER_OTLP_ENDPOINT`,
-  `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`, `WLB_LYNIS_GATING`).
-- **Protected branches/tags:** `main` protected; reguły tagów (kto wyzwala 5–6); rola OpenBao dla tagów `[Niezweryfikowane]`.
-- **Runner KVM:** config potwierdzony (`cap_add`/seccomp — zależne od decyzji §3 pkt 1).
+- **Zmienne CI/CD (GitLab → Settings → CI/CD → Variables):** 1 masked (`OTEL_EXPORTER_OTLP_HEADERS`)
+  + 4 zwykłe (`OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`,
+  `WLB_LYNIS_GATING`). **Bez OpenStacka:** GUMed nie ma OpenStacka, więc `OPENSTACK_CLOUDS_YAML`,
+  `OPENSTACK_*` i `OS_*` nie są potrzebne — nie tworzyć ich.
+- **Protected branches/tags:** `main` protected; reguły tagów (kto wyzwala 5 — tylko chronione refy;
+  6a/6b poza sprintem); rola OpenBao dla tagów `[Niezweryfikowane]`.
+- **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB; 3 joby po 14 GiB / 7 CPU;
+  `tags:[kvm]`, `/dev/kvm` r/w, tylko chronione refy; bez `privileged`.
 - **Mostek statusów SHA mirror↔GitHub (WP5):** opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).
 
 ### WP-D — Walidacja dual-run  *(bramka G3 = go/no-go)*
@@ -96,7 +108,7 @@ Przenieść do `.gitlab-ci.yml` brakujące joby (dziś tylko 1–4b):
 |---|---|---|
 | D1 | Gdzie code review po cutoverze | **MR w GitLabie** (docelowo) — deweloperzy przełączają remote; vs utrzymanie PR GitHub do ostatniego dnia |
 | D2 | Zakres migracji danych | tylko **issues** (+labele/milestone) — pewne; **MR/historia dyskusji** i **Projects/Board** — opcjonalne, pracochłonne |
-| D3 | 6a/6b w cutoverze | plan: 6b efemeryczny **poza** pierwszym cutoverem (runner OpenStack + sekrety); 6a opcjonalnie |
+| D3 | 6a/6b w cutoverze | 6b = **Proxmox** (WP10, P4) — **poza sprintem** i poza pierwszym cutoverem; GUMed nie ma OpenStacka, więc wariant OpenStack i sekrety `OPENSTACK_*` nie dotyczą cutoveru. 6a opcjonalnie (WP9). |
 | D4 | Los GitHuba po cutoverze | **archiwum/read-only** vs **lustro odwrotne GitLab→GitHub** (ciągłość, wymaga egresu i tokenu) |
 | D5 | Point of no return | potwierdzić, że krok §5.7 (przełączenie bramki) = moment nieodwracalny; owner sign-off przed nim |
 | D-U / D-O | jak w §3 | ptrace runnera; docker w 3.5 |
@@ -142,7 +154,8 @@ Przenieść do `.gitlab-ci.yml` brakujące joby (dziś tylko 1–4b):
   bramek; issues utworzone na GitLab zostają. Dlatego §5.7 jest **punktem bez powrotu** — poprzedzony owner sign-off (D5).
 
 ## 8. Ryzyka
-- **Runner KVM współdzielony** — `cap_add`/pojemność wpływają na inne buildy GUMed (D-U).
+- **Runner KVM współdzielony** — pojemność (24 vCPU / 64 GiB; 3 joby) wpływa na inne buildy GUMed;
+  etap 5 działa tylko na chronionych refach.
 - **GitLab Free** — brak Security Dashboard (SAST), `workflow_run`, Code Scanning 1:1 (3r/WP5 wymagają zamienników).
 - **Rozjazd** — praca na GitHub po freeze nadpisałaby się do kroku §5.4; po nim już nie dociera do GitLaba.
 - **Cross-ref issues** — `#N`→`!IID`; narzędzie obsługuje (markery), ale snapshot trzeba odświeżyć w §5.5.
@@ -151,8 +164,8 @@ Przenieść do `.gitlab-ci.yml` brakujące joby (dziś tylko 1–4b):
 ## 9. Checklist (skrócony)
 ```
 [ ] G1  1–4b zielone i stabilne (unit/security/observability rozwiązane — §3)
-[ ] G2  5 (general, KVM) zielony; 4c/4d/3r obecne; kvm-probe #445 zielony
-[ ] G2a Variables (2+9), protected main/tagi, runner KVM config
+[ ] G2  5 (general, KVM) zielony po #451; 4c/4d/3r obecne; kvm-probe #445 zielony
+[ ] G2a Variables (1+4, bez OpenStacka), protected main/refy, runner KVM (24 vCPU/64 GiB/3 joby)
 [ ] G3  macierz parytetu 18 wpisów (ci/dual_run_parity.py) == Actions; dual-run 4 tyg / 20 MR; owner sign-off
 [ ] D1–D5, D-U, D-O zamknięte
 [ ] X.1 freeze GitHub ogłoszony

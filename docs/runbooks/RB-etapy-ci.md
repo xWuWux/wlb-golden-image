@@ -94,21 +94,33 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 - **Co robi:** buduje bazowy golden image (Packer + Ansible, QEMU/KVM). Tylko gdy `image=true`.
 - **Co sprawdza:** że obraz bazowy się buduje; wylicza `IMAGE_DATE` (output joba — matrix 5 i 6 MUSZĄ użyć tej samej daty).
 - **Czego wymaga:** **`/dev/kvm`** (`ci/enable-kvm.sh`); **QEMU** (`qemu-system-x86 qemu-utils cloud-image-utils genisoimage`, apt `sudo`); grupy `lint security`; **dużo miejsca na dysku** (job zwalnia preinstal runnera); env `IMAGE_VERSION`, `IMAGE_DATE`; limit 90 min. Wynik: artefakt `output/` (obraz) + `build/artifacts/` (locki/SBOM).
+- **Przenośność (GitLab #451):** `build-base` jest jobem **potoku podrzędnego** generowanego przez
+  `ci/gitlab_stage5.py` (`etap-5-plan` → `etap-5`, `strategy: depend`). Obraz, `build/artifacts` i
+  `image_date` trafiają do `/ci-images/wlb-golden-image/<id potoku nadrzędnego>` na runnerze `kvm`
+  (sprzątane po 2 dniach), a **nie** do artefaktów GitLaba. Tylko chronione refy; nie w MR.
 
 ## 5. Integracja (`matrix.flavor`) — `ci/integration.sh`
 - **Co robi:** testy integracyjne i migracji na **prawdziwym obrazie** (per flavor; `general` zawsze gdy `image=true`, reszta opt‑in). Nie na każdym PR (koszt, #86).
 - **Co sprawdza:** (1) budowa, (2) VM z cloud-init + kryteria MVP, (3) migracja na istniejącym dysku (konta/UID/pliki/baza huba), (4) obserwowalność: zdarzenia → SIEM (rsyslog → odbiornik, dekodery/reguły Wazuh), (5) dryf `envs/*.lock`, (6) utwardzenie (Lynis; `WLB_LYNIS_GATING`), (7) SCA pakietów obrazu (raport).
 - **Czego wymaga:** `/dev/kvm`; QEMU; grupy `lint security e2e` (Playwright/Chromium do E2E pulpitu #206); artefakty z 5a (`image-*`, `build-artifacts`); miejsce na dysku; env `IMAGE_VERSION`/`IMAGE_DATE`/`REUSE_IMAGE=1`/`WLB_FLAVOR`/`WLB_BUILD_*`/`WLB_LYNIS_*`/`WLB_CHANNEL_*`; limit 180 min.
+- **Przenośność (GitLab #451):** warianty wybiera `ci/gitlab_stage5.py` z flag `ci/changes.sh`
+  (`general` zawsze, `radiologia`/`memory`/`histologia`/`pediatria` wg flag), bo `rules:` GitLaba
+  nie widzą `changes.env`. Joby `integration:<flavor>` dostają obraz z `/ci-images/...`, nie przez
+  `artifacts:`. Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB, 3 joby po 14 GiB / 7 CPU;
+  **tylko chronione refy**.
 
 ## 6a. Benchmarki wydajności — `ci/perf.sh`
 - **Co robi:** benchmarki zbudowanego obrazu względem `ci/perf-budget.env`. Opt‑in (`perf=true`).
 - **Co sprawdza:** metryki vs budżet (`PERF_ENFORCE=0` → tylko raport; błędy pomiaru blokują); boot ×`PERF_BOOT_REPEAT`, pomiary ×`PERF_REPEAT`; weryfikacja sha256 obrazu.
 - **Czego wymaga:** `/dev/kvm`; QEMU; artefakt obrazu z 5a; limit 60 min.
 
-## 6b. Wdrożenie tymczasowe (OpenStack) — `ci/ephemeral-openstack.sh`
-- **Co robi:** tymczasowo wdraża obraz w projekcie testowym OpenStack i sprawdza kryteria akceptacji na realnej chmurze; sprząta wszystko (także po błędzie). Opt‑in: `ephemeral=true` **i** `vars.OPENSTACK_EPHEMERAL=true`.
-- **Co sprawdza:** cloud-init z metadanych, Neutron/Cinder, kryteria akceptacji na VM w chmurze.
-- **Czego wymaga:** `python-openstackclient`; **sekret `OPENSTACK_CLOUDS_YAML`** (→ `~/.config/openstack/clouds.yaml`); `OS_CLOUD`, `OS_TEST_FLAVOR`, `OS_TEST_NETWORK` (opcj. `OS_TEST_SSH_HOST`); **runner z łącznością do sieci testowej** (zwykle self‑hosted w sieci GUMed); `environment: openstack-test`; limit 90 min.
+## 6b. Wdrożenie tymczasowe (Proxmox) — poza sprintem (WP10, P4)
+- **Stan:** **poza sprintem** (WP10, P4). GUMed **nie ma OpenStacka**, więc wariant
+  `ci/ephemeral-openstack.sh` i zmienne `OPENSTACK_*`/`OS_*` są **niepotrzebne** — nie konfigurujemy ich.
+- **Cel:** wdrożenie tymczasowe obrazu na **Proxmoxie** i sprawdzenie kryteriów akceptacji na VM;
+  implementacji w repo jeszcze nie ma.
+- **W repo:** pozostaje wariant OpenStack (`ci/ephemeral-openstack.sh` i job GitHub Actions), ale
+  jest nieużywany w GUMed.
 
 ## Gotowe do code review — `ci/ready.sh`
 - **Co robi:** końcowa bramka agregująca wyniki jobów (wymagany status check dla main).
@@ -119,9 +131,10 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 
 ## Mapowanie na GitLab CI (odpowiednik 1:1 dla migracji)
 
-Stan `.gitlab-ci.yml` po #436 (zweryfikowany): joby `changes`, `lint`, `build-check`, `security`,
-`observability`, `unit`, `mutation` (stage'y `przygotowanie`→`mutacje`); `image: ubuntu:24.04`;
-outputy przez `artifacts:reports:dotenv` (job `changes`).
+Stan `.gitlab-ci.yml` po #451 (zweryfikowany): joby `changes`, `lint`, `build-check`, `security`,
+`observability`, `unit`, `mutation` (stage'y `przygotowanie`→`mutacje`) oraz etap 5
+(`etap-5-plan`/`etap-5` → potok podrzędny); `image: ubuntu:24.04`; outputy przez
+`artifacts:reports:dotenv` (job `changes`).
 
 | Etap | Odpowiednik / mechanizm GitLab CI | Stan |
 |---|---|---|
@@ -135,10 +148,10 @@ outputy przez `artifacts:reports:dotenv` (job `changes`).
 | 4b Mutacje | job `mutation` (`image: ubuntu:26.04`) | **jest** (#436) |
 | 4c Flaky | job z `rules` (manual/schedule/label) + `allow_failure: true` (= `continue-on-error`) | do przeniesienia |
 | 4d Modele formalne | job z instalacją Lean + `rules:changes` | do przeniesienia |
-| 5a Budowa bazy | job `tags: [kvm]` (runner `ipcmc-cortex-kvm`) + `artifacts:` (obraz) | do przeniesienia |
-| 5 Integracja | `parallel:matrix:` (flavory) + `tags: [kvm]` + `needs: [build-base]` + `dependencies` | do przeniesienia |
-| 6a Benchmarki | job `tags: [kvm]`, artefakt obrazu | do przeniesienia |
-| 6b OpenStack | job `environment:` + masked var `OPENSTACK_CLOUDS_YAML` + `rules` | do przeniesienia |
+| 5a Budowa bazy | `build-base` w potoku podrzędnym `ci/gitlab_stage5.py`; `tags: [kvm]`; obraz → `/ci-images/wlb-golden-image/<id potoku>` (nie artefakt GitLaba) | **jest** (#451) |
+| 5 Integracja | `integration:<flavor>` w potoku podrzędnym; `needs: [build-base]`; obraz z `/ci-images/...` | **jest** (#451) |
+| 6a Benchmarki | job `tags: [kvm]` (WP9) | do przeniesienia / poza pierwszym cutoverem |
+| 6b Proxmox | wdrożenie tymczasowe na Proxmoxie (WP10, P4); GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` | **poza sprintem** |
 | Gotowe do review | **brak odpowiednika `needs(results)`** — zastępuje go status całego pipeline'u | redesign (#428/#436) |
 
 ### Mechanizmy: GitHub Actions → GitLab CI
@@ -172,8 +185,8 @@ outputy przez `artifacts:reports:dotenv` (job `changes`).
 | `sudo` | 2, 3, 5, 5a, 6 | apt (validators/QEMU/oscap) + playwright/certutil |
 | `ssh-keygen`/`openssh-client` | 2 | potwierdzony brak w #9089 |
 | `kcov` + locale UTF-8 | 4 | `ubuntu:26.04` ma kcov |
-| `/dev/kvm` + QEMU | 5, 5a, 6a | runner `ipcmc-cortex-kvm` (`tags:[kvm]`, tylko `main`, wg właściciela `/dev/kvm`/12 GB/7 CPU; **do potwierdzenia uruchomieniem**) |
-| OpenStack (clouds.yaml, sieć testowa) | 6b | sekret + runner w sieci GUMed |
+| `/dev/kvm` + QEMU | 5, 5a, 6a | runner `ipcmc-cortex-kvm` (`tags:[kvm]`, **tylko chronione refy**; VM 250: 24 vCPU / 64 GiB, 3 joby po 14 GiB / 7 CPU) |
+| Proxmox (plan 6b) | 6b | WP10, P4 — **poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`/`OS_*` nie są potrzebne |
 | Lean 4 (przypięty) | 4d | pobierany z sha256 |
 | egres HTTPS | 0, 1–3, 5 | źródła komponentów + narzędzia |
 
