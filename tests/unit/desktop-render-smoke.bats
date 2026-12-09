@@ -237,7 +237,9 @@ wait_for_file() {
 
 wait_for_pid_gone() {
   local pid=$1 state
-  for _ in $(seq 1 100); do
+  # 20 s (400 × 0,05 s): pod kcov (ptrace każdego procesu) i przy kilku jobach naraz zamykanie sesji
+  # trwało ponad 5 s — fałszywe porażki w GitLab CI; szybkie zakończenie dalej wychodzi od razu.
+  for _ in $(seq 1 400); do
     kill -0 "$pid" 2>/dev/null || return 0
     # Proces zabity przez cleanup bywa jeszcze ZOMBIE: jest martwy, czeka tylko na reap, który pod
     # obciążeniem potrafi się opóźnić. kill -0 widzi zombie jako „żywy", więc to samo w sobie sprawdzał
