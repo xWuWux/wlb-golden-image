@@ -1,0 +1,45 @@
+# Ręczny mostek statusów dual-run (#25, WP5): wynik pipeline'u GitLaba → commit status GitHuba.
+# To NIE jest automatyczna aktywacja: workflow uruchamia się tylko przez workflow_dispatch.
+# Wymaga sekretu GITLAB_TOKEN (read-only do API GitLaba) i opcjonalnych vars.GITLAB_*.
+# Status GitLaba jest niewymagany w branch protection — GitHub Actions pozostaje bramką.
+name: Dual-run GitLab status
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "SHA commita GitHub (taki sam jak w mirrorze)"
+        required: true
+      pipeline_id:
+        description: "ID pipeline'u GitLaba (opcjonalnie; inaczej latest dla SHA)"
+        required: false
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  bridge:
+    name: "GitLab → GitHub commit status"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Wyślij status pipeline'u GitLaba
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          CI_API_V4_URL: ${{ vars.GITLAB_API_URL }}
+          CI_PROJECT_ID: ${{ vars.GITLAB_PROJECT_ID }}
+          # wejścia workflow tylko przez env, nie przez interpolację w skrypcie (Semgrep)
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_PIPELINE_ID: ${{ inputs.pipeline_id }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --sha "$INPUT_SHA" --post)
+          if [[ -n "$INPUT_PIPELINE_ID" ]]; then
+            args+=(--pipeline-id "$INPUT_PIPELINE_ID")
+          fi
+          python3 ci/gitlab_status_bridge.py "${args[@]}"

@@ -23,6 +23,9 @@ import os
 import re
 import sys
 
+from ci_context import context as ci_context
+from ci_gitlab import GitLab
+
 from ci_telemetry import API, GitHub
 
 RUNBOOK = "docs/ci-runbook.md"
@@ -50,8 +53,11 @@ def classify_job(job: dict, annotations: list[dict], run_conclusion: str | None)
         return None
     titles = [a.get("title") or "" for a in annotations]
     messages = [a.get("message") or "" for a in annotations]
-    if any(t.startswith("INFRA:") for t in titles):  # np. ci/enable-kvm.sh: runner bez KVM
+    reason = job.get("failure_reason") or ""
+    if reason == "runner_system_failure" or any(t.startswith("INFRA:") for t in titles):
         return "infra"
+    if reason == "stuck_or_timeout_failure":
+        return "timeout"
     if any(t.startswith("OOM:") for t in titles):
         return "oom"
     if conclusion == "timed_out" or any(t.startswith("TIMEOUT:") for t in titles):
@@ -74,7 +80,11 @@ def diagnose(gh: GitHub, run: dict, jobs: list[dict]) -> list[dict]:
     for job in jobs:
         if job["name"] == GATE_JOB:
             continue
-        annotations = gh.fetch(f"{job['check_run_url']}/annotations", gh.token) if job.get("check_run_url") else []
+        annotations = (
+            gh.annotations(job)
+            if hasattr(gh, "annotations")
+            else (gh.fetch(f"{job['check_run_url']}/annotations", gh.token) if job.get("check_run_url") else [])
+        )
         category = classify_job(job, annotations, run.get("conclusion"))
         if category:
             failed_step = next(
@@ -94,7 +104,11 @@ def should_retry(gh: GitHub, run: dict, rows: list[dict]) -> tuple[bool, str]:
     categories = {r["category"] for r in rows}
     if not categories <= {"infra"}:
         return False, "są błędy inne niż awaria infrastruktury (" + ", ".join(sorted(categories - {"infra"})) + ")"
-    latest = gh.get(f"branches/{run['head_branch']}")["commit"]["sha"]
+    latest = (
+        gh.latest_sha(run["head_branch"])
+        if hasattr(gh, "latest_sha")
+        else gh.get(f"branches/{run['head_branch']}")["commit"]["sha"]
+    )
     if latest != run["head_sha"]:
         return False, "gałąź ma nowszy commit — liczy się jego przebieg"
     return True, "tylko awaria infrastruktury na najnowszym commicie"
@@ -102,7 +116,9 @@ def should_retry(gh: GitHub, run: dict, rows: list[dict]) -> tuple[bool, str]:
 
 def report(run: dict, rows: list[dict], decision: tuple[bool, str] | None) -> str:
     repo, sha = run.get("repository", {}).get("full_name"), run.get("head_sha")
-    runbook = f"https://github.com/{repo}/blob/{sha}/{RUNBOOK}" if repo and sha else RUNBOOK
+    runbook = run.get("runbook_url") or (
+        f"https://github.com/{repo}/blob/{sha}/{RUNBOOK}" if repo and "/" in repo and sha else RUNBOOK
+    )
     lines = [f"## Diagnoza przebiegu {run.get('name')} #{run.get('run_number', run['id'])}", ""]
     if not rows:
         return "\n".join([*lines, "Brak nieudanych jobów.", ""])
@@ -117,24 +133,49 @@ def report(run: dict, rows: list[dict], decision: tuple[bool, str] | None) -> st
     return "\n".join(lines) + "\n"
 
 
-def main(argv=None, gh: GitHub | None = None) -> int:
+def main(argv=None, gh: GitHub | GitLab | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=["diagnose", "retry"])
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--run-id", type=int, required=True)
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
+    parser.add_argument("--run-id", type=int, help="alias zgodności; lepiej --pipeline-id")
+    parser.add_argument("--pipeline-id", type=int, help="neutralny identyfikator przebiegu")
+    parser.add_argument("--platform", choices=["github", "gitlab"], help="domyślnie wykrywana")
+    parser.add_argument("--project-id", default=os.environ.get("CI_PROJECT_ID", "62"))
+    parser.add_argument("--gitlab-url", default=os.environ.get("CI_API_V4_URL"))
     args = parser.parse_args(argv)
-    gh = gh or GitHub(args.repo, os.environ.get("GITHUB_TOKEN"))
 
-    run = gh.run(args.run_id)
-    rows = diagnose(gh, run, gh.jobs(args.run_id, run.get("run_attempt", 1)))
-    decision = should_retry(gh, run, rows) if args.command == "retry" else None
+    ctx = ci_context()
+    platform = args.platform or ("github" if gh is not None else ctx.platform)
+    raw_id = args.pipeline_id or args.run_id or ctx.pipeline_id
+    if raw_id in ("", "local"):
+        parser.error("podaj --pipeline-id (albo ustaw WLB_CI_RUN_ID/CI_PIPELINE_ID)")
+    run_id = int(raw_id)
+    if platform == "gitlab":
+        provider = GitLab(args.gitlab_url, args.project_id)
+    elif gh is not None:
+        provider = gh
+    else:
+        if not args.repo:
+            parser.error("--repo jest wymagane dla GitHuba (albo GITHUB_REPOSITORY)")
+        provider = GitHub(args.repo, os.environ.get("GITHUB_TOKEN"))
+
+    run = provider.run(run_id)
+    rows = diagnose(provider, run, provider.jobs(run_id, run.get("run_attempt", 1)))
+    decision = should_retry(provider, run, rows) if args.command == "retry" else None
     text = report(run, rows, decision)
     print(text)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):  # pragma: no cover
         with open(path, "a") as f:
             f.write(text)
     if decision and decision[0]:
-        gh.fetch(f"{API}/repos/{args.repo}/actions/runs/{args.run_id}/rerun-failed-jobs", gh.token, b"{}")
+        if platform == "gitlab":
+            provider.retry_failed(run_id)
+        else:
+            provider.fetch(
+                f"{API}/repos/{args.repo}/actions/runs/{args.run_id}/rerun-failed-jobs",
+                provider.token,
+                b"{}",
+            )
         print("Zlecono ponowienie nieudanych jobów.")
     return 0
 
