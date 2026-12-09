@@ -107,7 +107,21 @@ security:
       - .tools/
   script:
     - ci/install-tools.sh security
-    - ci/guard.sh --name "3. Security" --timeout 20m --memory auto -- ci/security.sh
+    # security.sh bramkuje (znaleziska = czerwony), ale SARIF przygotowujemy ZAWSZE (jak 3r na GitHubie):
+    # sanityzacja usuwa snippety kodu, bo repo jest publiczne. Na GitLab Free NIE używamy
+    # artifacts:reports:sast (format gl-sast-report.json ≠ SARIF; widget/Vulnerability Report = Ultimate) —
+    # publikujemy tylko zsanityzowane build/code-scanning/*.sarif + manifest, nie surowe build/sca/*.sarif.
+    - |
+      ci/guard.sh --name "3. Security" --timeout 20m --memory auto -- ci/security.sh || sec_rc=$?
+      ci/guard.sh --name "3. Raporty SARIF" --timeout 5m --memory auto -- \
+        python3 ci/sarif_report.py prepare --sca-dir build/sca --out-dir build/code-scanning || true
+      exit "${sec_rc:-0}"
+  artifacts:
+    name: code-scanning-sarif
+    when: always
+    paths:
+      - build/code-scanning/
+    expire_in: 30 days
 
 # Etap 3.5: kontrakty statyczne tutaj, a sondy #17/#106 jako osobne joby we własnych obrazach —
 # bez dockera na runnerze (bez docker:dind i gniazda demona). ci/observability.sh z
