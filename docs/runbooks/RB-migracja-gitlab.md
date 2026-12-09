@@ -91,26 +91,32 @@ Sekrety (masked + protected):
 
 | Nazwa | Rola |
 |---|---|
-| `OPENSTACK_CLOUDS_YAML` | poświadczenia OpenStack (etap 6b, efemeryczny) |
 | `OTEL_EXPORTER_OTLP_HEADERS` | nagłówki eksportu telemetrii |
 
-Zmienne zwykłe: `OPENSTACK_EPHEMERAL`, `OPENSTACK_RUNNER`, `OS_CLOUD`, `OS_TEST_FLAVOR`,
-`OS_TEST_NETWORK`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`,
+Zmienne zwykłe: `OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`,
 `WLB_LYNIS_GATING`.
 
+> **Bez OpenStacka:** GUMed nie ma OpenStacka, więc `OPENSTACK_CLOUDS_YAML`, `OPENSTACK_*` i `OS_*`
+> nie są potrzebne. Etap 6b to **Proxmox** (WP10, P4, poza sprintem).
+
 ## Weryfikacja poprawności
-- **Kod:** SHA `main` tanuki == GitHub (obecnie `27d6de9` ✓), zgodna liczba commitów/gałęzi/tagów.
+- **Kod:** SHA `main` tanuki == GitHub po synchronizacji mirrora (obecnie GitHub `b057f19`,
+  GitLab `742b5f0` — mirror dogania co 30 min), zgodna liczba commitów/gałęzi/tagów.
 - **Issues (po cutoverze):** `verify_migration.py verify` → FAIL=0; drugi `plan` = 0 zapisów.
 - **Smoke:** z klona tanuki `make doctor` oraz `make ci` (etapy 1–4b) — możliwe dopiero po włączeniu CI
   na projekcie 62.
 
 ## Faza CI/CD (osobno — po migracji kodu)
-Plan v0.1 w komentarzu IC20-804 (WP1–WP10, bramki G0–G3, decyzje D0–D5). Stan na 2026-12-07:
+Plan v0.1 w komentarzu IC20-804 (WP1–WP10, bramki G0–G3, decyzje D0–D5). Stan na 2026-12-09:
 - **#429** (shim `ci/common.sh`, WP2) — scalony; **#428** (dokończenie WP2) — otwarty.
-- **#436** (`.gitlab-ci.yml` etapy 1–4b, WP3) — **scalony**, ale pipeline **nie wystartuje**, dopóki
-  admin nie włączy CI na projekcie 62 (`jobs_enabled=false`).
-- Etap 5 (budowa obrazu, KVM) wymaga runnera z `/dev/kvm` (WP4/WP8); `tanuki-r1` (docker, 4 vCPU)
-  go nie ma.
+- **#436** (`.gitlab-ci.yml` etapy 1–4b, WP3) — scalony; CI na projekcie 62 jest włączone
+  (pipeline `#9232`).
+- **#451** (etap 5 GitLab, WP4) — **scalony**: `ci/gitlab_stage5.py` generuje potok podrzędny
+  (`etap-5-plan` → `etap-5`), `build-base` (5a) + `integration:<flavor>`; obraz 5a→5 przez
+  `/ci-images/wlb-golden-image/<id potoku nadrzędnego>` na runnerze, **nie przez artefakty GitLaba**;
+  tylko chronione refy. Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB, 3 joby po 14 GiB / 7 CPU.
+- **6b** = **Proxmox** (WP10, P4) — **poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`
+  i `OS_*` nie są potrzebne.
 
 ## Rollback
 Do cutoveru **kod na GitHubie jest nietknięty** i pozostaje bramką (Actions = jedyny wymagany status).
