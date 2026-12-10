@@ -401,8 +401,9 @@ powiadom-infrastrukture:
 # Odpowiednik GitHub ci-observability.yml (workflow_run@main): stage `.post` (po wszystkich jobach,
 # widzi ich finalne wyniki), tylko na chronionych refach (parytet), when: always (łapie też porażki).
 # Wymaga GITLAB_TOKEN (PAT) do odczytu API pipeline'u/jobów; bez niego job pomija się (zielony no-op).
-# Nagłówek JOB-TOKEN dla CI_JOB_TOKEN naprawiono w #464 — fallback na CI_JOB_TOKEN będzie możliwy, gdy
-# projekt 62 włączy dostęp job-tokena do API jobów (do potwierdzenia z Konradem); do tego czasu PAT.
+# PAT-only: `env -u CI_JOB_TOKEN` wymusza użycie PAT niezależnie od priorytetu tokenów w ci_gitlab.py
+# (#464) — projekt 62 ma ci_job_token_scope_enabled=false i niepotwierdzony READ_PIPELINES dla job-tokena,
+# więc CI_JOB_TOKEN by nie przeszedł. Zdjęcie PAT gate dopiero gdy Konrad włączy fine-grained READ_PIPELINES.
 # Nazwa `telemetry` = parytet z harnessem WP7 (ci/dual_run_parity.py gl_name).
 telemetry:
   stage: .post
@@ -419,10 +420,11 @@ telemetry:
     - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 ca-certificates
     - |
       if [ -z "${GITLAB_TOKEN:-}" ]; then
-        echo "telemetry: brak GITLAB_TOKEN (PAT) — pomijam eksport (ustawi Konrad, WP5); fallback na CI_JOB_TOKEN po #464 gdy projekt 62 da dostęp do API jobów"
+        echo "telemetry: brak GITLAB_TOKEN (PAT) — pomijam eksport (ustawi Konrad, WP5); CI_JOB_TOKEN projektu 62 nie ma READ_PIPELINES"
         exit 0
       fi
-    - python3 ci/ci_telemetry.py --platform gitlab --pipeline-id "$CI_PIPELINE_ID" --history 0
+    # env -u CI_JOB_TOKEN: wymuś PAT (PRIVATE-TOKEN), nie job-token — niezależnie od priorytetu w ci_gitlab.py.
+    - env -u CI_JOB_TOKEN python3 ci/ci_telemetry.py --platform gitlab --pipeline-id "$CI_PIPELINE_ID" --history 0
   artifacts:
     name: ci-telemetry
     when: always

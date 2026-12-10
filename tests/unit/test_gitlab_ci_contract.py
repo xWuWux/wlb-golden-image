@@ -103,4 +103,7 @@ def test_telemetry_artifacts_and_platform_flag() -> None:
     script = "\n".join(job["script"])
     assert "--platform gitlab" in script
     assert "$CI_PIPELINE_ID" in script
-    assert "GITLAB_TOKEN" in script  # brak PAT -> pomija się (fallback CI_JOB_TOKEN po #464, gdy projekt da dostęp)
+    assert "GITLAB_TOKEN" in script  # brak PAT -> pomija się
+    # PAT-only: env -u CI_JOB_TOKEN wymusza PAT niezależnie od priorytetu tokenów w ci_gitlab.py (#464);
+    # projekt 62 nie ma READ_PIPELINES dla job-tokena, więc CI_JOB_TOKEN by nie przeszedł.
+    assert "env -u CI_JOB_TOKEN" in script
