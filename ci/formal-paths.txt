@@ -1,0 +1,15 @@
+formal
+release
+packer
+Makefile
+ci/verify_platform_images.py
+ci/changes.sh
+ci/ready.sh
+ci/release.sh
+.github/workflows/ci.yml
+.github/workflows/release.yml
+ansible/roles/storage
+tests/unit/platform_image_cases.py
+tests/unit/test_formal_adapter.py
+tests/unit/test_verify_platform_images.py
+tests/unit/test_verify_platform_images_properties.py

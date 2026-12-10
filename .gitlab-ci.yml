@@ -1,11 +1,11 @@
-# Pipeline WLB na GitLab (IC20-804, zgłoszenie #25) — etapy 1–4b.
+# Pipeline WLB na GitLab (IC20-804, zgłoszenie #25) — etapy 0–4d.
 # Logika jest w ci/*.sh i Makefile (ta sama lokalnie, w GitHub Actions i tutaj) — ten plik to CIENKA
 # nakładka: mapuje zdarzenia/zmienne GitLab na kontrakt skryptów i wywołuje je przez ci/guard.sh.
 # Shim platformy (ci/common.sh) rozpoznaje GitLab sam (ci_platform=gitlab): grupy sekcji, baza diffu MR.
 #
-# ZAKRES (WP3): przygotowanie (changes) + 1 Lint, 2 Build test, 3 Security, 3.5 Kontrakty obrazu,
-#   4 Testy jednostkowe, 4b Mutacje. POZA tym plikiem (osobne WP, wymaga runnera KVM):
-#   - 4d Modele formalne (Lean) — WP3+,
+# ZAKRES: 0 Net-preflight, przygotowanie (changes) + 1 Lint, 2 Build test, 3 Security,
+#   3.5 Kontrakty obrazu, 4 Testy jednostkowe, 4b Mutacje, 4c Detekcja niestabilności,
+#   4d Modele formalne (Lean). POZA tym plikiem (osobne WP, wymaga runnera KVM):
 #   - 5 Integracja/migracja (KVM) i 5a Budowa bazy — WP4 (runner z /dev/kvm),
 #   - 6a/6b Benchmarki/efemeryczne — WP9/WP10,
 #   - bramka „ready” — tu zastępuje ją status całego pipeline'u (redesign ready.py: #428).
@@ -79,6 +79,25 @@ changes:
     reports:
       dotenv: changes.env
     expire_in: 1 day
+
+# Etap 0: sonda HTTPS źródeł komponentów (#419). Niezależna od innych jobów (needs: []).
+# allow_failure.exit_codes: [1] — rc 1 (tier reference / WLB_NET_GATING, #409/#410) jest raportowy
+# i nie blokuje pipeline'u, ALE rc 2 (błąd manifestu/narzędzia = wynik niewiarygodny) daje czerwony.
+# timeout 5m jak ci.yml:72. Lekki before_script: sonda potrzebuje tylko curl (ubuntu:24.04 ma /usr/bin/awk).
+net-preflight:
+  stage: przygotowanie
+  needs: []
+  timeout: 5m
+  allow_failure:
+    exit_codes: [1]
+  cache: []
+  variables:
+    GIT_DEPTH: "1" # etap 0 czyta tylko ci/net-sources.txt — pełna historia zbędna
+  before_script:
+    - apt-get update -qq
+    - apt-get install -yqq --no-install-recommends curl ca-certificates
+  script:
+    - ci/net-preflight.sh
 
 lint:
   stage: lint
@@ -199,6 +218,93 @@ mutation:
     - apt-get install -yqq --no-install-recommends sqlite3
     - ci/install-tools.sh unit
     - ci/guard.sh --name "4b. Testy mutacyjne" --timeout 30m --memory auto -- ci/mutation.sh
+
+# Etap 4d: modele wydania i decyzji eksportowej (Lean). Parytet statusów z GitHubem (WP7):
+# GL job NIE powstaje, gdy ścieżki 4d się nie zmieniły (rules:changes = odpowiednik GH `skipped`;
+# harness gl_rules_gated traktuje GH skipped + GL None jako SKIP, #457). schedule/web/api zawsze
+# tworzą job (jak formal=true na GH). Lista changes:paths MUSI zgadzać się z ci/formal-paths.txt
+# (to samo źródło co ci/changes.sh; kontrakt: tests/unit/test_gitlab_ci_contract.py). Katalogi jako
+# `<dir>/**/*`. before_script: [] — bez ciężkiej bazy; narzędzia + Lean bierzemy sami (lekko).
+formal-logic:
+  stage: test
+  needs: ["changes", "lint"]
+  timeout: 15m
+  cache: []
+  before_script: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"'
+    - changes:
+        paths:
+          - formal/**/*
+          - release/**/*
+          - packer/**/*
+          - Makefile
+          - ci/verify_platform_images.py
+          - ci/changes.sh
+          - ci/ready.sh
+          - ci/release.sh
+          - .github/workflows/ci.yml
+          - .github/workflows/release.yml
+          - ansible/roles/storage/**/*
+          - tests/unit/platform_image_cases.py
+          - tests/unit/test_formal_adapter.py
+          - tests/unit/test_verify_platform_images.py
+          - tests/unit/test_verify_platform_images_properties.py
+  script:
+    # Zabezpieczenie przed dryfem rules↔changes.sh: jeśli changes.sh dał formal=false mimo dopasowania
+    # rules, kończymy szybko (bez pobrania Lean). W normalnym biegu nieosiągalne (kontrakt pilnuje zgody).
+    - |
+      if [ "${formal:-true}" = false ]; then
+        echo "formal=false (ci/changes.sh): ścieżki 4d bez zmian — pomijam modele formalne."
+        exit 0
+      fi
+    - apt-get update -qq
+    - apt-get install -yqq --no-install-recommends curl ca-certificates make python3 tar zstd
+    - |
+      lean_bin=$(ci/install-lean.sh /tmp/wlb-lean)
+      export PATH="$lean_bin:$PATH"
+      ci/guard.sh --name "4d. Modele wydania i decyzji eksportowej" --timeout 10m --memory auto -- make formal-logic
+
+# Etap 4c: detekcja niestabilności przez losową kolejność (pytest-randomly, #349). NIEBRAMKUJĄCY
+# (allow_failure) — czerwień nigdy nie blokuje merge. Opt-in jak na GitHubie (tylko wt. 0 3 * * 2):
+# nocny harmonogram MUSI mieć WLB_FLAKY_DETECT="1" (ustawiane w Build→Pipeline schedules, NIE jako
+# zmienna projektu) — inaczej 4c nie biegnie (parytet WP7: poniedziałkowy/Renovate harmonogram = brak
+# joba po obu stronach). Dodatkowo: ręcznie (web/api) albo dokładna etykieta MR „flaky-detect".
+# timeout 35m: guard.sh ma 30m na flaky_detect.py, apt-get/install-tools.sh są poza guardem.
+flaky-detect:
+  image: ubuntu:26.04
+  stage: test
+  needs: ["lint"]
+  allow_failure: true
+  timeout: 35m
+  cache:
+    key:
+      files:
+        - ci/install-tools.sh
+        - ci/requirements-flaky.txt
+    paths:
+      - .tools/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $WLB_FLAKY_DETECT == "1"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_PIPELINE_SOURCE == "api"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)flaky-detect(,|$)/'
+  variables:
+    CI: "true"
+  script:
+    - apt-get install -yqq --no-install-recommends sqlite3
+    - ci/install-tools.sh flaky
+    # .tools na PATH dla testów wołających bats/narzędzia; venv-flaky ma pytest-randomly.
+    - export PATH="$PWD/.tools/bin:$PWD/.tools/bats/bin:$PATH"
+    - ci/guard.sh --name "4c. Detekcja niestabilności" --timeout 30m --memory auto --
+      .tools/venv-flaky/bin/python ci/flaky_detect.py --target tests/unit --runs 5
+  artifacts:
+    name: flaky-detect
+    when: always
+    paths:
+      - build/ci-logs/flaky-detect.json
+      - build/test-reports/flaky-detect/
+    expire_in: 90 days
 
 # Probe runnera KVM (fundament etapu 5, WP8). Potwierdza /dev/kvm i QEMU na runnerze z tagiem `kvm`.
 # NIEBRAMKUJĄCY (allow_failure) i tylko na `main` (runner KVM GUMed działa tylko na main). Cel: zdjąć
