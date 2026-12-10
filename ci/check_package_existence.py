@@ -148,8 +148,15 @@ def parse_python(root: Path) -> list[Pkg]:
     manifest = root / "envs/python/environment.yml"
     if not manifest.is_file():
         return []
-    data = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
     src = "envs/python/environment.yml"
+    try:
+        data = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{src}: niepoprawny YAML: {exc}") from exc
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{src}: oczekiwano mapy YAML")
     out: list[Pkg] = []
     seen: set[tuple[str, str]] = set()
     for dep in data.get("dependencies", []) or []:
@@ -458,10 +465,99 @@ def read_snapshot(root: Path) -> str:
     return "latest"
 
 
-def collect(root: Path, ecosystems: set[str], snapshot: str, skipped: list[str] | None = None) -> list[Pkg]:
+def _norm_pypi_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _iter_req_file(
+    path: Path,
+    root: Path,
+    root_resolved: Path,
+    visited: set[Path],
+    seen: set[str],
+    out: list[Pkg],
+) -> None:
+    resolved = path.resolve()
+    if resolved in visited:
+        return
+    if not resolved.is_relative_to(root_resolved):
+        raise ValueError(f"{path}: ścieżka -r wychodzi poza root repozytorium")
+    visited.add(resolved)
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"{path}: nie można odczytać pliku wymagań: {exc}") from exc
+
+    src = resolved.relative_to(root_resolved).as_posix()
+    buf = ""
+    for raw in content.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        buf = f"{buf} {line}".strip() if buf else line
+        if buf.endswith("\\"):
+            buf = buf[:-1].strip()
+            continue
+        entry, buf = buf, ""
+        # Rekurencyjnie rozwijaj `-r <plik>` / `--requirement <plik>` / `-r<plik>` / `--requirement=<plik>`
+        req_target: str | None = None
+        if entry.startswith("--requirement="):
+            req_target = entry.split("=", 1)[1].strip()
+        elif entry.startswith(("--requirement ", "-r ")):
+            req_target = entry.split(None, 1)[1].strip()
+        elif entry.startswith("-r") and len(entry) > 2:
+            req_target = entry[2:].strip()
+        if req_target is not None:
+            inc_path = (path.parent / req_target).resolve()
+            if not inc_path.is_file():
+                raise ValueError(f"{src}: brak pliku wskazanego przez -r: {req_target}")
+            _iter_req_file(inc_path, root, root_resolved, visited, seen, out)
+            continue
+
+        if entry.startswith("-"):
+            continue
+        entry = entry.split(" --", 1)[0].split("#", 1)[0].split(";", 1)[0].strip()
+        name = _bare(entry)
+        if not name:
+            continue
+        norm = _norm_pypi_name(name)
+        if norm in seen:
+            continue
+        seen.add(norm)
+        out.append(Pkg("PyPI", name, src, PYPI.format(name=name)))
+
+
+def parse_requirements(root: Path, *, include_locks: bool = False) -> list[Pkg]:
+    """Pakiety PyPI z manifestów intencji `ci/requirements-*.in` (z rozwijaniem `-r`).
+
+    Wygenerowane locki `ci/requirements-*.txt` są pomijane domyślnie (zgodnie z zasadą manifestów
+    intencji); można je dołączyć przez `include_locks=True` / `--include-ci-locks`.
+    """
+    out: list[Pkg] = []
+    seen: set[str] = set()
+    visited: set[Path] = set()
+    root_resolved = root.resolve()
+    paths = sorted(root.glob("ci/requirements-*.in"))
+    if include_locks:
+        paths += sorted(root.glob("ci/requirements-*.txt"))
+    for path in paths:
+        _iter_req_file(path, root, root_resolved, visited, seen, out)
+    return out
+
+
+def collect(
+    root: Path,
+    ecosystems: set[str],
+    snapshot: str,
+    skipped: list[str] | None = None,
+    *,
+    include_ci_locks: bool = False,
+) -> list[Pkg]:
     pkgs: list[Pkg] = []
     if "python" in ecosystems:
         pkgs += parse_python(root)
+    if "ci-pip" in ecosystems:
+        pkgs += parse_requirements(root, include_locks=include_ci_locks)
     if "r" in ecosystems:
         pkgs += parse_r(root, snapshot)
     if "linux" in ecosystems:
@@ -472,7 +568,16 @@ def collect(root: Path, ecosystems: set[str], snapshot: str, skipped: list[str] 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Anty-halucynacja: istnienie pakietów w rejestrach.")
     parser.add_argument("--root", type=Path, default=Path("."))
-    parser.add_argument("--ecosystems", default="python,r,linux", help="rozdzielone przecinkami: python,r,linux")
+    parser.add_argument(
+        "--ecosystems",
+        default="python,r,linux",
+        help="rozdzielone przecinkami: python,r,linux,ci-pip",
+    )
+    parser.add_argument(
+        "--include-ci-locks",
+        action="store_true",
+        help="w trybie ci-pip skanuj także wygenerowane locki ci/requirements-*.txt",
+    )
     parser.add_argument("--snapshot-date", default=None, help="data snapshotu CRAN (domyślnie z group_vars)")
     args = parser.parse_args(argv)
 
@@ -480,7 +585,7 @@ def main(argv: list[str] | None = None) -> int:
     snapshot = args.snapshot_date or read_snapshot(args.root)
     skipped: list[str] = []
     try:
-        pkgs = collect(args.root, ecosystems, snapshot, skipped)
+        pkgs = collect(args.root, ecosystems, snapshot, skipped, include_ci_locks=args.include_ci_locks)
     except ValueError as exc:
         print(f"BŁĄD: {exc}", file=sys.stderr)
         return 1
