@@ -404,7 +404,8 @@ acceptance() {
 siem_wait_event() {
   local ev=$1 min=${2:-2} deadline=$((SECONDS + ${WLB_SIEM_WAIT:-60}))
   while ((SECONDS < deadline)); do
-    if [[ -s $LOGS/siem.log ]] && (($(grep -c -- "$ev" "$LOGS/siem.log" 2>/dev/null || echo 0) >= min)); then
+    # grep -c przy braku dopasowań wypisuje 0 i kończy się kodem 1 — bez „|| echo 0” (dałoby „0\n0”)
+    if [[ -s $LOGS/siem.log ]] && (($(grep -c -- "$ev" "$LOGS/siem.log" 2>/dev/null) >= min)); then
       return 0
     fi
     sleep 2
@@ -481,6 +482,12 @@ siem_delivery() {
 siem_wazuh() {
   siem_wait_event sluza_out.export_request 2 || true
   [[ -s $LOGS/siem.log ]] || return 1
+  # GitLab CI: menedżer Wazuh nie działa w kontenerze joba KVM (bez dockera) — ten sam test robi
+  # osobny job w obrazie menedżera na build/ci-logs/siem.log z artefaktów (ci/gitlab_stage5.py).
+  if [[ ${WLB_PROBES:-} == jobs ]]; then
+    echo "Wazuh (#17) na $LOGS/siem.log — w osobnym jobie GitLab CI (wazuh-siem), tu tylko log"
+    return 0
+  fi
   ci/wazuh-logtest.sh "$LOGS/siem.log" --expect-untrusted sluza_out.export_request
 }
 
