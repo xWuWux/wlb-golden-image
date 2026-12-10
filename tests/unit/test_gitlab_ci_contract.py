@@ -107,3 +107,15 @@ def test_telemetry_artifacts_and_platform_flag() -> None:
     # PAT-only: env -u CI_JOB_TOKEN wymusza PAT niezależnie od priorytetu tokenów w ci_gitlab.py (#464);
     # projekt 62 nie ma READ_PIPELINES dla job-tokena, więc CI_JOB_TOKEN by nie przeszedł.
     assert "env -u CI_JOB_TOKEN" in script
+
+
+def test_telemetry_skips_softly_without_pat_and_shallow_clone() -> None:
+    job = CI["telemetry"]
+    # GIT_DEPTH:1 — job nie potrzebuje historii gita (globalne GIT_DEPTH:0 jest zbędne tutaj).
+    assert job["variables"]["GIT_DEPTH"] == "1"
+    script = "\n".join(job["script"])
+    # Strażnik braku PAT: pusty GITLAB_TOKEN => miękkie `exit 0` PRZED wywołaniem ci_telemetry.py
+    # (nie polegamy tylko na obecności stringa — sprawdzamy sam warunek skip + kod wyjścia).
+    assert '[ -z "${GITLAB_TOKEN:-}" ]' in script
+    guard = script.split('[ -z "${GITLAB_TOKEN:-}" ]', 1)[1]
+    assert "exit 0" in guard.split("ci_telemetry.py", 1)[0], "skip musi być przed wywołaniem telemetrii"

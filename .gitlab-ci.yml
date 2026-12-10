@@ -411,6 +411,8 @@ telemetry:
   timeout: 10m
   before_script: []
   cache: []
+  variables:
+    GIT_DEPTH: "1" # job czyta tylko ci/ci_telemetry.py — pełna historia (globalne GIT_DEPTH:0) zbędna
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       when: never
@@ -421,6 +423,7 @@ telemetry:
     - |
       if [ -z "${GITLAB_TOKEN:-}" ]; then
         echo "telemetry: brak GITLAB_TOKEN (PAT) — pomijam eksport (ustawi Konrad, WP5); CI_JOB_TOKEN projektu 62 nie ma READ_PIPELINES"
+        mkdir -p build/ci-telemetry # artifacts:when:always nie ostrzega o braku katalogu przy no-op
         exit 0
       fi
     # env -u CI_JOB_TOKEN: wymuś PAT (PRIVATE-TOKEN), nie job-token — niezależnie od priorytetu w ci_gitlab.py.
