@@ -14,6 +14,12 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Anty-halucynacja: walidator cytatów `plik:linia` w dokumentacji (#394).** Nowy
+  `ci/doc_citations.py` sprawdza, że cytaty `ścieżka:LINIA` (i zakresy `:A-B`) w Markdown
+  wskazują istniejący plik oraz linię w jego zakresie. URL-e, wersje obrazów, porty, SCP
+  i ścieżki absolutne są pomijane; bloki fenced i marker `doc-citations:ignore` wyłączają
+  sprawdzanie. Raport w `ci/lint.sh` (bramka `WLB_DOC_CITATIONS_GATING=1`); uzupełnia rodzinę
+  `symbol_refs`/`check_package_existence`/`deployment_vars`/`conflict_markers`.
 - **WP5 (#25a): mostek statusów dual-run GitLab → GitHub + neutralny pipeline-id.** Nowy
   `ci/gitlab_status_bridge.py` mapuje wynik pipeline'u GitLaba na GitHub commit status po SHA
   (`context: dual-run/gitlab`, fail-closed dla `skipped`/`manual`/`canceled`); dla MR bierze
