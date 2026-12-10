@@ -172,3 +172,21 @@ def test_active_deployment_values(tmp_path: Path, consumer: str):
     assert values == {"AUTH_MODE": dv.Entry("oidc", False), "SIEM_PORT": dv.Entry("6514", False)}, (
         "contract:active-values"
     )
+
+
+def test_firstboot_vars_obsluguje_quoted_export_readonly_i_myslnik():
+    """Obsługuje `FOO=\"${FOO:-1}\"`, `export`/`readonly`, wcięcie oraz `${FOO-1}` bez dwukropka."""
+    text = (
+        'QUOTED_VAR="${QUOTED_VAR:-domyslna}"\n'
+        "export EXPORTED_VAR=${EXPORTED_VAR:-42}\n"
+        'readonly READONLY_QUOTED="${READONLY_QUOTED:-tak}"\n'
+        "  export NO_COLON_VAR=${NO_COLON_VAR-nie}\n"
+        '  WLB_INTERNAL="${WLB_INTERNAL:-pomijana}"\n'
+        'LOCAL_ALIAS="${WLB_INTERNAL:-pomijana}"\n'
+    )
+    assert dv.firstboot_vars(text) == {
+        "QUOTED_VAR": "domyslna",
+        "EXPORTED_VAR": "42",
+        "READONLY_QUOTED": "tak",
+        "NO_COLON_VAR": "nie",
+    }

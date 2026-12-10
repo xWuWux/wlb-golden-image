@@ -519,3 +519,62 @@ def test_main_invalid_yaml_returns_error(tmp_path, capsys):
     rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "linux"])
     assert rc == 1
     assert "BŁĄD:" in capsys.readouterr().err
+
+
+def test_main_invalid_python_yaml_returns_error(tmp_path, capsys):
+    _write(tmp_path, "envs/python/environment.yml", "dependencies: [\n")
+    rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "python"])
+    assert rc == 1
+    assert "BŁĄD:" in capsys.readouterr().err
+
+
+def test_main_non_dict_python_yaml_returns_error(tmp_path, capsys):
+    """P2: poprawny YAML będący listą zamiast mapą musi fail-closed bez AttributeError."""
+    _write(tmp_path, "envs/python/environment.yml", "- foo\n")
+    rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "python"])
+    assert rc == 1
+    assert "BŁĄD:" in capsys.readouterr().err
+
+
+def test_parse_requirements_reads_in_manifests_with_recursive_r_and_optional_locks(tmp_path, monkeypatch, capsys):
+    """P1: parse_requirements domyślnie czyta ci/requirements-*.in (nie .txt) i rozwija -r z guardem cykli."""
+    _write(
+        tmp_path,
+        "ci/requirements-unit.in",
+        "# manifest intencji\npytest==9.2.0\nPyYAML==6.0.4\n",
+    )
+    _write(
+        tmp_path,
+        "ci/requirements-flaky.in",
+        "-r requirements-unit.in\n"
+        "-r requirements-flaky.in\n"
+        "pyyaml==6.0.4\n"
+        'zmyslony-pakiet-ci-in==1.0.0; python_version >= "3.12"\n',
+    )
+    _write(
+        tmp_path,
+        "ci/requirements-unit.txt",
+        "tylko-w-locku==1.0.0 \\\n    --hash=sha256:aaaa\n",
+    )
+
+    in_pkgs = cpe.parse_requirements(tmp_path)
+    assert [(p.name, p.source) for p in in_pkgs] == [
+        ("pytest", "ci/requirements-unit.in"),
+        ("PyYAML", "ci/requirements-unit.in"),
+        ("zmyslony-pakiet-ci-in", "ci/requirements-flaky.in"),
+    ]
+    assert "tylko-w-locku" not in {p.name for p in in_pkgs}
+
+    monkeypatch.setattr(cpe, "default_fetch", lambda url: 404 if "zmyslony-pakiet-ci-in" in url else 200)
+    rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "ci-pip"])
+    assert rc == 1
+    assert "zmyslony-pakiet-ci-in" in capsys.readouterr().err
+
+    with_locks = cpe.parse_requirements(tmp_path, include_locks=True)
+    assert "tylko-w-locku" in {p.name for p in with_locks}
+
+
+def test_parse_requirements_missing_include_is_fail_closed(tmp_path):
+    _write(tmp_path, "ci/requirements-flaky.in", "-r missing.in\n")
+    with pytest.raises(ValueError, match=r"missing\.in"):
+        cpe.parse_requirements(tmp_path)
