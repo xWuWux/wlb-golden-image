@@ -534,13 +534,14 @@ def test_bash_variable_assignment_resolved_and_ignores_tests_dir(tmp_path: Path)
 
 
 def test_planned_keyword_inside_link_or_token_does_not_bypass_gate(tmp_path: Path):
-    """P1: słowo 'plan' w etykiecie linku ([plan](missing.md)) lub w tokenie nie omija bramki."""
+    """P1/P3: słowo 'plan' w etykiecie linku lub w tokenie nie omija bramki; status w 2. kolumnie działa."""
     doc_dir = tmp_path / "docs" / "architektura"
     doc_dir.mkdir(parents=True)
     (doc_dir / "x.md").write_text(
         "- [plan](missing.md)\n"
         "- [krok](plan.md)\n"
         "- `plan`\n"
+        "- Przykład składni MD w backtickach: `[x](missing_example.md)`\n"
         "| Nazwa | Status |\n"
         "|---|---|\n"
         "| `wlb_dup_tok` | `wlb_dup_tok` (propozycja) |\n",
@@ -552,7 +553,9 @@ def test_planned_keyword_inside_link_or_token_does_not_bypass_gate(tmp_path: Pat
     by_token = {span.token: res for span, res in results}
     assert by_token["missing.md"].status == "undefined"
     assert by_token["plan.md"].status == "undefined"
-    assert by_token["wlb_dup_tok"].status == "undefined"
+    assert by_token["wlb_dup_tok"].status == "planned"
+    assert "[x](missing_example.md" not in by_token
+    assert "[x](missing_example.md)" not in by_token
     assert not check_planned_marker("`plan`", "plan")
     assert resolve("plan", tmp_path).status in ("defined", "undefined")  # nie 'planned'
 

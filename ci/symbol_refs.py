@@ -642,7 +642,7 @@ def check_planned_marker(line: str, token: str) -> bool:
     if "|" in line and token:
         cells = [c for c in line.split("|") if token in c]
         if cells:
-            return all(_has_planned_keyword(cell, token, line) for cell in cells)
+            return any(_has_planned_keyword(cell, token, line) for cell in cells)
 
     return _has_planned_keyword(line, token, line)
 
@@ -873,8 +873,12 @@ def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
                 )
                 continue
 
-            # Pojedynczy token w backtickach
-            clean_token = code.rstrip("()").strip()
+            # Przykłady składni linków Markdown wewnątrz backticków (np. `[x](missing.md)`) to nie symbole
+            if re.fullmatch(r"!?\[[^\]]*\]\([^)]*\)", code):
+                continue
+
+            # Pojedynczy token w backtickach (zdejmujemy wyłącznie sufiks wywołania `()`)
+            clean_token = code[:-2].strip() if code.endswith("()") else code.strip()
             if " " not in clean_token and "\t" not in clean_token:
                 is_planned = check_planned_marker(raw_line, clean_token)
                 spans.append(
