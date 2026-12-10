@@ -15,9 +15,12 @@ def test_security_script_runs_ci_pip_ecosystem():
 
 def test_ci_pip_blocks_hallucinated_requirement(tmp_path: Path, monkeypatch, capsys):
     """Zmyślony pakiet w ci/requirements-*.txt blokuje security (fail-closed), bez sieci."""
-    req = tmp_path / "ci" / "requirements-unit.txt"
-    req.parent.mkdir(parents=True)
-    req.write_text("pytest==9.2.0\nzmyslony-pakiet-ci-pip==1.0.0\n", encoding="utf-8")
+    req_dir = tmp_path / "ci"
+    req_dir.mkdir(parents=True)
+    manifest = "pytest==9.2.0\nzmyslony-pakiet-ci-pip==1.0.0\n"
+    # Parser agy czyta locki .txt; przyszłościowo może czytać manifesty .in — test ma działać dla obu.
+    (req_dir / "requirements-unit.in").write_text(manifest, encoding="utf-8")
+    (req_dir / "requirements-unit.txt").write_text(manifest, encoding="utf-8")
 
     monkeypatch.setattr(
         cpe,
