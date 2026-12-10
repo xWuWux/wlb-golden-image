@@ -123,7 +123,8 @@ licenses() {
 # CRAN-snapshot/GitHub) oraz w archiwum Ubuntu noble (apt/OS; indeks Packages, także nazwy wirtualne
 # z Provides). Deterministyczne, bez zapytań do LLM; fail-closed przy błędzie rejestru.
 pkg_existence() {
-  python3 ci/check_package_existence.py --root . --ecosystems python,r,linux
+  # ci-pip: locki narzędzi CI (ci/requirements-*.txt) — zmysłony pakiet nie może przejść etapu 3.
+  python3 ci/check_package_existence.py --root . --ecosystems python,r,linux,ci-pip
 }
 
 run_check "SAST: semgrep" sast_semgrep
