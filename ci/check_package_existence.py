@@ -148,8 +148,11 @@ def parse_python(root: Path) -> list[Pkg]:
     manifest = root / "envs/python/environment.yml"
     if not manifest.is_file():
         return []
-    data = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
     src = "envs/python/environment.yml"
+    try:
+        data = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{src}: niepoprawny YAML: {exc}") from exc
     out: list[Pkg] = []
     seen: set[tuple[str, str]] = set()
     for dep in data.get("dependencies", []) or []:
@@ -458,10 +461,39 @@ def read_snapshot(root: Path) -> str:
     return "latest"
 
 
+def parse_requirements(root: Path) -> list[Pkg]:
+    """Pakiety PyPI z plików lock/wymagań `ci/requirements-*.txt` (obsługuje kontynuacje `\\` i `--hash`)."""
+    out: list[Pkg] = []
+    seen: set[str] = set()
+    for path in sorted(root.glob("ci/requirements-*.txt")):
+        src = path.relative_to(root).as_posix()
+        buf = ""
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            buf = f"{buf} {line}".strip() if buf else line
+            if buf.endswith("\\"):
+                buf = buf[:-1].strip()
+                continue
+            entry, buf = buf, ""
+            if entry.startswith("-"):
+                continue
+            entry = entry.split(" --", 1)[0].split(";", 1)[0].strip()
+            name = _bare(entry)
+            if not name or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            out.append(Pkg("PyPI", name, src, PYPI.format(name=name)))
+    return out
+
+
 def collect(root: Path, ecosystems: set[str], snapshot: str, skipped: list[str] | None = None) -> list[Pkg]:
     pkgs: list[Pkg] = []
     if "python" in ecosystems:
         pkgs += parse_python(root)
+    if "ci-pip" in ecosystems:
+        pkgs += parse_requirements(root)
     if "r" in ecosystems:
         pkgs += parse_r(root, snapshot)
     if "linux" in ecosystems:
@@ -472,7 +504,11 @@ def collect(root: Path, ecosystems: set[str], snapshot: str, skipped: list[str] 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Anty-halucynacja: istnienie pakietów w rejestrach.")
     parser.add_argument("--root", type=Path, default=Path("."))
-    parser.add_argument("--ecosystems", default="python,r,linux", help="rozdzielone przecinkami: python,r,linux")
+    parser.add_argument(
+        "--ecosystems",
+        default="python,r,linux",
+        help="rozdzielone przecinkami: python,r,linux,ci-pip",
+    )
     parser.add_argument("--snapshot-date", default=None, help="data snapshotu CRAN (domyślnie z group_vars)")
     args = parser.parse_args(argv)
 

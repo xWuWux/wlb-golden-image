@@ -22,7 +22,7 @@ import os
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -326,7 +326,7 @@ ALLOWLIST: set[str] = (
     | ALLOWLIST_CI
 )
 
-# Znaczniki planowanych / przyszłych elementów
+# Znaczniki planowanych / przyszłych elementów (samo #NNN nie wystarcza — #367)
 PLANNED_LINE_KEYWORDS = (
     "propozycja",
     "propozycje",
@@ -336,6 +336,9 @@ PLANNED_LINE_KEYWORDS = (
     "niezaimplementowan",
     "planowan",
     "w planach",
+    "w planie",
+    "plan:",
+    "do wdrożenia",
     "nie w main",
     "niezrealizowane w main",
     "brak w main",
@@ -344,7 +347,7 @@ PLANNED_LINE_KEYWORDS = (
     "future",
 )
 
-RE_ISSUE_OR_PR = re.compile(r"(?:#\d+|PR\s*#\d+|\[#\d+\]|\(#\d+\))")
+RE_PLANNED_WORD = re.compile(r"\bplan\b")
 RE_HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
 
 
@@ -380,6 +383,7 @@ class SymbolIndex:
     bash_funcs: dict[str, str]
     hcl_vars: dict[str, str]
     ansible_vars: dict[str, str]
+    bash_vars: dict[str, str] = field(default_factory=dict)
 
 
 # --- Ekstrakcja definicji z kodu repozytorium ---------------------------------
@@ -481,11 +485,46 @@ def extract_ansible_variables(file_path: Path) -> set[str]:
     return vars_set
 
 
+def extract_bash_variables(file_path: Path) -> set[str]:
+    """Wyszukuje nazwy zmiennych przypisywanych w pliku bash (poza komentarzami i heredoc)."""
+    vars_set: set[str] = set()
+    try:
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return vars_set
+
+    in_heredoc: str | None = None
+    heredoc_pattern = re.compile(r"<<-?\s*['\"]?([A-Za-z0-9_]+)['\"]?")
+    var_pattern = re.compile(r"^\s*(?:(?:export|readonly)\s+)*([A-Za-z_][A-Za-z0-9_]*)=")
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if in_heredoc:
+            if stripped == in_heredoc:
+                in_heredoc = None
+            continue
+        if stripped.startswith("#"):
+            continue
+
+        m_hd = heredoc_pattern.search(line)
+        if m_hd:
+            delim = m_hd.group(1)
+            if delim not in ("0", "1", "2"):
+                in_heredoc = delim
+
+        m_var = var_pattern.match(line)
+        if m_var:
+            vars_set.add(m_var.group(1))
+
+    return vars_set
+
+
 def build_symbol_index(root: Path) -> SymbolIndex:
-    """Skanuje repozytorium i indeksuje istniejące pliki, funkcje bash oraz zmienne HCL i Ansible."""
+    """Skanuje repozytorium i indeksuje istniejące pliki, funkcje/zmienne bash oraz zmienne HCL i Ansible."""
     files: set[str] = set()
     file_basenames: dict[str, list[str]] = {}
     bash_funcs: dict[str, str] = {}
+    bash_vars: dict[str, str] = {}
     hcl_vars: dict[str, str] = {}
     ansible_vars: dict[str, str] = {}
 
@@ -540,6 +579,9 @@ def build_symbol_index(root: Path) -> SymbolIndex:
             ):
                 for func in extract_bash_functions(fpath):
                     bash_funcs[func] = rel
+                if not rel.startswith("tests/"):
+                    for var in extract_bash_variables(fpath):
+                        bash_vars.setdefault(var, rel)
 
             # Packer / Terraform HCL
             if fpath.suffix == ".hcl" or rel.startswith("packer/"):
@@ -558,6 +600,7 @@ def build_symbol_index(root: Path) -> SymbolIndex:
         bash_funcs=bash_funcs,
         hcl_vars=hcl_vars,
         ansible_vars=ansible_vars,
+        bash_vars=bash_vars,
     )
 
 
@@ -565,7 +608,11 @@ def build_symbol_index(root: Path) -> SymbolIndex:
 
 
 def check_planned_marker(line: str, token: str) -> bool:
-    """Sprawdza, czy obok tokenu znajduje się jawny znacznik planu/propozycji (#NNN, propozycja itp.)."""
+    """Sprawdza, czy obok tokenu znajduje się jawny znacznik planu/propozycji.
+
+    Samo odwołanie #NNN lub PR #NNN nie wystarcza (#367) — wymagane jest jawne słowo
+    wskazujące na status planowany/niezrealizowany (np. plan, propozycja, niezrealizowane).
+    """
     target_text = line
     if "|" in line and token:
         cells = [c for c in line.split("|") if token in c]
@@ -573,11 +620,10 @@ def check_planned_marker(line: str, token: str) -> bool:
             target_text = cells[0]
 
     lower_text = target_text.lower()
-    for kw in PLANNED_LINE_KEYWORDS:
-        if kw in lower_text:
-            return True
+    if any(kw in lower_text for kw in PLANNED_LINE_KEYWORDS):
+        return True
 
-    return bool(RE_ISSUE_OR_PR.search(target_text))
+    return bool(RE_PLANNED_WORD.search(lower_text))
 
 
 def _classify_token(token: str) -> str:
@@ -614,6 +660,8 @@ def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
 
     backtick_pattern = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
     identifier_pattern = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_-]*\b")
+    md_link_pattern = re.compile(r'!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+    uri_scheme_pattern = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         stripped = raw_line.strip()
@@ -666,7 +714,9 @@ def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
             continue
 
         # Poza blokami fenced: odnajdujemy inline backticki
+        backtick_ranges: list[tuple[int, int]] = []
         for m in backtick_pattern.finditer(raw_line):
+            backtick_ranges.append((m.start(), m.end()))
             code = m.group(2).strip()
             if not code:
                 continue
@@ -720,6 +770,29 @@ def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
                             )
                         )
 
+        # Linki Markdown [etykieta](cel#kotwica) poza inline backtickami
+        for lm in md_link_pattern.finditer(raw_line):
+            if any(start <= lm.start() < end for start, end in backtick_ranges):
+                continue
+            target = lm.group(1).strip()
+            if target.startswith("<") and target.endswith(">"):
+                target = target[1:-1].strip()
+            if not target or target.startswith("#") or uri_scheme_pattern.match(target):
+                continue
+            path_part = target.split("#", 1)[0].split("?", 1)[0].strip()
+            if not path_part:
+                continue
+            spans.append(
+                Span(
+                    token=path_part,
+                    line=line_no,
+                    kind_hint="md_link",
+                    raw=raw_line,
+                    is_planned=check_planned_marker(raw_line, path_part),
+                    file_path=file_path,
+                )
+            )
+
     return spans
 
 
@@ -763,7 +836,33 @@ def resolve(
             reason="na allowliście nie-symboli",
         )
 
-    # 2.5. Pliki w repozytorium dopasowane po jednoznacznej nazwie (np. wlb-sluza-out-mover).
+    # 2.5. Cel linku Markdown [tekst](ścieżka) — weryfikacja wyłącznie względem pliku dokumentu lub root
+    # (musi być przed dopasowaniem po jednoznacznym basename, żeby link do pliku w innym katalogu nie przeszedł)
+    if kind_hint == "md_link":
+        root_resolved = index.root.resolve()
+        if token_str.startswith("/"):
+            candidate = index.root / token_str.lstrip("/")
+        elif file_path:
+            candidate = (index.root / file_path).parent / token_str
+        else:
+            candidate = index.root / token_str
+        try:
+            resolved_candidate = candidate.resolve()
+        except OSError:
+            resolved_candidate = candidate
+        if resolved_candidate.is_relative_to(root_resolved) and candidate.exists():
+            return Resolution(
+                status="defined",
+                kind="md_link",
+                location=str(resolved_candidate.relative_to(root_resolved)),
+            )
+        return Resolution(
+            status="undefined",
+            kind="md_link",
+            reason=f"cel linku Markdown '{token_str}' nie istnieje w repozytorium",
+        )
+
+    # 2.6. Pliki w repozytorium dopasowane po jednoznacznej nazwie (np. wlb-sluza-out-mover).
     # Token ze ścieżką musi przejść przez weryfikację ścieżki poniżej, a nie przez basename.
     if "/" not in token_str:
         basename_matches = index.file_basenames.get(token_str, [])
@@ -847,6 +946,34 @@ def resolve(
             kind="bash_func",
             location=index.bash_funcs[token_str],
         )
+
+    # 6.5. Zmienne Bash (także przypisania VAR=wartość w dokumentacji, np. HUB_OPENED=1)
+    if token_str in index.bash_vars:
+        return Resolution(
+            status="defined",
+            kind="bash_var",
+            location=index.bash_vars[token_str],
+        )
+    if "=" in token_str and "/" not in token_str:
+        var_name = token_str.partition("=")[0]
+        if var_name in index.bash_vars:
+            return Resolution(
+                status="defined",
+                kind="bash_var",
+                location=index.bash_vars[var_name],
+            )
+        if var_name in index.hcl_vars:
+            return Resolution(
+                status="defined",
+                kind="hcl_var",
+                location=index.hcl_vars[var_name],
+            )
+        if var_name in index.ansible_vars:
+            return Resolution(
+                status="defined",
+                kind="ansible_var",
+                location=index.ansible_vars[var_name],
+            )
 
     # 7. Słowa generyczne bez podkreśleń ani myślników (np. nagłówki, proza w backtickach).
     # Wyjątek: jawne wywołanie funkcji bez definicji jest halucynacją, nie prozą.

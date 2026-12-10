@@ -519,3 +519,35 @@ def test_main_invalid_yaml_returns_error(tmp_path, capsys):
     rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "linux"])
     assert rc == 1
     assert "BŁĄD:" in capsys.readouterr().err
+
+
+def test_main_invalid_python_yaml_returns_error(tmp_path, capsys):
+    _write(tmp_path, "envs/python/environment.yml", "dependencies: [\n")
+    rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "python"])
+    assert rc == 1
+    assert "BŁĄD:" in capsys.readouterr().err
+
+
+def test_parse_requirements_and_detects_hallucinated_pkg_in_requirements_unit(tmp_path, monkeypatch, capsys):
+    _write(
+        tmp_path,
+        "ci/requirements-unit.txt",
+        "# wygenerowany lock\n"
+        "-r base.txt\n"
+        "pytest==9.2.0 \\\n"
+        "    --hash=sha256:aaaa \\\n"
+        "    --hash=sha256:bbbb\n"
+        "    # via root\n"
+        'zmyslony-pakiet-ci-unit==1.0.0; python_version >= "3.12" \\\n'
+        "    --hash=sha256:cccc\n",
+    )
+    pkgs = cpe.parse_requirements(tmp_path)
+    assert [(p.name, p.source) for p in pkgs] == [
+        ("pytest", "ci/requirements-unit.txt"),
+        ("zmyslony-pakiet-ci-unit", "ci/requirements-unit.txt"),
+    ]
+
+    monkeypatch.setattr(cpe, "default_fetch", lambda url: 404 if "zmyslony-pakiet-ci-unit" in url else 200)
+    rc = cpe.main(["--root", str(tmp_path), "--ecosystems", "ci-pip"])
+    assert rc == 1
+    assert "zmyslony-pakiet-ci-unit" in capsys.readouterr().err
