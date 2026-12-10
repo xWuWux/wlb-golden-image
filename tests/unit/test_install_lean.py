@@ -37,6 +37,15 @@ def _toolbin(names: list[str], extra: dict[str, str] | None = None) -> Path:
         real = shutil.which(n)
         if real:
             (d / n).symlink_to(real)
+        else:
+            # Narzędzie nieobecne na runnerze (np. zstd na runnerze unit GitHuba): zaślepka, by
+            # `command -v` w install-lean.sh je widział. Testy, które NAPRAWDĘ uruchamiają narzędzie
+            # (happy-path, zła suma), są skipif-owane przez _need_archive, więc no-op stub jest
+            # bezpieczny i deterministyczny niezależnie od runnera. Bez tego test_zly_toolchain padał,
+            # bo skrypt wychodził na braku zstd ZANIM doszedł do walidacji formatu wersji.
+            stub = d / n
+            stub.write_text("#!/bin/sh\nexit 0\n")
+            stub.chmod(0o755)
     for name, body in (extra or {}).items():
         p = d / name
         p.write_text(body)
