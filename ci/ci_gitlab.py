@@ -44,11 +44,16 @@ class GitLabError(RuntimeError):
 
 
 def http_json(url: str, token: str | None, data: bytes | None = None, headers: dict | None = None):
-    """Wywołanie GitLab API; tylko http(s), token w nagłówku `PRIVATE-TOKEN`."""
+    """Wywołanie GitLab API; tylko http(s).
+
+    `PRIVATE-TOKEN` dla PAT, `JOB-TOKEN` dla `CI_JOB_TOKEN`; gdy nagłówek tokenu jest już
+    w `headers` (np. z `GitLab`), nie dopisujemy drugiego.
+    """
     if not url.startswith(("https://", "http://")):
         raise ValueError(f"dozwolone tylko http(s): {url}")
-    req = urllib.request.Request(url, data=data, headers=headers or {})  # noqa: S310 - sprawdzone wyżej
-    if token:
+    headers = headers or {}
+    req = urllib.request.Request(url, data=data, headers=headers)  # noqa: S310 - sprawdzone wyżej
+    if token and not any(name in headers for name in ("PRIVATE-TOKEN", "JOB-TOKEN")):
         req.add_header("PRIVATE-TOKEN", token)
     req.add_header("Accept", "application/json")
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
@@ -78,20 +83,34 @@ class GitLab:
     ):
         self.base_url = (base_url or os.environ.get("CI_API_V4_URL") or DEFAULT_GITLAB_API).rstrip("/")
         self.project_id = str(project_id or os.environ.get("CI_PROJECT_ID") or DEFAULT_PROJECT_ID)
-        self.token = token if token is not None else (os.environ.get("GITLAB_TOKEN") or os.environ.get("CI_JOB_TOKEN"))
+        if token is not None:
+            self.token = token
+            self.token_header = "PRIVATE-TOKEN"  # noqa: S105
+        elif os.environ.get("CI_JOB_TOKEN"):
+            self.token = os.environ["CI_JOB_TOKEN"]
+            self.token_header = "JOB-TOKEN"  # noqa: S105
+        elif os.environ.get("GITLAB_TOKEN"):
+            self.token = os.environ["GITLAB_TOKEN"]
+            self.token_header = "PRIVATE-TOKEN"  # noqa: S105
+        else:
+            self.token = None
+            self.token_header = "PRIVATE-TOKEN"  # noqa: S105
         self.fetch = fetch
+
+    def _headers(self) -> dict[str, str]:
+        return {self.token_header: self.token} if self.token else {}
 
     def get(self, path: str):
         url = f"{self.base_url}/projects/{self.project_id}/{path}"
         try:
-            return self.fetch(url, self.token)
+            return self.fetch(url, self.token, headers=self._headers())
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             raise GitLabError(f"GitLab API {path}: {exc}") from exc
 
     def post(self, path: str):
         url = f"{self.base_url}/projects/{self.project_id}/{path}"
         try:
-            return self.fetch(url, self.token, b"{}")
+            return self.fetch(url, self.token, b"{}", headers=self._headers())
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             raise GitLabError(f"GitLab API {path}: {exc}") from exc
 

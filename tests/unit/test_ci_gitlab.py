@@ -127,6 +127,46 @@ def test_http_json_rejects_non_http():
         gl.http_json("file:///etc/passwd", None)
 
 
+def test_ci_job_token_uses_job_token_header_and_wins_over_pat(monkeypatch):
+    monkeypatch.setenv("CI_JOB_TOKEN", "job-token")
+    monkeypatch.setenv("GITLAB_TOKEN", "pat-token")
+    seen = {}
+
+    def fetch(url, token, data=None, headers=None):
+        seen.update(url=url, token=token, headers=headers)
+        return {"id": 1}
+
+    gl.GitLab("https://tanuki/api/v4", "62", fetch=fetch).get("pipelines/1")
+    assert seen["token"] == "job-token"
+    assert seen["headers"] == {"JOB-TOKEN": "job-token"}
+
+
+def test_gitlab_pat_uses_private_token_header(monkeypatch):
+    monkeypatch.delenv("CI_JOB_TOKEN", raising=False)
+    monkeypatch.setenv("GITLAB_TOKEN", "pat-token")
+    seen = {}
+
+    def fetch(url, token, data=None, headers=None):
+        seen.update(token=token, headers=headers)
+        return {}
+
+    gl.GitLab("https://tanuki/api/v4", "62", fetch=fetch).get("pipelines/1")
+    assert seen["token"] == "pat-token"
+    assert seen["headers"] == {"PRIVATE-TOKEN": "pat-token"}
+
+
+def test_explicit_token_uses_private_token_header():
+    seen = {}
+
+    def fetch(url, token, data=None, headers=None):
+        seen.update(token=token, headers=headers)
+        return {}
+
+    gl.GitLab("https://tanuki/api/v4", "62", "explicit-token", fetch).get("pipelines/1")
+    assert seen["token"] == "explicit-token"
+    assert seen["headers"] == {"PRIVATE-TOKEN": "explicit-token"}
+
+
 def test_run_mr_uses_source_branch_and_head_sha_not_merge_sha():
     def fetch(url, token, data=None, headers=None):
         if "/pipelines/7" in url:
