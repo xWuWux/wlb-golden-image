@@ -127,7 +127,7 @@ def test_http_json_rejects_non_http():
         gl.http_json("file:///etc/passwd", None)
 
 
-def test_ci_job_token_uses_job_token_header_and_wins_over_pat(monkeypatch):
+def test_gitlab_pat_wins_over_ci_job_token_when_both_present(monkeypatch):
     monkeypatch.setenv("CI_JOB_TOKEN", "job-token")
     monkeypatch.setenv("GITLAB_TOKEN", "pat-token")
     seen = {}
@@ -137,8 +137,8 @@ def test_ci_job_token_uses_job_token_header_and_wins_over_pat(monkeypatch):
         return {"id": 1}
 
     gl.GitLab("https://tanuki/api/v4", "62", fetch=fetch).get("pipelines/1")
-    assert seen["token"] == "job-token"
-    assert seen["headers"] == {"JOB-TOKEN": "job-token"}
+    assert seen["token"] == "pat-token"
+    assert seen["headers"] == {"PRIVATE-TOKEN": "pat-token"}
 
 
 def test_gitlab_pat_uses_private_token_header(monkeypatch):
@@ -153,6 +153,20 @@ def test_gitlab_pat_uses_private_token_header(monkeypatch):
     gl.GitLab("https://tanuki/api/v4", "62", fetch=fetch).get("pipelines/1")
     assert seen["token"] == "pat-token"
     assert seen["headers"] == {"PRIVATE-TOKEN": "pat-token"}
+
+
+def test_ci_job_token_falls_back_to_job_token_header(monkeypatch):
+    monkeypatch.setenv("CI_JOB_TOKEN", "job-token")
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    seen = {}
+
+    def fetch(url, token, data=None, headers=None):
+        seen.update(token=token, headers=headers)
+        return {}
+
+    gl.GitLab("https://tanuki/api/v4", "62", fetch=fetch).get("pipelines/1")
+    assert seen["token"] == "job-token"
+    assert seen["headers"] == {"JOB-TOKEN": "job-token"}
 
 
 def test_explicit_token_uses_private_token_header():

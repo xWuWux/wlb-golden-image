@@ -86,12 +86,14 @@ class GitLab:
         if token is not None:
             self.token = token
             self.token_header = "PRIVATE-TOKEN"  # noqa: S105
+        elif os.environ.get("GITLAB_TOKEN"):
+            # PAT ma szerszy zakres API (m.in. MR/status bridge); w CI ma pierwszeństwo,
+            # dopóki projekt 62 nie potwierdzi dostępu CI_JOB_TOKEN do API pipeline'ów/jobów.
+            self.token = os.environ["GITLAB_TOKEN"]
+            self.token_header = "PRIVATE-TOKEN"  # noqa: S105
         elif os.environ.get("CI_JOB_TOKEN"):
             self.token = os.environ["CI_JOB_TOKEN"]
             self.token_header = "JOB-TOKEN"  # noqa: S105
-        elif os.environ.get("GITLAB_TOKEN"):
-            self.token = os.environ["GITLAB_TOKEN"]
-            self.token_header = "PRIVATE-TOKEN"  # noqa: S105
         else:
             self.token = None
             self.token_header = "PRIVATE-TOKEN"  # noqa: S105
