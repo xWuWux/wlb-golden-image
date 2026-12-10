@@ -72,3 +72,35 @@ def test_formal_paths_file_nonempty_and_all_exist() -> None:
     assert paths, "ci/formal-paths.txt nie może być pusty (fail-closed w ci/changes.sh)"
     missing = [p for p in paths if not (REPO / p).exists()]
     assert not missing, f"ścieżki 4d nie istnieją: {missing}"
+
+
+def test_telemetry_post_stage_allow_failure_lean_env() -> None:
+    # Odpowiednik GitHub ci-observability.yml: stage `.post`, niebramkujący, lekkie środowisko.
+    job = CI["telemetry"]
+    assert job["stage"] == ".post"
+    assert job["allow_failure"] is True
+    assert job["timeout"] == "10m"
+    assert job["before_script"] == []  # ubuntu:24.04 -> python3 instalowany w script
+    assert job["cache"] == []
+    # nazwa joba = `telemetry` dla parytetu z harnessem WP7 (ci/dual_run_parity.py gl_name)
+    assert "telemetry" in CI
+
+
+def test_telemetry_rules_protected_always_no_mr() -> None:
+    rules = CI["telemetry"]["rules"]
+    mr = next(r for r in rules if "merge_request_event" in r.get("if", ""))
+    assert mr["when"] == "never"  # nie na MR (parytet: GitHub workflow_run tylko z main)
+    prot = next(r for r in rules if "CI_COMMIT_REF_PROTECTED" in r.get("if", ""))
+    assert prot["when"] == "always"  # chronione refy, także przy porażce wcześniejszych etapów
+
+
+def test_telemetry_artifacts_and_platform_flag() -> None:
+    job = CI["telemetry"]
+    art = job["artifacts"]
+    assert art["when"] == "always"
+    assert "build/ci-telemetry/" in art["paths"]
+    assert art["expire_in"] == "90 days"
+    script = "\n".join(job["script"])
+    assert "--platform gitlab" in script
+    assert "$CI_PIPELINE_ID" in script
+    assert "GITLAB_TOKEN" in script  # brak PAT -> pomija się (fallback CI_JOB_TOKEN po #464, gdy projekt da dostęp)

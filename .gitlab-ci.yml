@@ -395,3 +395,37 @@ powiadom-infrastrukture:
         --form "variables[WLB_DEV_REASON]=wlb-golden-image@${CI_COMMIT_SHORT_SHA}" \
         "${CI_API_V4_URL}/projects/3/trigger/pipeline" --output /dev/null
       echo "Main ${CI_COMMIT_SHORT_SHA}: uruchomiono wlb_dev_update w ip_cmc/infrastructure."
+
+# Telemetria CI (WP5): po zakończeniu pipeline'u zbiera spany/metryki/logi jobów i — gdy ustawiony
+# OTEL_EXPORTER_OTLP_ENDPOINT — wysyła do kolektora OTLP; zawsze zapisuje artefakt build/ci-telemetry.
+# Odpowiednik GitHub ci-observability.yml (workflow_run@main): stage `.post` (po wszystkich jobach,
+# widzi ich finalne wyniki), tylko na chronionych refach (parytet), when: always (łapie też porażki).
+# Wymaga GITLAB_TOKEN (PAT) do odczytu API pipeline'u/jobów; bez niego job pomija się (zielony no-op).
+# Nagłówek JOB-TOKEN dla CI_JOB_TOKEN naprawiono w #464 — fallback na CI_JOB_TOKEN będzie możliwy, gdy
+# projekt 62 włączy dostęp job-tokena do API jobów (do potwierdzenia z Konradem); do tego czasu PAT.
+# Nazwa `telemetry` = parytet z harnessem WP7 (ci/dual_run_parity.py gl_name).
+telemetry:
+  stage: .post
+  allow_failure: true
+  timeout: 10m
+  before_script: []
+  cache: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+      when: always
+  script:
+    - apt-get update -qq && apt-get install -yqq --no-install-recommends python3 ca-certificates
+    - |
+      if [ -z "${GITLAB_TOKEN:-}" ]; then
+        echo "telemetry: brak GITLAB_TOKEN (PAT) — pomijam eksport (ustawi Konrad, WP5); fallback na CI_JOB_TOKEN po #464 gdy projekt 62 da dostęp do API jobów"
+        exit 0
+      fi
+    - python3 ci/ci_telemetry.py --platform gitlab --pipeline-id "$CI_PIPELINE_ID" --history 0
+  artifacts:
+    name: ci-telemetry
+    when: always
+    paths:
+      - build/ci-telemetry/
+    expire_in: 90 days
