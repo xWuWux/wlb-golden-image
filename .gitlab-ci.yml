@@ -3,9 +3,9 @@
 # nakładka: mapuje zdarzenia/zmienne GitLab na kontrakt skryptów i wywołuje je przez ci/guard.sh.
 # Shim platformy (ci/common.sh) rozpoznaje GitLab sam (ci_platform=gitlab): grupy sekcji, baza diffu MR.
 #
-# ZAKRES (WP3): przygotowanie (changes) + 1 Lint, 2 Build test, 3 Security, 3.5 Kontrakty obrazu,
-#   4 Testy jednostkowe, 4b Mutacje. POZA tym plikiem (osobne WP, wymaga runnera KVM):
-#   - 4d Modele formalne (Lean) — WP3+,
+# ZAKRES: 0 Net-preflight, przygotowanie (changes) + 1 Lint, 2 Build test, 3 Security,
+#   3.5 Kontrakty obrazu, 4 Testy jednostkowe, 4b Mutacje, 4c Detekcja niestabilności,
+#   4d Modele formalne (Lean). POZA tym plikiem (osobne WP, wymaga runnera KVM):
 #   - 5 Integracja/migracja (KVM) i 5a Budowa bazy — WP4 (runner z /dev/kvm),
 #   - 6a/6b Benchmarki/efemeryczne — WP9/WP10,
 #   - bramka „ready” — tu zastępuje ją status całego pipeline'u (redesign ready.py: #428).
@@ -79,6 +79,22 @@ changes:
     reports:
       dotenv: changes.env
     expire_in: 1 day
+
+# Etap 0: sonda HTTPS źródeł komponentów (#419). Niezależna od innych jobów (needs: []).
+# allow_failure: odwzorowuje intencję GitHuba „raportować, na razie niech przechodzi" (#409/#410) —
+# nie jest w bramce „ready" i nie blokuje pipeline'u; tier reference daje rc 1, reszta rc 0.
+# Lekki before_script: sonda potrzebuje tylko curl (bez build-essential/python/make).
+net-preflight:
+  stage: przygotowanie
+  needs: []
+  allow_failure: true
+  cache: []
+  before_script:
+    - apt-get update -qq
+    - apt-get install -yqq --no-install-recommends curl ca-certificates git
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+  script:
+    - ci/net-preflight.sh
 
 lint:
   stage: lint
@@ -199,6 +215,70 @@ mutation:
     - apt-get install -yqq --no-install-recommends sqlite3
     - ci/install-tools.sh unit
     - ci/guard.sh --name "4b. Testy mutacyjne" --timeout 30m --memory auto -- ci/mutation.sh
+
+# Etap 4d: modele formalne wydania i decyzji eksportowej (Lean). Bramka jest w ci/changes.sh
+# (zmienna `formal` z artefaktu dotenv) — NIE w `rules:`, bo reguły GitLaba są oceniane przed
+# uruchomieniem `changes` i nie widzą changes.env. Dzięki temu lista ścieżek 4d ma jedno źródło
+# (ci/changes.sh), bez duplikatu w tym pliku. Gdy formal=false, job kończy się szybko (exit 0).
+formal-logic:
+  stage: test
+  needs: ["changes"]
+  cache: []
+  script:
+    - |
+      if [ "${formal:-true}" = false ]; then
+        echo "formal=false (ci/changes.sh): brak zmian w formal/release/packer/... — pomijam modele formalne."
+        exit 0
+      fi
+    # zstd tylko tutaj (rozpakowanie archiwum Lean); reszta narzędzi jest w domyślnym before_script.
+    - apt-get install -yqq --no-install-recommends zstd
+    - |
+      version=$(sed -n 's#^leanprover/lean4:v##p' formal/lean-toolchain)
+      archive="$CI_PROJECT_DIR/lean-linux.tar.zst"
+      curl --fail --location --silent --show-error --retry 2 -o "$archive" \
+        "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
+      echo "6fe3ce97a58f44e2b3567d455b994eacec5bfe9ae7774f2a573444480ba813fe  $archive" | sha256sum --check
+      tar --zstd -xf "$archive" -C "$CI_PROJECT_DIR"
+      export PATH="$CI_PROJECT_DIR/lean-$version-linux/bin:$PATH"
+      ci/guard.sh --name "4d. Modele wydania i decyzji eksportowej" --timeout 10m --memory auto -- make formal-logic
+
+# Etap 4c: detekcja niestabilności przez losową kolejność (pytest-randomly, #349). NIEBRAMKUJĄCY
+# (allow_failure) — czerwień nigdy nie blokuje merge. Opt-in jak na GitHubie: harmonogram (nocny/
+# tygodniowy — cron w ustawieniach projektu), ręcznie (Run pipeline / API) albo etykieta MR
+# „flaky-detect". Reguły używają predefiniowanych zmiennych GitLaba (widoczne w `rules:`).
+flaky-detect:
+  image: ubuntu:26.04
+  stage: test
+  needs: ["lint"]
+  allow_failure: true
+  cache:
+    key:
+      files:
+        - ci/install-tools.sh
+        - ci/requirements-flaky.txt
+    paths:
+      - .tools/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_PIPELINE_SOURCE == "api"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /flaky-detect/'
+  variables:
+    CI: "true"
+  script:
+    - apt-get install -yqq --no-install-recommends sqlite3
+    - ci/install-tools.sh flaky
+    # .tools na PATH dla testów wołających bats/narzędzia; venv-flaky ma pytest-randomly.
+    - export PATH="$PWD/.tools/bin:$PWD/.tools/bats/bin:$PATH"
+    - ci/guard.sh --name "4c. Detekcja niestabilności" --timeout 30m --memory auto --
+      .tools/venv-flaky/bin/python ci/flaky_detect.py --target tests/unit --runs 5
+  artifacts:
+    name: flaky-detect
+    when: always
+    paths:
+      - build/ci-logs/flaky-detect.json
+      - build/test-reports/flaky-detect/
+    expire_in: 90 days
 
 # Probe runnera KVM (fundament etapu 5, WP8). Potwierdza /dev/kvm i QEMU na runnerze z tagiem `kvm`.
 # NIEBRAMKUJĄCY (allow_failure) i tylko na `main` (runner KVM GUMed działa tylko na main). Cel: zdjąć
