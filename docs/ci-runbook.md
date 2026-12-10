@@ -119,7 +119,9 @@ Jak działa: `ci/flaky_detect.py` uruchamia `tests/unit` kilka razy z różnymi 
 - `incomplete` — test brakuje w części przebiegów (brak raportu/wykonania); nie jest PASS.
 
 Opt-in: nocny pełny build (wt., cron `0 3 * * 2`), ręcznie (`workflow_dispatch`) lub etykieta PR
-`flaky-detect`. Artefakty: `flaky-detect.json` oraz per-run raporty JUnit XML `flaky-detect-seed*.xml`.
+`flaky-detect`. W GitLab CI (#458) harmonogram odpala 4c **tylko** gdy ma zmienną `WLB_FLAKY_DETECT=1`
+(ustawianą na harmonogramie wtorkowym, nie globalnie) — inaczej nocny 4c nie biegnie; `web`/`api` i
+etykieta MR działają jak na GitHubie. Artefakty: `flaky-detect.json` oraz per-run raporty JUnit XML `flaky-detect-seed*.xml`.
 Lokalnie: `.tools/venv-flaky/bin/python ci/flaky_detect.py --target tests/unit --runs 5` (dodaj
 `--gate` dla niezerowego kodu wyjścia przy broken (kod 1) / flaky, inconclusive, incomplete (kod 2) —
 tylko lokalnie, nigdy w CI).
