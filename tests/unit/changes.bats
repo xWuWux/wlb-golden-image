@@ -373,3 +373,14 @@ repo_with_base() {
   has_line "histologia=true"
   has_line "pediatria=true"
 }
+
+# 4d: lista ścieżek jest w ci/formal-paths.txt (wspólna z formal-logic.rules:changes). Brak pliku
+# = fail-closed (exit 2), by nie policzyć formal=false bez rzetelnej listy. Kopia skryptu bez
+# sąsiedniego formal-paths.txt => $(dirname $0)/formal-paths.txt nieczytelny.
+@test "4d: brak ci/formal-paths.txt => fail-closed (exit 2)" {
+  repo_with_base formal/model.lean
+  cp "$CHANGES" "$BATS_TEST_TMPDIR/changes-noformal.sh"
+  run env EVENT=pull_request LABELS='[]' bash "$BATS_TEST_TMPDIR/changes-noformal.sh"
+  [ "$status" -eq 2 ]
+  echo "$output" | grep -q "formal-paths.txt"
+}

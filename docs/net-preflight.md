@@ -65,7 +65,8 @@ HTTPS→HTTP, obcy CA mimo `insecure` w `.curlrc`, poprawny redirect HTTPS. Test
 wykrywane przez istniejący etap 4 (Bats/pytest); brak narzędzi to błąd testu, nie skip.
 
 Nie ma tu budżetu całej sondy ani limitu bajtów. `--max-time` dotyczy pojedynczej próby;
-retry/backoff/Retry-After mogą wydłużyć wykonanie. Limit joba 5 minut może przerwać raport.
+retry/backoff/Retry-After mogą wydłużyć wykonanie. Limit joba 5 minut może przerwać raport
+(GitHub `timeout-minutes: 5`; GitLab CI `timeout: 5m`, #458).
 Prędkość małej strony HTML nie mierzy przepustowości łącza. Osobny runner nie odtwarza
 DNS, proxy, CA i zapory VM Packera. Dostępność zmienia się także po wykonaniu sondy.
 
