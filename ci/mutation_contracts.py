@@ -27,27 +27,45 @@ def catalog(root: Path) -> dict:
     groups = yaml.safe_load((root / CATALOG).read_text())
     if not isinstance(groups, dict) or not groups:
         raise ValueError("empty contract catalog")
+    required = ("owner", "risk", "source", "test", "inputs", "consumers", "mutations")
     for name, group in groups.items():
-        if not ID.fullmatch(name) or not group["owner"] or group["risk"] not in {"critical", "normal"}:
+        if not ID.fullmatch(name):
             raise ValueError(f"invalid contract: {name}")
-        for path in [group["source"], group["test"], *group["inputs"]]:
-            if (
-                Path(path).is_absolute()
-                or ".." in Path(path).parts
-                or not (root / path).resolve().is_relative_to(root.resolve())
-                or not (root / path).is_file()
-            ):
-                raise ValueError(f"{name}: invalid input {path}")
-        if not group["consumers"] or not group["mutations"] or Path(group["test"]).suffix not in {".py", ".bats"}:
-            raise ValueError(f"{name}: missing selectors or mutations")
-        if not all(ID.fullmatch(key) and isinstance(value, str) and value for key, value in group["consumers"].items()):
-            raise ValueError(f"{name}: invalid consumer")
-        source = (root / group["source"]).read_text()
-        seen = set()
-        for key, old, new, marker in group["mutations"]:
-            if not ID.fullmatch(key) or key in seen or old == new or source.count(old) != 1 or not ID.fullmatch(marker):
-                raise ValueError(f"{name}/{key}: invalid mutation or stale source fragment")
-            seen.add(key)
+        # Walidacja kształtu PRZED dostępem do pól: malformed YAML ma dać ValueError
+        # (kontrakt tej funkcji, fail-closed), a nie surowy KeyError/TypeError z tracebackiem.
+        if not isinstance(group, dict):
+            raise ValueError(f"invalid contract {name}: oczekiwano obiektu, jest {type(group).__name__}")
+        absent = [key for key in required if key not in group]
+        if absent:
+            raise ValueError(f"invalid contract {name}: brak kluczy {', '.join(absent)}")
+        try:
+            if not group["owner"] or group["risk"] not in {"critical", "normal"}:
+                raise ValueError(f"invalid contract: {name}")
+            for path in [group["source"], group["test"], *group["inputs"]]:
+                if (
+                    Path(path).is_absolute()
+                    or ".." in Path(path).parts
+                    or not (root / path).resolve().is_relative_to(root.resolve())
+                    or not (root / path).is_file()
+                ):
+                    raise ValueError(f"{name}: invalid input {path}")
+            consumers = group["consumers"]
+            if not consumers or not group["mutations"] or Path(group["test"]).suffix not in {".py", ".bats"}:
+                raise ValueError(f"{name}: missing selectors or mutations")
+            if not all(ID.fullmatch(key) and isinstance(value, str) and value for key, value in consumers.items()):
+                raise ValueError(f"{name}: invalid consumer")
+            source = (root / group["source"]).read_text()
+            seen = set()
+            for mutation in group["mutations"]:
+                if not isinstance(mutation, (list, tuple)) or len(mutation) != 4:
+                    raise ValueError(f"{name}: mutacja musi mieć 4 pola [key, old, new, marker], jest {mutation!r}")
+                key, old, new, marker = mutation
+                stale = source.count(old) != 1
+                if not ID.fullmatch(key) or key in seen or old == new or stale or not ID.fullmatch(marker):
+                    raise ValueError(f"{name}/{key}: invalid mutation or stale source fragment")
+                seen.add(key)
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError(f"invalid contract {name}: błędne pole ({exc!r})") from exc
     return groups
 
 
