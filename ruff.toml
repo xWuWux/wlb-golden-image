@@ -18,6 +18,7 @@ known-first-party = [
   "ci_failures",
   "ci_telemetry",
   "deployment_vars",
+  "dual_run_parity",
   "license_check",
   "observability_contract",
   "wazuh_check",
