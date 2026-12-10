@@ -624,22 +624,27 @@ def test_vm_script_prefix_requires_repo_file_and_rejects_fabricated_sbin(tmp_pat
 
 
 def test_placeholders_cidr_flags_and_docs_all_scope(tmp_path: Path, capsys):
-    """Placeholdery, CIDR, flagi CLI i alternatywy nie dają FP, a --scope docs-all skanuje rekurencyjnie."""
+    """Placeholdery, CIDR, flagi CLI i alternatywy bez FN, a --scope docs-all skanuje rekurencyjnie."""
     (tmp_path / "ansible" / "roles" / "role_a").mkdir(parents=True)
     (tmp_path / "ansible" / "roles" / "role_b").mkdir(parents=True)
     rb_dir = tmp_path / "docs" / "runbooks"
     rb_dir.mkdir(parents=True)
     (rb_dir / "RB-test.md").write_text(
-        "`wlb-general-<nowa>.qcow2` `/32` `0.0.0.0/0` `#10/#384` `--dry-run` `https://example.invalid/x` "
-        "`role_a/role_b` `wlb_fake_runbook_var`\n",
+        "`wlb-general-<nowa>.qcow2` `<id>` `/32` `0.0.0.0/0` `#10/#384` `--dry-run` `https://example.invalid/x` "
+        "`role_a/role_b` `foo/bar` `wlb-fake<foo>` `/var/lib/wlb/fake-file` `/dev/fake0` `wlb_fake_runbook_var`\n",
         encoding="utf-8",
     )
 
-    # report-only -> 0, gate -> 1 (wyłącznie zmyślony symbol wlb_fake_runbook_var)
+    # report-only -> 0, gate -> 1 (wykrywa falszywe alternatywy, nieznane prefiksy i placeholdery)
     assert main(["--root", str(tmp_path), "--scope", "docs-all"]) == 0
     out = capsys.readouterr().out
     assert "wlb_fake_runbook_var" in out
+    assert "foo/bar" in out
+    assert "wlb-fake<foo>" in out
+    assert "/var/lib/wlb/fake-file" in out
+    assert "/dev/fake0" in out
     assert "wlb-general-<nowa>.qcow2" not in out
+    assert "<id>" not in out
     assert "#10/#384" not in out
     assert "--dry-run" not in out
     assert "role_a/role_b" not in out

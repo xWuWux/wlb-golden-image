@@ -141,11 +141,14 @@ ALLOWLIST_SYSTEM_TOOLS = {
 # Ścieżki w środowisku uruchomieniowym VM (nie w repozytorium git)
 ALLOWLIST_VM_PATHS = {
     "/data-mart",
+    "/dev/kvm",
     "/dev/null",
+    "/dev/vdb",
     "/docs",
     "/etc/audit/rules.d/50-wlb.rules",
     "/etc/wlb/image-release",
     "/etc/wlb/lab.env",
+    "/opt/tljh/state",
     "/projekt",
     "/run",
     "/sluza-in",
@@ -155,7 +158,9 @@ ALLOWLIST_VM_PATHS = {
     "/tmp",  # noqa: S108  # nosec B108
     "/usr/local/bin/dbeaver",
     "/usr/local/sbin/wlb-sluza-out-mover",
+    "/var/lib/wlb/firstboot.done",
     "/var/log",
+    "/var/spool/rsyslog",
     "/workspace",
     "/workspace/.wlb-export-queue",
     "/workspace/.wlb-hub",
@@ -334,8 +339,12 @@ RE_ISSUE_CHAIN = re.compile(r"^#\d+(?:/#\d+)+$")
 RE_CIDR_OR_MASK = re.compile(r"^(?:/\d{1,2}|(?:\d{1,3}\.){3}\d{1,3}/\d{1,2})$")
 RE_CLI_FLAG = re.compile(r"^--?[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 RE_URL_TOKEN = re.compile(r"^https?://", re.IGNORECASE)
-RE_PLACEHOLDER = re.compile(r"<[^>]*>|<[a-zA-Z_][a-zA-Z0-9_-]*$|\.\.\.")
-ALLOWLIST_VM_RUNTIME_PREFIXES = ("/workspace", "/sluza", "/etc", "/var/lib/wlb/", "/opt/tljh/", "/dev/")
+RE_PURE_PLACEHOLDER = re.compile(r"^<[^>]+>$")
+RE_TEMPLATE_PLACEHOLDER = re.compile(
+    r"^(?:/ci-images/|wlb-(?:general|memory|histologia|radiologia|pediatria)-|jupyter-|pre-)"
+    r".*(?:(?<=[-_/.])<[^<>]+>|(?<=[-_/.])<[a-zA-Z_][a-zA-Z0-9_-]*$|\.\.\.)"
+)
+ALLOWLIST_VM_RUNTIME_PREFIXES = ("/workspace", "/sluza", "/etc")
 ALLOWLIST_VM_SCRIPTS_PREFIXES = ("/usr/local/sbin/", "/usr/local/bin/", "/opt/wlb/bin/")
 
 ALLOWLIST: set[str] = (
@@ -1059,7 +1068,8 @@ def resolve(
         or RE_CIDR_OR_MASK.match(token_str)
         or RE_CLI_FLAG.match(token_str)
         or RE_URL_TOKEN.match(token_str)
-        or RE_PLACEHOLDER.search(token_str)
+        or RE_PURE_PLACEHOLDER.match(token_str)
+        or RE_TEMPLATE_PLACEHOLDER.match(token_str)
         or "*" in token_str
         or "~" in token_str
     ):
@@ -1163,15 +1173,14 @@ def resolve(
             )
         ):
             parts = [p for p in norm_path.split("/") if p]
-            if len(parts) >= 2 and all(
-                resolve(Span(token=p, line=0, kind_hint=_classify_token(p)), index).status in ("defined", "planned")
-                for p in parts
-            ):
-                return Resolution(
-                    status="defined",
-                    kind="alternatives",
-                    reason="wszystkie alternatywy zdefiniowane w repozytorium",
-                )
+            if len(parts) >= 2:
+                part_results = [resolve(Span(token=p, line=0, kind_hint=_classify_token(p)), index) for p in parts]
+                if all(r.status in ("defined", "planned") and r.kind != "prose_token" for r in part_results):
+                    return Resolution(
+                        status="defined",
+                        kind="alternatives",
+                        reason="wszystkie alternatywy zdefiniowane w repozytorium",
+                    )
 
         # Dopasowanie po jednoznacznej nazwie pliku tylko dla tokenu bez ścieżki.
         if "/" not in norm_path:
