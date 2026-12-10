@@ -100,7 +100,7 @@ Zmienne zwykłe: `OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS
 > nie są potrzebne. Etap 6b to **Proxmox** (WP10, P4, poza sprintem).
 
 ## Weryfikacja poprawności
-- **Kod:** SHA `main` tanuki == GitHub po synchronizacji mirrora (obecnie GitHub `fded4a5`,
+- **Kod:** SHA `main` tanuki == GitHub po synchronizacji mirrora (obecnie GitHub `f6be5f6`,
   GitLab `fded4a5` — mirror dogania co 30 min), zgodna liczba commitów/gałęzi/tagów.
 - **Issues (po cutoverze):** `verify_migration.py verify` → FAIL=0; drugi `plan` = 0 zapisów.
 - **Smoke:** z klona tanuki `make doctor` oraz `make ci` (etapy 1–4b) — możliwe dopiero po włączeniu CI
@@ -117,8 +117,8 @@ Plan v0.1 w komentarzu IC20-804 (WP1–WP10, bramki G0–G3, decyzje D0–D5). S
   (`etap-5-plan` → `etap-5`), `build-base` (5a) + `integration:<flavor>`; obraz 5a→5 przez
   `/ci-images/wlb-golden-image/<id potoku nadrzędnego>` na runnerze, **nie przez artefakty GitLaba**;
   tylko chronione refy. Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB, 3 joby po 14 GiB / 7 CPU.
-- **#455** (WP5 mostek statusów) i **#457** (WP7 parytet) — scalone; **#458** (0/4c/4d) i **#461**
-  (doc citations) — otwarte.
+- **#455** (WP5 mostek statusów), **#457** (WP7 parytet), **#458** (0/4c/4d) i **#461**
+  (doc citations) — scalone; **#463** (docs-all), **#464** (JOB-TOKEN) i **#465** (telemetry) — otwarte.
 - **6b** = **Proxmox** (WP10, P4) — **poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`
   i `OS_*` nie są potrzebne.
 

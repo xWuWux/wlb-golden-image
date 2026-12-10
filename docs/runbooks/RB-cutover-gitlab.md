@@ -14,18 +14,18 @@
 
 ## 1. Stan na 2026-12-10 (zweryfikowany)
 
-- **Kod:** zmigrowany; GitHub `main` = `fded4a5`, GitLab `main` = `fded4a5` (mirror dogania co 30 min).
+- **Kod:** zmigrowany; GitHub `main` = `f6be5f6`, GitLab `main` = `fded4a5` (mirror dogania co 30 min).
   Mirror `mirror-control`: jednokierunkowy **force-push GitHub→GitLab co 30 min** (token wygasa 2027-11-04).
   Gałęzie zsynchronizowane (GL ma dodatkowo `mirror-archive/`).
 - **CI na projekcie 62:** włączone (`builds_access_level=enabled`, `auto_devops=false`); pipeline'y biegają na push.
-  Etapy **1–4b + 3.5: ✅ ZIELONE na GitLab main** (pipeline `#9533`, sha `fded4a5`, runner `ipcmc-cortex-builder`):
+  Etapy **1–4b + 3.5: ✅ ZIELONE na GitLab main** (pipeline `#9533`, sha `fded4a5`, runner `ipcmc-cortex-builder`, status **success**):
   `changes`/`lint`/`build-check`/`security`/`observability` (+ `observability-vnc`/`observability-wazuh`)/
   `unit`/`mutation`. **`kvm-probe` ✅** na runnerze KVM: job `#28072`, `/dev/kvm` **r/w**.
   **#449** przeniósł joby na runner IP_CMC (`tags:[image-build]`; shared runnery tanuki wyłączone dla projektu) i
   tym samym rozwiązał `unit` (ptrace), `security` (cache venv) oraz `observability` #17/#106 (split bez Dockera).
   **Zrobione na main:** `unit`/`mutation` `image: ubuntu:26.04`; `before_script` z `openssh-client`/`jq`/`openssl`/`psmisc`;
   guard `sudo` (#441). **Etap 5: ✅ wdrożony (#451)** — `etap-5-plan` success; potok podrzędny `#9534`
-  (`build-base` 5a + `integration:<flavor>`) **w toku** w chwili weryfikacji; obraz 5a→5 przez `/ci-images`
+  (`build-base` 5a + `integration:general` + `wazuh-siem:general`) **success**; obraz 5a→5 przez `/ci-images`
   na runnerze, **nie przez artefakty GitLaba**; tylko chronione refy. **6a/6b:** poza pierwszym cutoverem;
   6b = **Proxmox** (WP10, P4, poza sprintem).
 - **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): `tags:[kvm]`, `/dev/kvm`, **24 vCPU / 64 GiB / 500 GB**,
@@ -33,7 +33,7 @@
   **`kvm-probe` #445 potwierdzony** (job `#28072`, pipeline `#9533`, `/dev/kvm` r/w).
 - **Zgłoszenia:** narzędzie `migracja-issues/` gotowe i przepilotowane (3/166, usunięte); tanuki ma **0 issues**,
   scaffolding **33 labele + 3 milestone** założony. Snapshot: 166 issues (114/52), 327 komentarzy.
-- **Scalone (main `fded4a5`):** #427/#433/#434/#437/#438/#440/#447/#450 (docs), #439/#441/#442 (shim/portability/classify-skip), #443 (#340 mutation), #444 (#288 DR), #445 (KVM probe), #446 (ten plan), #449 (sondy #17/#106), #451 (etap 5), #455 (WP5), #457 (WP7), #460 (anty-halucynacja). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #458 (GitLab 0/4c/4d), #461 (doc citations).
+- **Scalone (main `f6be5f6`):** #427/#433/#434/#437/#438/#440/#447/#450 (docs), #439/#441/#442 (shim/portability/classify-skip), #443 (#340 mutation), #444 (#288 DR), #445 (KVM probe), #446 (ten plan), #449 (sondy #17/#106), #451 (etap 5), #455 (WP5), #457 (WP7), #458 (GitLab 0/4c/4d), #460 (anty-halucynacja), #461 (doc citations). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #463 (docs-all), #464 (JOB-TOKEN), #465 (telemetry).
 
 ---
 
