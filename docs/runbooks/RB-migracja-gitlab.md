@@ -100,21 +100,25 @@ Zmienne zwykłe: `OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS
 > nie są potrzebne. Etap 6b to **Proxmox** (WP10, P4, poza sprintem).
 
 ## Weryfikacja poprawności
-- **Kod:** SHA `main` tanuki == GitHub po synchronizacji mirrora (obecnie GitHub `b057f19`,
-  GitLab `742b5f0` — mirror dogania co 30 min), zgodna liczba commitów/gałęzi/tagów.
+- **Kod:** SHA `main` tanuki == GitHub po synchronizacji mirrora (obecnie GitHub `fded4a5`,
+  GitLab `fded4a5` — mirror dogania co 30 min), zgodna liczba commitów/gałęzi/tagów.
 - **Issues (po cutoverze):** `verify_migration.py verify` → FAIL=0; drugi `plan` = 0 zapisów.
 - **Smoke:** z klona tanuki `make doctor` oraz `make ci` (etapy 1–4b) — możliwe dopiero po włączeniu CI
   na projekcie 62.
 
 ## Faza CI/CD (osobno — po migracji kodu)
-Plan v0.1 w komentarzu IC20-804 (WP1–WP10, bramki G0–G3, decyzje D0–D5). Stan na 2026-12-09:
-- **#429** (shim `ci/common.sh`, WP2) — scalony; **#428** (dokończenie WP2) — otwarty.
+Plan v0.1 w komentarzu IC20-804 (WP1–WP10, bramki G0–G3, decyzje D0–D5). Stan na 2026-12-10:
+- **#429/#428** (shim `ci/common.sh` + dokończenie WP2) — scalone (#439/#441).
 - **#436** (`.gitlab-ci.yml` etapy 1–4b, WP3) — scalony; CI na projekcie 62 jest włączone
-  (pipeline `#9232`).
+  (pipeline `#9533`, sha `fded4a5`).
+- **#445** (probe KVM, WP8) — scalony; `kvm-probe` ✅ na `main` (`/dev/kvm` r/w).
+- **#449** (sondy #17/#106 bez Dockera) — scalony; `observability`/`wazuh`/`vnc` zielone.
 - **#451** (etap 5 GitLab, WP4) — **scalony**: `ci/gitlab_stage5.py` generuje potok podrzędny
   (`etap-5-plan` → `etap-5`), `build-base` (5a) + `integration:<flavor>`; obraz 5a→5 przez
   `/ci-images/wlb-golden-image/<id potoku nadrzędnego>` na runnerze, **nie przez artefakty GitLaba**;
   tylko chronione refy. Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB, 3 joby po 14 GiB / 7 CPU.
+- **#455** (WP5 mostek statusów) i **#457** (WP7 parytet) — scalone; **#458** (0/4c/4d) i **#461**
+  (doc citations) — otwarte.
 - **6b** = **Proxmox** (WP10, P4) — **poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`
   i `OS_*` nie są potrzebne.
 

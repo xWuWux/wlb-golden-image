@@ -3,7 +3,7 @@
 **Rola:** Administrator Platformy / Operator DevOps + właściciel migracji (decyzje G/D)
 **Odniesienia:** Jira IC20-804 (epik IC20-575); zgłoszenie #25 (CI/CD)
 **Powiązane:** `RB-migracja-gitlab.md` (kod/issues), `RB-etapy-ci.md` + `RB-runnery-testy.md` (parytet), `migracja-issues/`
-**Ostatnia weryfikacja stanu:** 2026-12-09. **Aktualizować po:** każdym domkniętym WP lub decyzji D.
+**Ostatnia weryfikacja stanu:** 2026-12-10. **Aktualizować po:** każdym domkniętym WP lub decyzji D.
 
 > **Cel (stan docelowy):** `tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image` staje się **źródłem prawdy** —
 > kod, **zgłoszenia i MR** trafiają na GitLab; mirror GitHub→GitLab **wyłączony**; GitHub archiwalny
@@ -12,27 +12,28 @@
 
 ---
 
-## 1. Stan na 2026-12-09 (zweryfikowany)
+## 1. Stan na 2026-12-10 (zweryfikowany)
 
-- **Kod:** zmigrowany; GitHub `main` = `b057f19`, GitLab `main` = `742b5f0` (mirror dogania co 30 min).
+- **Kod:** zmigrowany; GitHub `main` = `fded4a5`, GitLab `main` = `fded4a5` (mirror dogania co 30 min).
   Mirror `mirror-control`: jednokierunkowy **force-push GitHub→GitLab co 30 min** (token wygasa 2027-11-04).
   Gałęzie zsynchronizowane (GL ma dodatkowo `mirror-archive/`).
 - **CI na projekcie 62:** włączone (`builds_access_level=enabled`, `auto_devops=false`); pipeline'y biegają na push.
-  Etapy **1–4b: ✅ ZIELONE na GitLab main** (pipeline `#9232`, sha `ea0331d`, runner `ipcmc-cortex-builder`):
-  `changes`/`lint`/`build-check`/`security`/`unit`/`mutation`/`observability` (+ `observability-vnc`/`observability-wazuh`).
+  Etapy **1–4b + 3.5: ✅ ZIELONE na GitLab main** (pipeline `#9533`, sha `fded4a5`, runner `ipcmc-cortex-builder`):
+  `changes`/`lint`/`build-check`/`security`/`observability` (+ `observability-vnc`/`observability-wazuh`)/
+  `unit`/`mutation`. **`kvm-probe` ✅** na runnerze KVM: job `#28072`, `/dev/kvm` **r/w**.
   **#449** przeniósł joby na runner IP_CMC (`tags:[image-build]`; shared runnery tanuki wyłączone dla projektu) i
   tym samym rozwiązał `unit` (ptrace), `security` (cache venv) oraz `observability` #17/#106 (split bez Dockera).
   **Zrobione na main:** `unit`/`mutation` `image: ubuntu:26.04`; `before_script` z `openssh-client`/`jq`/`openssl`/`psmisc`;
-  guard `sudo` (#441). **Etap 5: ✅ wdrożony (#451)** — `etap-5-plan`/`etap-5` generują potok podrzędny
-  (`ci/gitlab_stage5.py`): `build-base` (5a) + `integration:<flavor>`; obraz 5a→5 przez `/ci-images`
+  guard `sudo` (#441). **Etap 5: ✅ wdrożony (#451)** — `etap-5-plan` success; potok podrzędny `#9534`
+  (`build-base` 5a + `integration:<flavor>`) **w toku** w chwili weryfikacji; obraz 5a→5 przez `/ci-images`
   na runnerze, **nie przez artefakty GitLaba**; tylko chronione refy. **6a/6b:** poza pierwszym cutoverem;
   6b = **Proxmox** (WP10, P4, poza sprintem).
 - **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): `tags:[kvm]`, `/dev/kvm`, **24 vCPU / 64 GiB / 500 GB**,
   **3 joby naraz po 14 GiB / 7 CPU**, tylko chronione refy (bez MR); bez `privileged`. Etap 5 (#451);
-  `kvm-probe` #445.
+  **`kvm-probe` #445 potwierdzony** (job `#28072`, pipeline `#9533`, `/dev/kvm` r/w).
 - **Zgłoszenia:** narzędzie `migracja-issues/` gotowe i przepilotowane (3/166, usunięte); tanuki ma **0 issues**,
   scaffolding **33 labele + 3 milestone** założony. Snapshot: 166 issues (114/52), 327 komentarzy.
-- **Scalone (main `b057f19`):** #427/#433/#434/#437/#438/#440 (docs), #439/#441/#442 (shim/portability/classify-skip), #447 (korekty docs), #443 (#340 mutation), **#451** (etap 5 GitLab). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #444 (#288 DR, draft), #445 (probe KVM), #446 (ten plan), #449 (`ci/sondy-bez-dockera` #17/#106 bez Dockera — praca zespołu, ocalona z tanuki MR !1).
+- **Scalone (main `fded4a5`):** #427/#433/#434/#437/#438/#440/#447/#450 (docs), #439/#441/#442 (shim/portability/classify-skip), #443 (#340 mutation), #444 (#288 DR), #445 (KVM probe), #446 (ten plan), #449 (sondy #17/#106), #451 (etap 5), #455 (WP5), #457 (WP7), #460 (anty-halucynacja). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #458 (GitLab 0/4c/4d), #461 (doc citations).
 
 ---
 
@@ -52,7 +53,7 @@ Joby 1–4b są; etap 5 wdrożony w #451. Do domknięcia zostają 4c/4d/3r i bra
   `needs:[build-base]`; obraz 5a→5 idzie przez `/ci-images/wlb-golden-image/<id potoku nadrzędnego>`
   na runnerze, **nie przez artefakty GitLaba** (sprzątanie po 2 dniach). Tylko chronione refy (nie MR).
   Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB, 3 joby po 14 GiB / 7 CPU.
-  **Prereq:** zielony `kvm-probe` (#445).
+  **Prereq:** ✅ `kvm-probe` (#445) na `main`; `/dev/kvm` r/w potwierdzone w pipeline `#9533`.
 - **4d (Lean):** `formal-logic` — instalacja Lean + `rules:changes`.
 - **4c (flaky):** job `rules`(manual/schedule/label) + `allow_failure:true`.
 - **3r (Code scanning):** `artifacts:reports:sast` (semgrep/checkov). `[Niezweryfikowane]` zakres na GitLab **Free**
@@ -72,10 +73,10 @@ Joby 1–4b są; etap 5 wdrożony w #451. Do domknięcia zostają 4c/4d/3r i bra
   6a/6b poza sprintem); rola OpenBao dla tagów `[Niezweryfikowane]`.
 - **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB; 3 joby po 14 GiB / 7 CPU;
   `tags:[kvm]`, `/dev/kvm` r/w, tylko chronione refy; bez `privileged`.
-- **Mostek statusów SHA mirror↔GitHub (WP5):** opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).
+- **Mostek statusów SHA mirror↔GitHub (WP5):** ✅ #455 scalony; workflow manualny, fail-closed (`skipped`/`manual`/`canceled` → `error`); opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).
 
 ### WP-D — Walidacja dual-run  *(bramka G3 = go/no-go)*
-- **Macierz parytetu 18 wpisów** (WP7, `ci/dual_run_parity.py`): 15 jobów `ci.yml` + 3 workflowy pomocnicze (`release`, `telemetry`/`ci-observability`, `retry`/`ci-retry`); wyniki GitLab == GitHub Actions dla tych samych MR.
+- **Macierz parytetu 18 wpisów** (WP7, `ci/dual_run_parity.py`): 15 jobów `ci.yml` + 3 workflowy pomocnicze (`release`, `telemetry`/`ci-observability`, `retry`/`ci-retry`); wyniki GitLab == GitHub Actions dla tych samych MR. Harness #457 scalony; pierwszy raport na `main` — do uruchomienia po potwierdzeniu parytetu 4c/4d.
 - **Okres dual-run:** kryterium z planu v0.1 — **4 tygodnie / 20 MR** bez rozjazdu (zgodne przebiegi,
   odsetek INFRA, czasy). Raport parytetu.
 - **Gate G3:** owner sign-off na podstawie raportu parytetu.
