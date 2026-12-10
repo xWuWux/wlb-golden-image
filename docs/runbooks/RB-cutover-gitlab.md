@@ -103,16 +103,16 @@ Joby 1–4b są; etap 5 wdrożony w #451. Do domknięcia zostają 4c/4d/3r i bra
 
 ---
 
-## 4. Decyzje właściciela do zamknięcia przed cutoverem
+## 4. Decyzje właściciela — ✅ ZAMKNIĘTE 2026-12-10
 
-| # | Decyzja | Opcje / konsekwencje |
+| # | Decyzja | Wybór / konsekwencje |
 |---|---|---|
-| D1 | Gdzie code review po cutoverze | **MR w GitLabie** (docelowo) — deweloperzy przełączają remote; vs utrzymanie PR GitHub do ostatniego dnia |
-| D2 | Zakres migracji danych | tylko **issues** (+labele/milestone) — pewne; **MR/historia dyskusji** i **Projects/Board** — opcjonalne, pracochłonne |
-| D3 | 6a/6b w cutoverze | 6b = **Proxmox** (WP10, P4) — **poza sprintem** i poza pierwszym cutoverem; GUMed nie ma OpenStacka, więc wariant OpenStack i sekrety `OPENSTACK_*` nie dotyczą cutoveru. 6a opcjonalnie (WP9). |
-| D4 | Los GitHuba po cutoverze | **archiwum/read-only** vs **lustro odwrotne GitLab→GitHub** (ciągłość, wymaga egresu i tokenu) |
-| D5 | Point of no return | potwierdzić, że krok §5.7 (przełączenie bramki) = moment nieodwracalny; owner sign-off przed nim |
-| D-U / D-O | jak w §3 | ptrace runnera; docker w 3.5 |
+| D1 | Gdzie code review po cutoverze | ✅ **MR w GitLabie** — deweloperzy przełączają `origin` na tanuki; GitHub tylko archiwum/read-only. |
+| D2 | Zakres migracji danych | ✅ **tylko issues + labele/milestone**; MR/historia dyskusji i Projects/Board zostają w archiwum GitHub. |
+| D3 | 6a/6b w cutoverze | ✅ **6a opcjonalnie po cutoverze; 6b = Proxmox poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`/`OS_*` nie dotyczą cutoveru. |
+| D4 | Los GitHuba po cutoverze | ✅ **archiwum/read-only**; bez lustra odwrotnego GitLab→GitHub (brak egresu/tokenu do utrzymania). |
+| D5 | Point of no return | ✅ **§5.7 przełączenie bramki** = moment nieodwracalny; wymagany owner sign-off bezpośrednio przed nim. |
+| D-U / D-O | jak w §3 | ✅ zamknięte przez #449: `unit` na `ipcmc-cortex-builder` (ptrace), `observability` split bez Dockera; bez `docker:dind`. |
 
 ---
 
