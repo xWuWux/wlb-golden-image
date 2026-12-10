@@ -22,7 +22,7 @@ import os
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -326,7 +326,7 @@ ALLOWLIST: set[str] = (
     | ALLOWLIST_CI
 )
 
-# Znaczniki planowanych / przyszłych elementów
+# Znaczniki planowanych / przyszłych elementów (samo #NNN nie wystarcza — #367)
 PLANNED_LINE_KEYWORDS = (
     "propozycja",
     "propozycje",
@@ -336,6 +336,9 @@ PLANNED_LINE_KEYWORDS = (
     "niezaimplementowan",
     "planowan",
     "w planach",
+    "w planie",
+    "plan:",
+    "do wdrożenia",
     "nie w main",
     "niezrealizowane w main",
     "brak w main",
@@ -344,7 +347,7 @@ PLANNED_LINE_KEYWORDS = (
     "future",
 )
 
-RE_ISSUE_OR_PR = re.compile(r"(?:#\d+|PR\s*#\d+|\[#\d+\]|\(#\d+\))")
+RE_PLANNED_WORD = re.compile(r"\bplan\b")
 RE_HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
 
 
@@ -380,6 +383,7 @@ class SymbolIndex:
     bash_funcs: dict[str, str]
     hcl_vars: dict[str, str]
     ansible_vars: dict[str, str]
+    bash_vars: dict[str, str] = field(default_factory=dict)
 
 
 # --- Ekstrakcja definicji z kodu repozytorium ---------------------------------
@@ -481,11 +485,51 @@ def extract_ansible_variables(file_path: Path) -> set[str]:
     return vars_set
 
 
+def extract_bash_variables(file_path: Path) -> set[str]:
+    """Wyszukuje nazwy zmiennych przypisywanych w skrypcie bash (poza komentarzami i heredoc).
+
+    Obsługuje przypisania `VAR=`, `VAR+=`, `export`, `readonly`, `local`, `declare` i `typeset`.
+    """
+    vars_set: set[str] = set()
+    try:
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return vars_set
+
+    in_heredoc: str | None = None
+    heredoc_pattern = re.compile(r"<<-?\s*['\"]?([A-Za-z0-9_]+)['\"]?")
+    var_pattern = re.compile(
+        r"^\s*(?:(?:export|readonly|local|declare|typeset)(?:\s+-[a-zA-Z]+)*\s+)*([A-Za-z_][A-Za-z0-9_]*)\+?="
+    )
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if in_heredoc:
+            if stripped == in_heredoc:
+                in_heredoc = None
+            continue
+        if stripped.startswith("#"):
+            continue
+
+        m_hd = heredoc_pattern.search(line)
+        if m_hd:
+            delim = m_hd.group(1)
+            if delim not in ("0", "1", "2"):
+                in_heredoc = delim
+
+        m_var = var_pattern.match(line)
+        if m_var:
+            vars_set.add(m_var.group(1))
+
+    return vars_set
+
+
 def build_symbol_index(root: Path) -> SymbolIndex:
-    """Skanuje repozytorium i indeksuje istniejące pliki, funkcje bash oraz zmienne HCL i Ansible."""
+    """Skanuje repozytorium i indeksuje istniejące pliki, funkcje/zmienne bash oraz zmienne HCL i Ansible."""
     files: set[str] = set()
     file_basenames: dict[str, list[str]] = {}
     bash_funcs: dict[str, str] = {}
+    bash_vars: dict[str, str] = {}
     hcl_vars: dict[str, str] = {}
     ansible_vars: dict[str, str] = {}
 
@@ -540,6 +584,9 @@ def build_symbol_index(root: Path) -> SymbolIndex:
             ):
                 for func in extract_bash_functions(fpath):
                     bash_funcs[func] = rel
+                if not rel.startswith("tests/"):
+                    for var in extract_bash_variables(fpath):
+                        bash_vars.setdefault(var, rel)
 
             # Packer / Terraform HCL
             if fpath.suffix == ".hcl" or rel.startswith("packer/"):
@@ -558,26 +605,46 @@ def build_symbol_index(root: Path) -> SymbolIndex:
         bash_funcs=bash_funcs,
         hcl_vars=hcl_vars,
         ansible_vars=ansible_vars,
+        bash_vars=bash_vars,
     )
 
 
 # --- Parsowanie dokumentów Markdown i code-spanów ----------------------------
 
 
+def _strip_code_and_links(text: str, token: str, full_line: str) -> str:
+    """Usuwa inline code-spany i linki Markdown, aby słowo w tokenie/etykiecie nie omijało bramki."""
+    cleaned = re.sub(r"`+[^`]*`+", " ", text)
+    cleaned = re.sub(
+        r"!?\[(?:[^\[\]]|!?\[[^\]]*\](?:\([^)]*\))?)*\]\((?:<[^>]*>|[^)]*)\)",
+        " ",
+        cleaned,
+    )
+    cleaned = re.sub(r"!?\[[^\]]*\]\[[^\]]*\]", " ", cleaned)
+    if token and text == full_line == token:
+        cleaned = re.sub(rf"(?<!\w){re.escape(token)}(?!\w)", " ", cleaned)
+    return cleaned
+
+
+def _has_planned_keyword(text: str, token: str, full_line: str) -> bool:
+    cleaned = _strip_code_and_links(text, token, full_line).lower()
+    if any(kw in cleaned for kw in PLANNED_LINE_KEYWORDS):
+        return True
+    return bool(RE_PLANNED_WORD.search(cleaned))
+
+
 def check_planned_marker(line: str, token: str) -> bool:
-    """Sprawdza, czy obok tokenu znajduje się jawny znacznik planu/propozycji (#NNN, propozycja itp.)."""
-    target_text = line
+    """Sprawdza, czy obok tokenu znajduje się jawny znacznik planu/propozycji.
+
+    Samo odwołanie #NNN lub PR #NNN nie wystarcza (#367) — wymagane jest jawne słowo
+    wskazujące na status planowany/niezrealizowany poza samym tokenem i etykietami linków.
+    """
     if "|" in line and token:
         cells = [c for c in line.split("|") if token in c]
         if cells:
-            target_text = cells[0]
+            return any(_has_planned_keyword(cell, token, line) for cell in cells)
 
-    lower_text = target_text.lower()
-    for kw in PLANNED_LINE_KEYWORDS:
-        if kw in lower_text:
-            return True
-
-    return bool(RE_ISSUE_OR_PR.search(target_text))
+    return _has_planned_keyword(line, token, line)
 
 
 def _classify_token(token: str) -> str:
@@ -606,14 +673,130 @@ def _classify_token(token: str) -> str:
     return "unknown"
 
 
+def _mask_html_comments_in_line(line: str, in_comment: bool) -> tuple[str, bool]:
+    """Zastępuje komentarze HTML `<!-- ... -->` spacjami (z zachowaniem trybu wieloliniowego)."""
+    if not in_comment and "<!--" not in line:
+        return line, False
+
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if in_comment:
+            end = line.find("-->", i)
+            if end == -1:
+                out.append(" " * (n - i))
+                break
+            out.append(" " * (end + 3 - i))
+            i = end + 3
+            in_comment = False
+        else:
+            start = line.find("<!--", i)
+            if start == -1:
+                out.append(line[i:])
+                break
+            out.append(line[i:start])
+            i = start
+            in_comment = True
+    return "".join(out), in_comment
+
+
+def _normalize_md_target(raw_target: str) -> str:
+    """Normalizuje cel linku Markdown (`<path>`, #anchor, ?query); puste/URL/kotwice -> ''."""
+    target = raw_target.strip()
+    if target.startswith("<") and target.endswith(">"):
+        target = target[1:-1].strip()
+    if not target or target.startswith("#") or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
+        return ""
+    return target.split("#", 1)[0].split("?", 1)[0].strip()
+
+
+def _extract_inline_md_targets(line: str, backtick_ranges: list[tuple[int, int]]) -> list[str]:
+    """Wyodrębnia cele linków `[tekst](cel)` w tym zagnieżdżonych `[![alt](img)](cel)` i `<cel z spacją>`."""
+    targets: list[str] = []
+    n = len(line)
+    i = 0
+    while i < n:
+        if any(start <= i < end for start, end in backtick_ranges):
+            i += 1
+            continue
+        if line[i] != "[":
+            i += 1
+            continue
+
+        # Zbalansowane wyszukiwanie zamykającego `]` dla `[...]` (ze wsparciem zagnieżdżonych `[alt]`)
+        depth = 1
+        j = i + 1
+        while j < n and depth > 0:
+            if line[j] == "\\" and j + 1 < n:
+                j += 2
+                continue
+            if line[j] == "[":
+                depth += 1
+            elif line[j] == "]":
+                depth -= 1
+            j += 1
+        if depth != 0:
+            i += 1
+            continue
+
+        if j < n and line[j] == "(":
+            # Parsuj zawartość `(...)`: `<ścieżka ze spacjami>` lub `ścieżka ("tytuł")`
+            p = j + 1
+            while p < n and line[p].isspace():
+                p += 1
+            raw_target = ""
+            if p < n and line[p] == "<":
+                gt = line.find(">", p + 1)
+                if gt != -1:
+                    raw_target = line[p : gt + 1]
+                    close_paren = line.find(")", gt + 1)
+                else:
+                    close_paren = -1
+            else:
+                tp = p
+                paren_depth = 0
+                while tp < n:
+                    ch = line[tp]
+                    if ch == "\\" and tp + 1 < n:
+                        tp += 2
+                        continue
+                    if ch == "(":
+                        paren_depth += 1
+                    elif ch == ")":
+                        if paren_depth == 0:
+                            break
+                        paren_depth -= 1
+                    elif ch.isspace() and paren_depth == 0:
+                        break
+                    tp += 1
+                raw_target = line[p:tp]
+                # Znajdź zamykający nawias `)` po ewentualnym tytule
+                close_paren = tp
+                while close_paren < n and line[close_paren] != ")":
+                    close_paren += 1
+
+            if close_paren < n and line[close_paren] == ")":
+                norm = _normalize_md_target(raw_target)
+                if norm:
+                    targets.append(norm)
+        # Skanuj dalej również wnętrze `[...]` (obsługuje `[![alt](img.png)](missing.md)`)
+        i += 1
+    return targets
+
+
 def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
-    """Wyodrębnia code-spany z backticków oraz bloków fenced code (```)."""
+    """Wyodrębnia code-spany z backticków, bloków fenced code oraz cele linków Markdown."""
     spans: list[Span] = []
     in_fenced_block = False
+    in_html_comment = False
     fence_info = ""
 
     backtick_pattern = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
     identifier_pattern = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_-]*\b")
+    ref_def_pattern = re.compile(
+        r'^[ ]{0,3}\[([^\]]+)\]:[ \t]+(<[^>]+>|\S+)(?:[ \t]+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?\s*$'
+    )
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         stripped = raw_line.strip()
@@ -665,8 +848,13 @@ def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
                         )
             continue
 
-        # Poza blokami fenced: odnajdujemy inline backticki
-        for m in backtick_pattern.finditer(raw_line):
+        # Poza blokami fenced: maskujemy komentarze HTML <!-- ... -->
+        clean_line, in_html_comment = _mask_html_comments_in_line(raw_line, in_html_comment)
+
+        # Inline backticki
+        backtick_ranges: list[tuple[int, int]] = []
+        for m in backtick_pattern.finditer(clean_line):
+            backtick_ranges.append((m.start(), m.end()))
             code = m.group(2).strip()
             if not code:
                 continue
@@ -685,8 +873,12 @@ def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
                 )
                 continue
 
-            # Pojedynczy token w backtickach
-            clean_token = code.rstrip("()").strip()
+            # Przykłady składni linków Markdown wewnątrz backticków (np. `[x](missing.md)`) to nie symbole
+            if re.fullmatch(r"!?\[[^\]]*\]\([^)]*\)", code):
+                continue
+
+            # Pojedynczy token w backtickach (zdejmujemy wyłącznie sufiks wywołania `()`)
+            clean_token = code[:-2].strip() if code.endswith("()") else code.strip()
             if " " not in clean_token and "\t" not in clean_token:
                 is_planned = check_planned_marker(raw_line, clean_token)
                 spans.append(
@@ -719,6 +911,33 @@ def extract_code_spans(text: str, file_path: str = "") -> list[Span]:
                                 file_path=file_path,
                             )
                         )
+
+        # Linki Markdown [etykieta](cel#kotwica), zagnieżdżone [![](img)](cel) i definicje referencji [id]: cel
+        for path_part in _extract_inline_md_targets(clean_line, backtick_ranges):
+            spans.append(
+                Span(
+                    token=path_part,
+                    line=line_no,
+                    kind_hint="md_link",
+                    raw=clean_line,
+                    is_planned=check_planned_marker(clean_line, path_part),
+                    file_path=file_path,
+                )
+            )
+        ref_match = ref_def_pattern.match(clean_line)
+        if ref_match:
+            ref_target = _normalize_md_target(ref_match.group(2))
+            if ref_target:
+                spans.append(
+                    Span(
+                        token=ref_target,
+                        line=line_no,
+                        kind_hint="md_link",
+                        raw=clean_line,
+                        is_planned=check_planned_marker(clean_line, ref_target),
+                        file_path=file_path,
+                    )
+                )
 
     return spans
 
@@ -763,7 +982,33 @@ def resolve(
             reason="na allowliście nie-symboli",
         )
 
-    # 2.5. Pliki w repozytorium dopasowane po jednoznacznej nazwie (np. wlb-sluza-out-mover).
+    # 2.5. Cel linku Markdown [tekst](ścieżka) — weryfikacja wyłącznie względem pliku dokumentu lub root
+    # (musi być przed dopasowaniem po jednoznacznym basename, żeby link do pliku w innym katalogu nie przeszedł)
+    if kind_hint == "md_link":
+        root_resolved = index.root.resolve()
+        if token_str.startswith("/"):
+            candidate = index.root / token_str.lstrip("/")
+        elif file_path:
+            candidate = (index.root / file_path).parent / token_str
+        else:
+            candidate = index.root / token_str
+        try:
+            resolved_candidate = candidate.resolve()
+        except OSError:
+            resolved_candidate = candidate
+        if resolved_candidate.is_relative_to(root_resolved) and candidate.exists():
+            return Resolution(
+                status="defined",
+                kind="md_link",
+                location=str(resolved_candidate.relative_to(root_resolved)),
+            )
+        return Resolution(
+            status="undefined",
+            kind="md_link",
+            reason=f"cel linku Markdown '{token_str}' nie istnieje w repozytorium",
+        )
+
+    # 2.6. Pliki w repozytorium dopasowane po jednoznacznej nazwie (np. wlb-sluza-out-mover).
     # Token ze ścieżką musi przejść przez weryfikację ścieżki poniżej, a nie przez basename.
     if "/" not in token_str:
         basename_matches = index.file_basenames.get(token_str, [])
@@ -847,6 +1092,34 @@ def resolve(
             kind="bash_func",
             location=index.bash_funcs[token_str],
         )
+
+    # 6.5. Zmienne Bash (także przypisania VAR=wartość w dokumentacji, np. HUB_OPENED=1)
+    if token_str in index.bash_vars:
+        return Resolution(
+            status="defined",
+            kind="bash_var",
+            location=index.bash_vars[token_str],
+        )
+    if "=" in token_str and "/" not in token_str:
+        var_name = token_str.partition("=")[0]
+        if var_name in index.bash_vars:
+            return Resolution(
+                status="defined",
+                kind="bash_var",
+                location=index.bash_vars[var_name],
+            )
+        if var_name in index.hcl_vars:
+            return Resolution(
+                status="defined",
+                kind="hcl_var",
+                location=index.hcl_vars[var_name],
+            )
+        if var_name in index.ansible_vars:
+            return Resolution(
+                status="defined",
+                kind="ansible_var",
+                location=index.ansible_vars[var_name],
+            )
 
     # 7. Słowa generyczne bez podkreśleń ani myślników (np. nagłówki, proza w backtickach).
     # Wyjątek: jawne wywołanie funkcji bez definicji jest halucynacją, nie prozą.

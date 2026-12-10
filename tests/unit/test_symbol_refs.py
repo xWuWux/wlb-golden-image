@@ -245,12 +245,15 @@ def test_allowlist_no_false_positives(tmp_path: Path):
 
 
 def test_planned_markers_detection():
-    """Wykrywanie znaczników planu w tekście."""
-    assert check_planned_marker("Weryfikacja audytu (#268): verify_audit_ready", "verify_audit_ready")
-    assert check_planned_marker("Weryfikacja audytu [#268]: verify_audit_ready", "verify_audit_ready")
+    """Wykrywanie znaczników planu w tekście (samo #NNN nie wystarcza)."""
+    assert not check_planned_marker("Weryfikacja audytu (#268): verify_audit_ready", "verify_audit_ready")
+    assert not check_planned_marker("Weryfikacja audytu [#268]: verify_audit_ready", "verify_audit_ready")
+    assert check_planned_marker("Planowana funkcja (#268): verify_audit_ready", "verify_audit_ready")
+    assert check_planned_marker("Weryfikacja audytu (#268, propozycja): verify_audit_ready", "verify_audit_ready")
     assert check_planned_marker("Propozycja: wlb_build_profile", "wlb_build_profile")
     assert check_planned_marker("wlb_build_profile — niezrealizowane w main", "wlb_build_profile")
     assert check_planned_marker("funkcja planowana do realizacji: token", "token")
+    assert check_planned_marker("Element w planie wdrożenia: token", "token")
     assert not check_planned_marker("Zwykły opis komponentu: token", "token")
     # Tabela Markdown: znacznik w innej kolumnie nie planuje tokenu w bieżącej kolumnie
     table_row = "| Profil (#277) | `packer/variables.pkr.hcl` (`wlb_build_profile`) |"
@@ -419,3 +422,167 @@ def test_ambiguous_basename_requires_path(tmp_path: Path):
 
     assert resolve("main.yml", index).status == "undefined"
     assert resolve("a/main.yml", index).status == "defined"
+
+
+# --- 8. Rozszerzenia anty-halucynacyjne (linki MD, ostrzejszy planned, runbook) ---
+
+
+def test_markdown_links_validated_strictly_and_ignore_anchors_and_urls(tmp_path: Path):
+    """Linki Markdown [tekst](cel) sprawdzane względem katalogu dokumentu, bez zgadywania po basename."""
+    (tmp_path / "README.md").write_text("# Root\n", encoding="utf-8")
+    doc_dir = tmp_path / "docs" / "architektura"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "cel.md").write_text("# Cel\n", encoding="utf-8")
+    (doc_dir / "index.md").write_text(
+        "\n".join(
+            [
+                "- Poprawny: [cel](cel.md#sekcja)",
+                "- Kotwica lokalna: [sekcja](#sekcja)",
+                "- Zewnętrzny URL: [issue](https://example.invalid/missing.md)",
+                "- Inline backtick ignorowany jako link: `[nie](brak.md)`",
+                "- Brakujący w tym katalogu mimo pliku w root: [readme](README.md)",
+                "- Nieistniejący plik: [brak](missing.md#top)",
+                "- Wyjście poza root repo: [escape](../../../outside.md)",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    results = scan_documents(tmp_path, scope="docs")
+    md_links = [(span.token, res.status) for span, res in results if span.kind_hint == "md_link"]
+
+    assert ("cel.md", "defined") in md_links
+    assert ("README.md", "undefined") in md_links
+    assert ("missing.md", "undefined") in md_links
+    assert ("../../../outside.md", "undefined") in md_links
+    assert all(tok != "brak.md" and not tok.startswith("https://") and not tok.startswith("#") for tok, _ in md_links)
+
+
+def test_bare_issue_number_does_not_mask_hallucinated_symbol(tmp_path: Path):
+    """Samo #NNN obok nieistniejącego symbolu nie oznacza go jako planned."""
+    doc_dir = tmp_path / "docs" / "architektura"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "plan.md").write_text(
+        "- Odwołanie (#268): `zmyslona_funkcja_999`\n"
+        "- Z jawną propozycją: `zmyslona_funkcja_plan_999` (propozycja #268)\n",
+        encoding="utf-8",
+    )
+
+    results = scan_documents(tmp_path, scope="docs")
+    by_token = {span.token: res for span, res in results}
+
+    assert by_token["zmyslona_funkcja_999"].status == "undefined"
+    assert by_token["zmyslona_funkcja_plan_999"].status == "planned"
+    assert main(["--root", str(tmp_path), "--scope", "docs", "--gate"]) == 1
+
+
+def test_runbook_outside_architektura_catches_fabricated_variable_and_broken_link(tmp_path: Path, capsys):
+    """Skanowanie runbooka poza docs/architektura wykrywa wymyśloną zmienną i zepsuty link."""
+    rb_dir = tmp_path / "docs" / "runbooks"
+    rb_dir.mkdir(parents=True)
+    (rb_dir / "RB-test.md").write_text(
+        "Ustaw `WLB_ZMYSLONA_ZMIENNA_RUNBOOK` oraz sprawdź [brak](nieistniejacy-runbook.md).\n",
+        encoding="utf-8",
+    )
+
+    rc = main(["--root", str(tmp_path), "--scope", "docs/runbooks/RB-test.md", "--gate"])
+    out = capsys.readouterr().out
+
+    assert rc == 1
+    assert "WLB_ZMYSLONA_ZMIENNA_RUNBOOK" in out
+    assert "nieistniejacy-runbook.md" in out
+
+
+def test_bash_variable_assignment_resolved_and_ignores_tests_dir(tmp_path: Path):
+    """Indeks zmiennych bash obsługuje =, +=, local/declare/typeset i ignoruje tests/."""
+    ci_dir = tmp_path / "ci"
+    ci_dir.mkdir()
+    (ci_dir / "probe.sh").write_text(
+        "#!/usr/bin/env bash\n"
+        "HUB_OPENED=0\n"
+        'export REAL_EXPORTED_VAR="1"\n'
+        'local LOCAL_SCRIPT_VAR="a"\n'
+        'declare -rx DECLARED_VAR="b"\n'
+        'APPENDED_VAR+="c"\n'
+        "# COMMENT_ONLY_VAR=1\n",
+        encoding="utf-8",
+    )
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "helper.bats").write_text("TEST_ONLY_VAR=1\n", encoding="utf-8")
+
+    doc_dir = tmp_path / "docs" / "architektura"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "vars.md").write_text(
+        "`HUB_OPENED=1` (#268), `REAL_EXPORTED_VAR=2`, `LOCAL_SCRIPT_VAR`, "
+        "`DECLARED_VAR`, `APPENDED_VAR`, `TEST_ONLY_VAR=1`, `COMMENT_ONLY_VAR`, `WLB_FAKE_FLAG=1`\n",
+        encoding="utf-8",
+    )
+
+    results = scan_documents(tmp_path, scope="docs")
+    by_token = {span.token: res for span, res in results}
+
+    assert by_token["HUB_OPENED=1"].status == "defined"
+    assert by_token["REAL_EXPORTED_VAR=2"].status == "defined"
+    assert by_token["LOCAL_SCRIPT_VAR"].status == "defined"
+    assert by_token["DECLARED_VAR"].status == "defined"
+    assert by_token["APPENDED_VAR"].status == "defined"
+    assert by_token["TEST_ONLY_VAR=1"].status == "undefined"
+    assert by_token["COMMENT_ONLY_VAR"].status == "undefined"
+    assert by_token["WLB_FAKE_FLAG=1"].status == "undefined"
+
+
+def test_planned_keyword_inside_link_or_token_does_not_bypass_gate(tmp_path: Path):
+    """P1/P3: słowo 'plan' w etykiecie linku lub w tokenie nie omija bramki; status w 2. kolumnie działa."""
+    doc_dir = tmp_path / "docs" / "architektura"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "x.md").write_text(
+        "- [plan](missing.md)\n"
+        "- [krok](plan.md)\n"
+        "- `plan`\n"
+        "- Przykład składni MD w backtickach: `[x](missing_example.md)`\n"
+        "| Nazwa | Status |\n"
+        "|---|---|\n"
+        "| `wlb_dup_tok` | `wlb_dup_tok` (propozycja) |\n",
+        encoding="utf-8",
+    )
+
+    assert main(["--root", str(tmp_path), "--scope", "docs", "--gate"]) == 1
+    results = scan_documents(tmp_path, scope="docs")
+    by_token = {span.token: res for span, res in results}
+    assert by_token["missing.md"].status == "undefined"
+    assert by_token["plan.md"].status == "undefined"
+    assert by_token["wlb_dup_tok"].status == "planned"
+    assert "[x](missing_example.md" not in by_token
+    assert "[x](missing_example.md)" not in by_token
+    assert not check_planned_marker("`plan`", "plan")
+    assert resolve("plan", tmp_path).status in ("defined", "undefined")  # nie 'planned'
+
+
+def test_markdown_html_comments_nested_reference_and_angle_links(tmp_path: Path):
+    """P2: ignoruj komentarze HTML; weryfikuj zagnieżdżone [![img]](cel), [id]: cel i <cel ze spacjami>."""
+    doc_dir = tmp_path / "docs" / "architektura"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "plik ze spacja.md").write_text("# OK\n", encoding="utf-8")
+    (doc_dir / "doc.md").write_text(
+        "<!-- [ukryty](missing-comment.md) -->\n"
+        "<!--\n"
+        "[ukryty-multi](missing-multiline.md)\n"
+        "-->\n"
+        "- Zagnieżdżony: [![alt](missing-img.png)](missing-outer.md)\n"
+        "- Referencyjny: [opis][ref-id]\n"
+        "- Ze spacją: [spacja](<plik ze spacja.md>)\n"
+        "\n"
+        "[ref-id]: missing-ref.md\n",
+        encoding="utf-8",
+    )
+
+    results = scan_documents(tmp_path, scope="docs")
+    md_links = [(span.token, res.status) for span, res in results if span.kind_hint == "md_link"]
+
+    assert ("missing-img.png", "undefined") in md_links
+    assert ("missing-outer.md", "undefined") in md_links
+    assert ("missing-ref.md", "undefined") in md_links
+    assert ("plik ze spacja.md", "defined") in md_links
+    assert all("missing-comment" not in tok and "missing-multiline" not in tok for tok, _ in md_links)

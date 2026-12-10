@@ -40,9 +40,13 @@ _EXEMPT_PREFIX = "WLB_"
 
 # `: "${LAB_NAME:?komunikat}"` — zmienna wymagana, brak wartości przerywa firstboot (fail-secure).
 _REQUIRED = re.compile(r'^[ \t]*:[ \t]*"\$\{(?P<name>[A-Z][A-Z0-9_]*):\?', re.MULTILINE)
-# `SIEM_PORT=${SIEM_PORT:-514}` — zmienna opcjonalna z wartością domyślną (tylko samoodwołanie;
-# `HUB_URL=${WLB_HUB_URL:-...}` to zmienna lokalna skryptu, nie parametr wdrożenia).
-_OPTIONAL = re.compile(r"^(?P<name>[A-Z][A-Z0-9_]*)=\$\{(?P=name):-(?P<default>[^}]*)\}(?:[ \t]+#.*)?$", re.MULTILINE)
+# `SIEM_PORT=${SIEM_PORT:-514}`, `export FOO="${FOO:-1}"`, `readonly FOO=${FOO-1}` — zmienna opcjonalna
+# z wartością domyślną (tylko samoodwołanie; `HUB_URL=${WLB_HUB_URL:-...}` to zmienna lokalna skryptu).
+_OPTIONAL = re.compile(
+    r"^[ \t]*(?:(?:export|readonly)[ \t]+)*(?P<name>[A-Z][A-Z0-9_]*)="
+    r'("?)\$\{(?P=name):?-(?P<default>[^}]*)\}\2(?:[ \t]+#.*)?$',
+    re.MULTILINE,
+)
 
 # Wpis w pliku typu lab.env: `KLUCZ=wartość`, także zakomentowany wzór (`#KLUCZ=...`).
 _ENV_LINE = re.compile(r"^[ \t]*(?P<comment>#[ \t]*)?(?P<name>[A-Z][A-Z0-9_]*)=(?P<value>.*)$", re.MULTILINE)
