@@ -140,12 +140,18 @@ def test_catalog_rejects_invalid_mutations(tmp_path: Path, mutations):
 
 
 def test_run_test_timeout_and_missing_xml(tmp_path: Path, monkeypatch):
-    class Result:
+    class TimeoutResult:
         returncode = 124
 
-    monkeypatch.setattr(mc.subprocess, "run", lambda *args, **kwargs: Result())
+    monkeypatch.setattr(mc.subprocess, "run", lambda *args, **kwargs: TimeoutResult())
     assert mc.run_test(tmp_path, "test.py", "test_x", "x", tmp_path / "log") == "timeout"
-    assert mc.run_test(tmp_path, "test.py", "test_x", "x", tmp_path / "log2") == "timeout"
+
+    class OkResult:
+        returncode = 0
+
+    monkeypatch.setattr(mc.subprocess, "run", lambda *args, **kwargs: OkResult())
+    # pytest zakończony 0, ale bez JUnit XML -> brak dowodu wykonania testu = no-tests.
+    assert mc.run_test(tmp_path, "test.py", "test_x", "x", tmp_path / "log2") == "error"
 
 
 def test_main_writes_contracts_and_summary(tmp_path: Path, monkeypatch):
