@@ -41,6 +41,13 @@ if [[ ${WLB_SYMBOL_REFS_GATING:-0} == 1 ]]; then
 fi
 run_check "odwołania do symboli w dokumentacji (symbol_refs, raport; bramka z WLB_SYMBOL_REFS_GATING=1)" \
   python3 ci/symbol_refs.py --root . --scope docs "${symbol_refs_args[@]}"
+# cytaty plik:linia w dokumentacji (#394): domyślnie raport, bramkuje przy WLB_DOC_CITATIONS_GATING=1
+doc_citations_args=()
+if [[ ${WLB_DOC_CITATIONS_GATING:-0} == 1 ]]; then
+  doc_citations_args+=(--gate)
+fi
+run_check "cytaty plik:linia w dokumentacji (doc_citations, raport; bramka z WLB_DOC_CITATIONS_GATING=1)" \
+  python3 ci/doc_citations.py --root . --scope all "${doc_citations_args[@]}"
 # Drzewo robocze (bieżące pliki) ZAWSZE — to główna obrona: żaden sekret w aktualnym stanie repo.
 run_check "gitleaks (drzewo robocze)" gitleaks dir --redact --no-banner .
 # Historię skanujemy TYLKO w zakresie commitów WŁASNYCH zmian (base..HEAD), nie całej historii repo.
