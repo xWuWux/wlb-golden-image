@@ -29,7 +29,9 @@ def catalog(root: Path) -> dict:
         raise ValueError("empty contract catalog")
     required = ("owner", "risk", "source", "test", "inputs", "consumers", "mutations")
     for name, group in groups.items():
-        if not ID.fullmatch(name):
+        # isinstance przed ID.fullmatch: YAML z kluczem nie-string (np. `1:` -> int)
+        # inaczej daje surowy TypeError z re.fullmatch zamiast ValueError (P2, review pi #467).
+        if not isinstance(name, str) or not ID.fullmatch(name):
             raise ValueError(f"invalid contract: {name}")
         # Walidacja kształtu PRZED dostępem do pól: malformed YAML ma dać ValueError
         # (kontrakt tej funkcji, fail-closed), a nie surowy KeyError/TypeError z tracebackiem.

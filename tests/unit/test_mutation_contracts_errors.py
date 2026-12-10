@@ -59,6 +59,13 @@ def test_group_not_mapping_raises_valueerror(tmp_path: Path) -> None:
         catalog(tmp_path)
 
 
+def test_non_string_name_raises_valueerror_not_typeerror(tmp_path: Path) -> None:
+    # Klucz nie-string (YAML `1:` -> int) — dawniej surowy TypeError z ID.fullmatch (P2).
+    _catalog(tmp_path, "1: {owner: me, risk: normal}\n")
+    with pytest.raises(ValueError, match="invalid contract"):
+        catalog(tmp_path)
+
+
 def test_bad_mutation_arity_raises_valueerror_not_unpack(tmp_path: Path) -> None:
     # Mutacja 3-elementowa — dawniej surowy ValueError z rozpakowania krotki.
     _valid_fixture(tmp_path)
