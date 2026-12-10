@@ -181,6 +181,24 @@ def test_explicit_token_uses_private_token_header():
     assert seen["headers"] == {"PRIVATE-TOKEN": "explicit-token"}
 
 
+def test_explicit_ci_job_token_uses_job_token_header(monkeypatch):
+    monkeypatch.setenv("CI_JOB_TOKEN", "job-token")
+    seen = {}
+
+    def fetch(url, token, data=None, headers=None):
+        seen.update(token=token, headers=headers)
+        return {}
+
+    gl.GitLab("https://tanuki/api/v4", "62", "job-token", fetch).get("pipelines/1")
+    assert seen["headers"] == {"JOB-TOKEN": "job-token"}
+
+
+def test_token_header_detection_is_case_insensitive():
+    assert gl._has_token_header({"private-token": "x"})
+    assert gl._has_token_header({"Job-Token": "x"})
+    assert not gl._has_token_header({"Accept": "application/json"})
+
+
 def test_run_mr_uses_source_branch_and_head_sha_not_merge_sha():
     def fetch(url, token, data=None, headers=None):
         if "/pipelines/7" in url:

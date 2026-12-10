@@ -43,6 +43,11 @@ class GitLabError(RuntimeError):
     """Błąd API GitLaba lub nieoczekiwany kształt odpowiedzi."""
 
 
+def _has_token_header(headers: dict | None) -> bool:
+    """Czy w nagłówkach jest już token GitLaba? Nazwy porównujemy bez wielkości liter."""
+    return any(name.lower() in ("private-token", "job-token") for name in (headers or {}))
+
+
 def http_json(url: str, token: str | None, data: bytes | None = None, headers: dict | None = None):
     """Wywołanie GitLab API; tylko http(s).
 
@@ -53,7 +58,7 @@ def http_json(url: str, token: str | None, data: bytes | None = None, headers: d
         raise ValueError(f"dozwolone tylko http(s): {url}")
     headers = headers or {}
     req = urllib.request.Request(url, data=data, headers=headers)  # noqa: S310 - sprawdzone wyżej
-    if token and not any(name in headers for name in ("PRIVATE-TOKEN", "JOB-TOKEN")):
+    if token and not _has_token_header(headers):
         req.add_header("PRIVATE-TOKEN", token)
     req.add_header("Accept", "application/json")
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
@@ -80,12 +85,18 @@ class GitLab:
         project_id: str | int | None = None,
         token: str | None = None,
         fetch=http_json,
+        token_header: str | None = None,
     ):
         self.base_url = (base_url or os.environ.get("CI_API_V4_URL") or DEFAULT_GITLAB_API).rstrip("/")
         self.project_id = str(project_id or os.environ.get("CI_PROJECT_ID") or DEFAULT_PROJECT_ID)
         if token is not None:
             self.token = token
-            self.token_header = "PRIVATE-TOKEN"  # noqa: S105
+            if token_header:
+                self.token_header = token_header
+            elif token == os.environ.get("CI_JOB_TOKEN"):
+                self.token_header = "JOB-TOKEN"  # noqa: S105
+            else:
+                self.token_header = "PRIVATE-TOKEN"  # noqa: S105
         elif os.environ.get("GITLAB_TOKEN"):
             # PAT ma szerszy zakres API (m.in. MR/status bridge); w CI ma pierwszeństwo,
             # dopóki projekt 62 nie potwierdzi dostępu CI_JOB_TOKEN do API pipeline'ów/jobów.
