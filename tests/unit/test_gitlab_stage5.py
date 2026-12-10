@@ -77,3 +77,20 @@ def test_main_prints_json_yaml(env, monkeypatch):
     monkeypatch.setattr(sys, "stdout", out)
     assert s5.main() == 0
     assert "build-base" in json.loads(out.getvalue())
+
+
+def test_wazuh_probe_runs_in_manager_image_on_siem_log(env):
+    env(image="true", memory="true")
+    doc = s5.pipeline()
+    assert [k for k in doc if k.startswith("wazuh-siem:")] == ["wazuh-siem:general"]
+    job = doc["wazuh-siem:general"]
+    assert job["image"]["name"] == s5.WAZUH_IMAGE and job["image"]["entrypoint"] == [""]
+    assert job["needs"] == [{"job": "integration:general", "artifacts": True}]
+    assert job["variables"] == {"WAZUH_IN_IMAGE": "1"}
+    assert "build/ci-logs/siem.log" in "\n".join(job["script"])
+    assert doc["integration:general"]["variables"]["WLB_PROBES"] == "jobs"
+
+
+def test_wazuh_image_matches_logtest_script():
+    script = (Path(__file__).resolve().parents[2] / "ci/wazuh-logtest.sh").read_text()
+    assert s5.WAZUH_IMAGE in script

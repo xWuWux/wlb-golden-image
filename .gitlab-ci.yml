@@ -366,3 +366,32 @@ etap-5:
       - artifact: stage5.yml
         job: etap-5-plan
     strategy: depend
+
+# Nowy, przetestowany main → infrastruktura IP_CMC aktualizuje deweloperskie Laboratoria
+# (job wlb_dev_update w ip_cmc/infrastructure: buduje obraz z tego main i wymienia dysk systemowy
+# VM; /workspace zostaje). Tylko po zielonym etapie 5 i tylko gdy zmienił się obraz (image=true) —
+# zmiany samej dokumentacji nie przebudowują Laboratoriów. Token: zmienna grupy ip_cmc
+# IPCMC_INFRA_TRIGGER_TOKEN (chroniona, maskowana; pozwala tylko uruchomić pipeline main infry).
+# Projekt 3 = ip_cmc/infrastructure (numer jak w sync.sh mirrora).
+# Zastępuje wywołanie z synchronizacji mirrora (ip_cmc/wlb-golden-image-mirror-control, sync.sh).
+powiadom-infrastrukture:
+  stage: integracja
+  needs: [changes, etap-5]
+  image: curlimages/curl:8.23.0
+  cache: []
+  before_script: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - |
+      if [ "${image:-false}" != true ]; then
+        echo "Obraz bez zmian (image=${image:-?}) — Laboratoria deweloperskie zostają na obecnym obrazie."
+        exit 0
+      fi
+      [ -n "${IPCMC_INFRA_TRIGGER_TOKEN:-}" ] || { echo "Brak IPCMC_INFRA_TRIGGER_TOKEN (zmienna grupy ip_cmc)"; exit 1; }
+      curl --fail --silent --show-error --request POST \
+        --form token="$IPCMC_INFRA_TRIGGER_TOKEN" --form ref=main \
+        --form "variables[WLB_DEV_AUTO]=true" \
+        --form "variables[WLB_DEV_REASON]=wlb-golden-image@${CI_COMMIT_SHORT_SHA}" \
+        "${CI_API_V4_URL}/projects/3/trigger/pipeline" --output /dev/null
+      echo "Main ${CI_COMMIT_SHORT_SHA}: uruchomiono wlb_dev_update w ip_cmc/infrastructure."

@@ -24,6 +24,10 @@ import sys
 
 FLAVORS = ("radiologia", "memory", "histologia", "pediatria")
 HANDOFF = "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID"
+# Ta sama wersja co WAZUH_IMAGE w ci/wazuh-logtest.sh i job observability-wazuh (etap 3.5).
+WAZUH_IMAGE = "wazuh/wazuh-manager:4.14.9@sha256:dbb337727a6b6b17e24b1ccfe4c6e95fd983286ba0ccbf29d568144aa9527c6b"
+# Warianty, których integracja sprawdza dostarczenie zdarzeń do SIEM (siem_wazuh w ci/integration.sh).
+SIEM_FLAVORS = ("general",)
 APT = (
     "python3 python3-venv make git curl ca-certificates build-essential openssh-client jq openssl "
     "psmisc qemu-system-x86 qemu-utils cloud-image-utils genisoimage"
@@ -94,6 +98,8 @@ def pipeline() -> dict:
             "variables": {
                 "REUSE_IMAGE": "1",
                 "WLB_FLAVOR": flavor,
+                # sonda Wazuh (#17) na logu SIEM idzie osobnym jobem wazuh-siem:<wariant>
+                "WLB_PROBES": "jobs",
                 **build_flags,
                 # wartości domyślne jak vars.* w ci.yml; zmienne CI/CD projektu mają pierwszeństwo
                 "WLB_LYNIS_GATING": "0",
@@ -119,6 +125,20 @@ def pipeline() -> dict:
                     "output/*/packer-manifest.json",
                 ],
             },
+        }
+    for flavor in [f for f in flavors() if f in SIEM_FLAVORS]:
+        # #17 na prawdziwym strumieniu z VM: menedżer Wazuh w obrazie joba (bez dockera), log z artefaktów
+        doc[f"wazuh-siem:{flavor}"] = {
+            "stage": "integracja",
+            "needs": [{"job": f"integration:{flavor}", "artifacts": True}],
+            "image": {"name": WAZUH_IMAGE, "entrypoint": [""]},
+            "tags": ["image-build"],
+            "variables": {"WAZUH_IN_IMAGE": "1"},
+            "script": [
+                'test -s build/ci-logs/siem.log || { echo "Brak build/ci-logs/siem.log z integracji"; exit 1; }',
+                "ci/wazuh-logtest.sh build/ci-logs/siem.log --expect-untrusted sluza_out.export_request",
+            ],
+            "artifacts": {"when": "always", "expire_in": "30 days", "paths": ["build/wazuh/"]},
         }
     return doc
 
