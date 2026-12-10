@@ -138,7 +138,7 @@ Stan `.gitlab-ci.yml` po #451 (zweryfikowany): joby `changes`, `lint`, `build-ch
 
 | Etap | Odpowiednik / mechanizm GitLab CI | Stan |
 |---|---|---|
-| 0 Net-preflight | zwykły job (stage `przygotowanie`), ten sam `ci/net-preflight.sh` | do przeniesienia |
+| 0 Net-preflight | zwykły job (stage `przygotowanie`), ten sam `ci/net-preflight.sh`; `timeout: 5m`, `allow_failure.exit_codes:[1]` (rc 2 = czerwony) | jest (#458) |
 | 1 Lint | job `lint` | **jest** (#436) |
 | 2 Build test | job `build-check` | **jest** (#436) |
 | 3 Security | job `security`; SARIF → `artifacts:reports:sast` | **jest**; raport SAST do dołożenia |
@@ -146,8 +146,8 @@ Stan `.gitlab-ci.yml` po #451 (zweryfikowany): joby `changes`, `lint`, `build-ch
 | 3.5 Kontrakty obrazu | job `observability` | **jest** (#436) |
 | 4 Unit | job `unit` — `image: ubuntu:26.04` **ustawione** (kcov); bieżący bloker: `kcov` ptrace-attach w kontenerze | **jest** (26.04); pozostaje config runnera |
 | 4b Mutacje | job `mutation` (`image: ubuntu:26.04`) | **jest** (#436) |
-| 4c Flaky | job z `rules` (manual/schedule/label) + `allow_failure: true` (= `continue-on-error`) | do przeniesienia |
-| 4d Modele formalne | job z instalacją Lean + `rules:changes` | do przeniesienia |
+| 4c Flaky | job z `rules` (web/api/label + schedule tylko z `WLB_FLAKY_DETECT=1`, wt.) + `allow_failure: true`; `timeout: 35m` | jest (#458) |
+| 4d Modele formalne | job z `ci/install-lean.sh` + `rules:changes` z `ci/formal-paths.txt`; `needs:[changes,lint]`, `timeout: 15m` | jest (#458) |
 | 5a Budowa bazy | `build-base` w potoku podrzędnym `ci/gitlab_stage5.py`; `tags: [kvm]`; obraz → `/ci-images/wlb-golden-image/<id potoku>` (nie artefakt GitLaba) | **jest** (#451) |
 | 5 Integracja | `integration:<flavor>` w potoku podrzędnym; `needs: [build-base]`; obraz z `/ci-images/...` | **jest** (#451) |
 | 6a Benchmarki | job `tags: [kvm]` (WP9) | do przeniesienia / poza pierwszym cutoverem |

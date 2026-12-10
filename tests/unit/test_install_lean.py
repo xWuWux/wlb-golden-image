@@ -11,6 +11,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -50,8 +51,8 @@ def _make_archive(dst_dir: Path) -> Path:
     (root / "lean").write_text("#!/bin/sh\necho lean\n")
     (root / "lean").chmod(0o755)
     archive = dst_dir / "lean-linux.tar.zst"
-    subprocess.run(
-        ["tar", "--zstd", "-cf", str(archive), "-C", str(dst_dir), f"lean-{VERSION}-linux"],
+    subprocess.run(  # noqa: S603 - stała lista argumentów, narzędzia z PATH testu, bez wejścia użytkownika
+        ["tar", "--zstd", "-cf", str(archive), "-C", str(dst_dir), f"lean-{VERSION}-linux"],  # noqa: S607
         check=True,
     )
     return archive
@@ -70,10 +71,10 @@ def _fake_curl(archive: Path) -> str:
 def _run(dest: Path, env_extra: dict[str, str], path_dir: Path) -> subprocess.CompletedProcess:
     env = {
         "PATH": str(path_dir),
-        "HOME": os.environ.get("HOME", "/tmp"),
+        "HOME": os.environ.get("HOME", tempfile.gettempdir()),
         **env_extra,
     }
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - skrypt z repozytorium, odcięty PATH, bez wejścia użytkownika
         [BASH, str(SCRIPT), str(dest)],
         env=env,
         capture_output=True,
@@ -136,7 +137,8 @@ def test_poprawny_przebieg_kod_0_bin_na_stdout_i_cleanup(tmp_path):
         extra={"curl": _fake_curl(archive)},
     )
     dest = tmp_path / "out"
-    before = set(Path("/tmp").glob("tmp.*/lean-linux.tar.zst"))
+    tmpdir = Path(tempfile.gettempdir())
+    before = set(tmpdir.glob("tmp.*/lean-linux.tar.zst"))
     res = _run(
         dest,
         {"WLB_LEAN_TOOLCHAIN_FILE": str(tmp_path / "toolchain"), "WLB_LEAN_SHA_FILE": str(sha)},
@@ -147,5 +149,5 @@ def test_poprawny_przebieg_kod_0_bin_na_stdout_i_cleanup(tmp_path):
     assert bin_dir == str(dest / f"lean-{VERSION}-linux" / "bin")
     assert Path(bin_dir, "lean").is_file()
     # katalog tymczasowy (mktemp -d) tego przebiegu sprzątnięty przez trap (różnicowo, bez cudzych leftoverów)
-    after = set(Path("/tmp").glob("tmp.*/lean-linux.tar.zst"))
+    after = set(tmpdir.glob("tmp.*/lean-linux.tar.zst"))
     assert not (after - before)

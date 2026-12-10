@@ -46,15 +46,18 @@ Doprowadzić `.gitlab-ci.yml` (etapy 1–4b) do zielonego i stabilnego. Blokery 
   ≥3 kolejne przebiegi na `main` + ≥3 MR, bez flakowania.
 
 ### WP-B — Parytet CI 5–6  *(bramka G2)*
-Joby 1–4b są; etap 5 wdrożony w #451. Do domknięcia zostają 4c/4d/3r i bramka:
+Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięcia zostaje 3r i bramka:
 - **5a/5 (KVM): ✅ #451.** `ci/gitlab_stage5.py` generuje potok podrzędny z flag `ci/changes.sh`:
   `build-base` (5a) + `integration:<flavor>` (`general` zawsze, reszta wg flag). `tags:[kvm]`,
   `needs:[build-base]`; obraz 5a→5 idzie przez `/ci-images/wlb-golden-image/<id potoku nadrzędnego>`
   na runnerze, **nie przez artefakty GitLaba** (sprzątanie po 2 dniach). Tylko chronione refy (nie MR).
   Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB, 3 joby po 14 GiB / 7 CPU.
   **Prereq:** zielony `kvm-probe` (#445).
-- **4d (Lean):** `formal-logic` — instalacja Lean + `rules:changes`.
-- **4c (flaky):** job `rules`(manual/schedule/label) + `allow_failure:true`.
+- **4d (Lean): ✅ #458.** `formal-logic` — wspólny `ci/install-lean.sh` + `rules:changes` z listy
+  `ci/formal-paths.txt` (to samo źródło co `ci/changes.sh`; parytet `skipped` przez `gl_rules_gated`, #457).
+  `needs:[changes,lint]`, `timeout:15m`.
+- **4c (flaky): ✅ #458.** `rules` web/api/etykieta + `schedule` tylko z `WLB_FLAKY_DETECT=1` (wt.) +
+  `allow_failure:true`, `timeout:35m`. Bez `WLB_FLAKY_DETECT=1` nocny 4c nie biegnie (parytet WP7).
 - **3r (Code scanning):** `artifacts:reports:sast` (semgrep/checkov). `[Niezweryfikowane]` zakres na GitLab **Free**
   (Vulnerability Report/Security Dashboard = Ultimate; artefakt powstaje).
 - **ready:** brak odpowiednika `needs(results)` → zastępuje status całego pipeline'u.

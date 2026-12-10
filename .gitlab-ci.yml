@@ -1,4 +1,4 @@
-# Pipeline WLB na GitLab (IC20-804, zgłoszenie #25) — etapy 1–4b.
+# Pipeline WLB na GitLab (IC20-804, zgłoszenie #25) — etapy 0–4d.
 # Logika jest w ci/*.sh i Makefile (ta sama lokalnie, w GitHub Actions i tutaj) — ten plik to CIENKA
 # nakładka: mapuje zdarzenia/zmienne GitLab na kontrakt skryptów i wywołuje je przez ci/guard.sh.
 # Shim platformy (ci/common.sh) rozpoznaje GitLab sam (ci_platform=gitlab): grupy sekcji, baza diffu MR.
@@ -81,18 +81,21 @@ changes:
     expire_in: 1 day
 
 # Etap 0: sonda HTTPS źródeł komponentów (#419). Niezależna od innych jobów (needs: []).
-# allow_failure: odwzorowuje intencję GitHuba „raportować, na razie niech przechodzi" (#409/#410) —
-# nie jest w bramce „ready" i nie blokuje pipeline'u; tier reference daje rc 1, reszta rc 0.
-# Lekki before_script: sonda potrzebuje tylko curl (bez build-essential/python/make).
+# allow_failure.exit_codes: [1] — rc 1 (tier reference / WLB_NET_GATING, #409/#410) jest raportowy
+# i nie blokuje pipeline'u, ALE rc 2 (błąd manifestu/narzędzia = wynik niewiarygodny) daje czerwony.
+# timeout 5m jak ci.yml:72. Lekki before_script: sonda potrzebuje tylko curl (ubuntu:24.04 ma /usr/bin/awk).
 net-preflight:
   stage: przygotowanie
   needs: []
-  allow_failure: true
+  timeout: 5m
+  allow_failure:
+    exit_codes: [1]
   cache: []
+  variables:
+    GIT_DEPTH: "1" # etap 0 czyta tylko ci/net-sources.txt — pełna historia zbędna
   before_script:
     - apt-get update -qq
-    - apt-get install -yqq --no-install-recommends curl ca-certificates git
-    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - apt-get install -yqq --no-install-recommends curl ca-certificates
   script:
     - ci/net-preflight.sh
 
@@ -216,41 +219,64 @@ mutation:
     - ci/install-tools.sh unit
     - ci/guard.sh --name "4b. Testy mutacyjne" --timeout 30m --memory auto -- ci/mutation.sh
 
-# Etap 4d: modele formalne wydania i decyzji eksportowej (Lean). Bramka jest w ci/changes.sh
-# (zmienna `formal` z artefaktu dotenv) — NIE w `rules:`, bo reguły GitLaba są oceniane przed
-# uruchomieniem `changes` i nie widzą changes.env. Dzięki temu lista ścieżek 4d ma jedno źródło
-# (ci/changes.sh), bez duplikatu w tym pliku. Gdy formal=false, job kończy się szybko (exit 0).
+# Etap 4d: modele wydania i decyzji eksportowej (Lean). Parytet statusów z GitHubem (WP7):
+# GL job NIE powstaje, gdy ścieżki 4d się nie zmieniły (rules:changes = odpowiednik GH `skipped`;
+# harness gl_rules_gated traktuje GH skipped + GL None jako SKIP, #457). schedule/web/api zawsze
+# tworzą job (jak formal=true na GH). Lista changes:paths MUSI zgadzać się z ci/formal-paths.txt
+# (to samo źródło co ci/changes.sh; kontrakt: tests/unit/test_gitlab_ci_contract.py). Katalogi jako
+# `<dir>/**/*`. before_script: [] — bez ciężkiej bazy; narzędzia + Lean bierzemy sami (lekko).
 formal-logic:
   stage: test
-  needs: ["changes"]
+  needs: ["changes", "lint"]
+  timeout: 15m
   cache: []
+  before_script: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"'
+    - changes:
+        paths:
+          - formal/**/*
+          - release/**/*
+          - packer/**/*
+          - Makefile
+          - ci/verify_platform_images.py
+          - ci/changes.sh
+          - ci/ready.sh
+          - ci/release.sh
+          - .github/workflows/ci.yml
+          - .github/workflows/release.yml
+          - ansible/roles/storage/**/*
+          - tests/unit/platform_image_cases.py
+          - tests/unit/test_formal_adapter.py
+          - tests/unit/test_verify_platform_images.py
+          - tests/unit/test_verify_platform_images_properties.py
   script:
+    # Zabezpieczenie przed dryfem rules↔changes.sh: jeśli changes.sh dał formal=false mimo dopasowania
+    # rules, kończymy szybko (bez pobrania Lean). W normalnym biegu nieosiągalne (kontrakt pilnuje zgody).
     - |
       if [ "${formal:-true}" = false ]; then
-        echo "formal=false (ci/changes.sh): brak zmian w formal/release/packer/... — pomijam modele formalne."
+        echo "formal=false (ci/changes.sh): ścieżki 4d bez zmian — pomijam modele formalne."
         exit 0
       fi
-    # zstd tylko tutaj (rozpakowanie archiwum Lean); reszta narzędzi jest w domyślnym before_script.
-    - apt-get install -yqq --no-install-recommends zstd
+    - apt-get update -qq
+    - apt-get install -yqq --no-install-recommends curl ca-certificates make python3 tar zstd
     - |
-      version=$(sed -n 's#^leanprover/lean4:v##p' formal/lean-toolchain)
-      archive="$CI_PROJECT_DIR/lean-linux.tar.zst"
-      curl --fail --location --silent --show-error --retry 2 -o "$archive" \
-        "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
-      echo "6fe3ce97a58f44e2b3567d455b994eacec5bfe9ae7774f2a573444480ba813fe  $archive" | sha256sum --check
-      tar --zstd -xf "$archive" -C "$CI_PROJECT_DIR"
-      export PATH="$CI_PROJECT_DIR/lean-$version-linux/bin:$PATH"
+      lean_bin=$(ci/install-lean.sh /tmp/wlb-lean)
+      export PATH="$lean_bin:$PATH"
       ci/guard.sh --name "4d. Modele wydania i decyzji eksportowej" --timeout 10m --memory auto -- make formal-logic
 
 # Etap 4c: detekcja niestabilności przez losową kolejność (pytest-randomly, #349). NIEBRAMKUJĄCY
-# (allow_failure) — czerwień nigdy nie blokuje merge. Opt-in jak na GitHubie: harmonogram (nocny/
-# tygodniowy — cron w ustawieniach projektu), ręcznie (Run pipeline / API) albo etykieta MR
-# „flaky-detect". Reguły używają predefiniowanych zmiennych GitLaba (widoczne w `rules:`).
+# (allow_failure) — czerwień nigdy nie blokuje merge. Opt-in jak na GitHubie (tylko wt. 0 3 * * 2):
+# nocny harmonogram MUSI mieć WLB_FLAKY_DETECT="1" (ustawiane w Build→Pipeline schedules, NIE jako
+# zmienna projektu) — inaczej 4c nie biegnie (parytet WP7: poniedziałkowy/Renovate harmonogram = brak
+# joba po obu stronach). Dodatkowo: ręcznie (web/api) albo dokładna etykieta MR „flaky-detect".
+# timeout 35m: guard.sh ma 30m na flaky_detect.py, apt-get/install-tools.sh są poza guardem.
 flaky-detect:
   image: ubuntu:26.04
   stage: test
   needs: ["lint"]
   allow_failure: true
+  timeout: 35m
   cache:
     key:
       files:
@@ -259,10 +285,10 @@ flaky-detect:
     paths:
       - .tools/
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $WLB_FLAKY_DETECT == "1"'
     - if: '$CI_PIPELINE_SOURCE == "web"'
     - if: '$CI_PIPELINE_SOURCE == "api"'
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /flaky-detect/'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)flaky-detect(,|$)/'
   variables:
     CI: "true"
   script:
