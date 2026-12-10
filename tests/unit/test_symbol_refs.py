@@ -495,11 +495,17 @@ def test_runbook_outside_architektura_catches_fabricated_variable_and_broken_lin
 
 
 def test_bash_variable_assignment_resolved_and_ignores_tests_dir(tmp_path: Path):
-    """Indeks zmiennych bash rozwiązuje przypisania VAR=wartość ze skryptów produkcyjnych, ale ignoruje tests/."""
+    """Indeks zmiennych bash obsługuje =, +=, local/declare/typeset i ignoruje tests/."""
     ci_dir = tmp_path / "ci"
     ci_dir.mkdir()
     (ci_dir / "probe.sh").write_text(
-        '#!/usr/bin/env bash\nHUB_OPENED=0\nexport REAL_EXPORTED_VAR="1"\n# COMMENT_ONLY_VAR=1\n',
+        "#!/usr/bin/env bash\n"
+        "HUB_OPENED=0\n"
+        'export REAL_EXPORTED_VAR="1"\n'
+        'local LOCAL_SCRIPT_VAR="a"\n'
+        'declare -rx DECLARED_VAR="b"\n'
+        'APPENDED_VAR+="c"\n'
+        "# COMMENT_ONLY_VAR=1\n",
         encoding="utf-8",
     )
     tests_dir = tmp_path / "tests"
@@ -509,7 +515,8 @@ def test_bash_variable_assignment_resolved_and_ignores_tests_dir(tmp_path: Path)
     doc_dir = tmp_path / "docs" / "architektura"
     doc_dir.mkdir(parents=True)
     (doc_dir / "vars.md").write_text(
-        "`HUB_OPENED=1` (#268), `REAL_EXPORTED_VAR=2`, `TEST_ONLY_VAR=1`, `COMMENT_ONLY_VAR`, `WLB_FAKE_FLAG=1`\n",
+        "`HUB_OPENED=1` (#268), `REAL_EXPORTED_VAR=2`, `LOCAL_SCRIPT_VAR`, "
+        "`DECLARED_VAR`, `APPENDED_VAR`, `TEST_ONLY_VAR=1`, `COMMENT_ONLY_VAR`, `WLB_FAKE_FLAG=1`\n",
         encoding="utf-8",
     )
 
@@ -518,6 +525,61 @@ def test_bash_variable_assignment_resolved_and_ignores_tests_dir(tmp_path: Path)
 
     assert by_token["HUB_OPENED=1"].status == "defined"
     assert by_token["REAL_EXPORTED_VAR=2"].status == "defined"
+    assert by_token["LOCAL_SCRIPT_VAR"].status == "defined"
+    assert by_token["DECLARED_VAR"].status == "defined"
+    assert by_token["APPENDED_VAR"].status == "defined"
     assert by_token["TEST_ONLY_VAR=1"].status == "undefined"
     assert by_token["COMMENT_ONLY_VAR"].status == "undefined"
     assert by_token["WLB_FAKE_FLAG=1"].status == "undefined"
+
+
+def test_planned_keyword_inside_link_or_token_does_not_bypass_gate(tmp_path: Path):
+    """P1: słowo 'plan' w etykiecie linku ([plan](missing.md)) lub w tokenie nie omija bramki."""
+    doc_dir = tmp_path / "docs" / "architektura"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "x.md").write_text(
+        "- [plan](missing.md)\n"
+        "- [krok](plan.md)\n"
+        "- `plan`\n"
+        "| Nazwa | Status |\n"
+        "|---|---|\n"
+        "| `wlb_dup_tok` | `wlb_dup_tok` (propozycja) |\n",
+        encoding="utf-8",
+    )
+
+    assert main(["--root", str(tmp_path), "--scope", "docs", "--gate"]) == 1
+    results = scan_documents(tmp_path, scope="docs")
+    by_token = {span.token: res for span, res in results}
+    assert by_token["missing.md"].status == "undefined"
+    assert by_token["plan.md"].status == "undefined"
+    assert by_token["wlb_dup_tok"].status == "undefined"
+    assert not check_planned_marker("`plan`", "plan")
+    assert resolve("plan", tmp_path).status in ("defined", "undefined")  # nie 'planned'
+
+
+def test_markdown_html_comments_nested_reference_and_angle_links(tmp_path: Path):
+    """P2: ignoruj komentarze HTML; weryfikuj zagnieżdżone [![img]](cel), [id]: cel i <cel ze spacjami>."""
+    doc_dir = tmp_path / "docs" / "architektura"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "plik ze spacja.md").write_text("# OK\n", encoding="utf-8")
+    (doc_dir / "doc.md").write_text(
+        "<!-- [ukryty](missing-comment.md) -->\n"
+        "<!--\n"
+        "[ukryty-multi](missing-multiline.md)\n"
+        "-->\n"
+        "- Zagnieżdżony: [![alt](missing-img.png)](missing-outer.md)\n"
+        "- Referencyjny: [opis][ref-id]\n"
+        "- Ze spacją: [spacja](<plik ze spacja.md>)\n"
+        "\n"
+        "[ref-id]: missing-ref.md\n",
+        encoding="utf-8",
+    )
+
+    results = scan_documents(tmp_path, scope="docs")
+    md_links = [(span.token, res.status) for span, res in results if span.kind_hint == "md_link"]
+
+    assert ("missing-img.png", "undefined") in md_links
+    assert ("missing-outer.md", "undefined") in md_links
+    assert ("missing-ref.md", "undefined") in md_links
+    assert ("plik ze spacja.md", "defined") in md_links
+    assert all("missing-comment" not in tok and "missing-multiline" not in tok for tok, _ in md_links)
