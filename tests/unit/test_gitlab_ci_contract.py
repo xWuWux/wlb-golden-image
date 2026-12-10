@@ -72,3 +72,50 @@ def test_formal_paths_file_nonempty_and_all_exist() -> None:
     assert paths, "ci/formal-paths.txt nie może być pusty (fail-closed w ci/changes.sh)"
     missing = [p for p in paths if not (REPO / p).exists()]
     assert not missing, f"ścieżki 4d nie istnieją: {missing}"
+
+
+def test_telemetry_post_stage_allow_failure_lean_env() -> None:
+    # Odpowiednik GitHub ci-observability.yml: stage `.post`, niebramkujący, lekkie środowisko.
+    job = CI["telemetry"]
+    assert job["stage"] == ".post"
+    assert job["allow_failure"] is True
+    assert job["timeout"] == "10m"
+    assert job["before_script"] == []  # ubuntu:24.04 -> python3 instalowany w script
+    assert job["cache"] == []
+    # nazwa joba = `telemetry` dla parytetu z harnessem WP7 (ci/dual_run_parity.py gl_name)
+    assert "telemetry" in CI
+
+
+def test_telemetry_rules_protected_always_no_mr() -> None:
+    rules = CI["telemetry"]["rules"]
+    mr = next(r for r in rules if "merge_request_event" in r.get("if", ""))
+    assert mr["when"] == "never"  # nie na MR (parytet: GitHub workflow_run tylko z main)
+    prot = next(r for r in rules if "CI_COMMIT_REF_PROTECTED" in r.get("if", ""))
+    assert prot["when"] == "always"  # chronione refy, także przy porażce wcześniejszych etapów
+
+
+def test_telemetry_artifacts_and_platform_flag() -> None:
+    job = CI["telemetry"]
+    art = job["artifacts"]
+    assert art["when"] == "always"
+    assert "build/ci-telemetry/" in art["paths"]
+    assert art["expire_in"] == "90 days"
+    script = "\n".join(job["script"])
+    assert "--platform gitlab" in script
+    assert "$CI_PIPELINE_ID" in script
+    assert "GITLAB_TOKEN" in script  # brak PAT -> pomija się
+    # PAT-only: env -u CI_JOB_TOKEN wymusza PAT niezależnie od priorytetu tokenów w ci_gitlab.py (#464);
+    # projekt 62 nie ma READ_PIPELINES dla job-tokena, więc CI_JOB_TOKEN by nie przeszedł.
+    assert "env -u CI_JOB_TOKEN" in script
+
+
+def test_telemetry_skips_softly_without_pat_and_shallow_clone() -> None:
+    job = CI["telemetry"]
+    # GIT_DEPTH:1 — job nie potrzebuje historii gita (globalne GIT_DEPTH:0 jest zbędne tutaj).
+    assert job["variables"]["GIT_DEPTH"] == "1"
+    script = "\n".join(job["script"])
+    # Strażnik braku PAT: pusty GITLAB_TOKEN => miękkie `exit 0` PRZED wywołaniem ci_telemetry.py
+    # (nie polegamy tylko na obecności stringa — sprawdzamy sam warunek skip + kod wyjścia).
+    assert '[ -z "${GITLAB_TOKEN:-}" ]' in script
+    guard = script.split('[ -z "${GITLAB_TOKEN:-}" ]', 1)[1]
+    assert "exit 0" in guard.split("ci_telemetry.py", 1)[0], "skip musi być przed wywołaniem telemetrii"
