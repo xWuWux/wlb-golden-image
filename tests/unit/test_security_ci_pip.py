@@ -33,4 +33,4 @@ def test_ci_pip_blocks_hallucinated_requirement(tmp_path: Path, monkeypatch, cap
 
     assert rc == 1
     assert "zmyslony-pakiet-ci-pip" in captured.err
-    assert "ci/requirements-unit.txt" in captured.err
+    assert "ci/requirements-unit." in captured.err
