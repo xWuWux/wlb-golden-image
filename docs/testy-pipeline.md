@@ -286,6 +286,7 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
   `stable_pass` / `broken` / `flaky` / `skipped` / `inconclusive` / `incomplete` (zależność od kolejności — Gruber, ICST 2021). `inconclusive` obejmuje mieszankę SKIP z PASS/FAIL/ERROR, a `incomplete` brak testu w części przebiegów; żadna z tych kategorii nie jest dowodem PASS.
 - **Wyzwalany opt-in:** `workflow_dispatch` / nocny build / etykieta `flaky-detect`. `continue-on-error`,
   **poza** `needs` bramy `ready` → czerwony nigdy nie blokuje merge. **Wyniki:** `flaky-detect-*` (90 dni).
+  _GitLab CI (#458):_ harmonogram odpala 4c tylko ze zmienną `WLB_FLAKY_DETECT=1` (wt.), `allow_failure`, `timeout:35m`.
 
 ### Etap 4d — Modele wydania i decyzji eksportowej (`make formal-logic`) — **warunkowy, bramkuje**
 - **Uruchamia:** przypina toolchain **Lean 4** i dowodzi formalnie modeli: `lake build && lake env lean
@@ -296,6 +297,8 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 - **Wyzwalany:** `needs: lint`, `if: formal != 'false'` — czyli **domyślnie włączony** (opt-OUT); wyłącza się
   tylko, gdy zmiana nie dotyka plików kontraktu/wydania (patrz `formal` w tabeli bramkowania). To **różni go
   od ciężkich etapów 5/6** (tanie, ~10 min, biegnie prawie zawsze).
+  _GitLab CI (#458):_ `needs:[changes,lint]` + `rules:changes` z `ci/formal-paths.txt` (ta sama lista co `ci/changes.sh`);
+  brak zmian 4d = job nie powstaje (= GH `skipped`, harness `gl_rules_gated` traktuje to jako SKIP, #457).
 - **Bramka:** **tak** — jest w `needs` bramy `ready`; nieudany dowód blokuje merge. **Wyniki:** brak artefaktu.
 
 ### Etap 5a — Budowa bazy (`ci/integration.sh build-base`) — **warunkowy (`image==true`)**

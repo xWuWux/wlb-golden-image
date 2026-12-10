@@ -1,0 +1,74 @@
+"""Kontrakt .gitlab-ci.yml ↔ ci/formal-paths.txt oraz wymogi parytetu 0/4c/4d (#458, review agy/pi).
+
+Zapobiega cichemu rozjazdowi YAML ↔ docs/skrypty: lista changes:paths w `formal-logic` musi
+dokładnie odpowiadać `ci/formal-paths.txt` (to samo źródło czyta `ci/changes.sh`), a joby 0/4c/4d
+muszą mieć uzgodnione timeouty, reguły i semantykę allow_failure.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+CI = yaml.safe_load((REPO / ".gitlab-ci.yml").read_text())
+FORMAL_PATHS = REPO / "ci" / "formal-paths.txt"
+
+
+def _formal_paths() -> list[str]:
+    return [ln.strip() for ln in FORMAL_PATHS.read_text().splitlines() if ln.strip()]
+
+
+def _expected_glob_paths() -> set[str]:
+    # Katalog -> `<dir>/**/*` (GitLab rules:changes, FNM_PATHNAME); plik -> dosłownie.
+    return {f"{p}/**/*" if (REPO / p).is_dir() else p for p in _formal_paths()}
+
+
+def test_net_preflight_timeout_gitdepth_exit_codes() -> None:
+    job = CI["net-preflight"]
+    assert job["timeout"] == "5m"
+    assert job["variables"]["GIT_DEPTH"] == "1"
+    # rc 1 raportowy (reference/gating), rc 2 (błąd narzędzia) czerwony.
+    assert job["allow_failure"] == {"exit_codes": [1]}
+
+
+def test_formal_logic_needs_timeout_before_script() -> None:
+    job = CI["formal-logic"]
+    assert job["needs"] == ["changes", "lint"]
+    assert job["timeout"] == "15m"
+    assert job["before_script"] == []
+
+
+def test_formal_logic_changes_paths_match_formal_paths_file() -> None:
+    changes_paths: set[str] | None = None
+    for rule in CI["formal-logic"]["rules"]:
+        if isinstance(rule, dict) and "changes" in rule:
+            ch = rule["changes"]
+            changes_paths = set(ch["paths"] if isinstance(ch, dict) else ch)
+    assert changes_paths is not None, "formal-logic musi mieć regułę changes:paths"
+    assert changes_paths == _expected_glob_paths()
+
+
+def test_formal_logic_first_rule_forces_schedule_web_api() -> None:
+    cond = CI["formal-logic"]["rules"][0].get("if", "")
+    assert '"schedule"' in cond and '"web"' in cond and '"api"' in cond
+
+
+def test_flaky_detect_timeout_schedule_guard_and_exact_label_regex() -> None:
+    job = CI["flaky-detect"]
+    assert job["timeout"] == "35m"
+    assert job["allow_failure"] is True
+    rules = job["rules"]
+    sched = next(r["if"] for r in rules if "schedule" in r.get("if", ""))
+    assert 'WLB_FLAKY_DETECT == "1"' in sched
+    assert "CI_DEFAULT_BRANCH" in sched
+    label = next(r["if"] for r in rules if "CI_MERGE_REQUEST_LABELS" in r.get("if", ""))
+    assert "/(^|,)flaky-detect(,|$)/" in label
+
+
+def test_formal_paths_file_nonempty_and_all_exist() -> None:
+    paths = _formal_paths()
+    assert paths, "ci/formal-paths.txt nie może być pusty (fail-closed w ci/changes.sh)"
+    missing = [p for p in paths if not (REPO / p).exists()]
+    assert not missing, f"ścieżki 4d nie istnieją: {missing}"

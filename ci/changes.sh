@@ -231,12 +231,17 @@ ephemeral=false
 [[ $image == true ]] || perf=false ephemeral=false
 
 # 4d checks release and export decision contracts. A failed diff requires the proof.
+# Lista ścieżek 4d: ci/formal-paths.txt — WSPÓLNE źródło z formal-logic.rules:changes w
+# .gitlab-ci.yml (kontrakt sprawdza tests/unit/test_gitlab_ci_contract.py). Brak pliku = fail-closed.
 formal=true
+formal_paths_file="$(dirname "$0")/formal-paths.txt"
+if [[ ! -r $formal_paths_file ]]; then
+  echo "changes.sh: brak ci/formal-paths.txt (lista ścieżek 4d)" >&2
+  exit 2
+fi
+mapfile -t formal_paths < <(grep -vE '^[[:space:]]*$' "$formal_paths_file")
 if [[ -n $BASE && $EVENT != schedule && $EVENT != workflow_dispatch ]] &&
-  git diff --quiet "$BASE" HEAD -- formal release packer Makefile ci/verify_platform_images.py \
-    ci/changes.sh ci/ready.sh ci/release.sh .github/workflows/{ci,release}.yml ansible/roles/storage \
-    tests/unit/platform_image_cases.py tests/unit/test_formal_adapter.py \
-    'tests/unit/test_verify_platform_images*.py'; then
+  git diff --quiet "$BASE" HEAD -- "${formal_paths[@]}"; then
   formal=false
 fi
 
