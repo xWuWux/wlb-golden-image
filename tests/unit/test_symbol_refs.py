@@ -586,3 +586,61 @@ def test_markdown_html_comments_nested_reference_and_angle_links(tmp_path: Path)
     assert ("missing-ref.md", "undefined") in md_links
     assert ("plik ze spacja.md", "defined") in md_links
     assert all("missing-comment" not in tok and "missing-multiline" not in tok for tok, _ in md_links)
+
+
+# --- 9. Indeks Makefile/Ansible/lab.env.example, higiena i --scope docs-all ---
+
+
+def test_makefile_targets_ansible_roles_and_deployment_vars_indexed(tmp_path: Path):
+    """Cele Makefile, role Ansible oraz zmienne cloud-init/lab.env.example są indeksowane jako defined."""
+    (tmp_path / "Makefile").write_text(
+        ".PHONY: build-histologia\nbuild-histologia: lint\n\t@echo ok\n", encoding="utf-8"
+    )
+    (tmp_path / "ansible" / "roles" / "office_apps").mkdir(parents=True)
+    (tmp_path / "cloud-init").mkdir()
+    (tmp_path / "cloud-init" / "lab.env.example").write_text(
+        "#HUB_ADMIN_USER=admin\nRESEARCHER_PACKAGE_INSTALL=deny\n",
+        encoding="utf-8",
+    )
+
+    index = build_symbol_index(tmp_path)
+    assert resolve("build-histologia", index).status == "defined"
+    assert resolve("office_apps", index).status == "defined"
+    assert resolve("HUB_ADMIN_USER", index).status == "defined"
+    assert resolve("RESEARCHER_PACKAGE_INSTALL=allow", index).status == "defined"
+    assert resolve("fake-make-target", index).status == "undefined"
+    assert resolve("FAKE_DEPLOY_VAR", index).status == "undefined"
+
+
+def test_vm_script_prefix_requires_repo_file_and_rejects_fabricated_sbin(tmp_path: Path):
+    """Ścieżka /usr/local/sbin/<skrypt> przechodzi tylko, gdy istnieje źródło w repozytorium."""
+    files_dir = tmp_path / "ansible" / "roles" / "tljh" / "files"
+    files_dir.mkdir(parents=True)
+    (files_dir / "wlb-real-script").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+
+    index = build_symbol_index(tmp_path)
+    assert resolve("/usr/local/sbin/wlb-real-script", index).status == "defined"
+    assert resolve("/usr/local/sbin/wlb-fake-script", index).status == "undefined"
+
+
+def test_placeholders_cidr_flags_and_docs_all_scope(tmp_path: Path, capsys):
+    """Placeholdery, CIDR, flagi CLI i alternatywy nie dają FP, a --scope docs-all skanuje rekurencyjnie."""
+    (tmp_path / "ansible" / "roles" / "role_a").mkdir(parents=True)
+    (tmp_path / "ansible" / "roles" / "role_b").mkdir(parents=True)
+    rb_dir = tmp_path / "docs" / "runbooks"
+    rb_dir.mkdir(parents=True)
+    (rb_dir / "RB-test.md").write_text(
+        "`wlb-general-<nowa>.qcow2` `/32` `0.0.0.0/0` `#10/#384` `--dry-run` `https://example.invalid/x` "
+        "`role_a/role_b` `wlb_fake_runbook_var`\n",
+        encoding="utf-8",
+    )
+
+    # report-only -> 0, gate -> 1 (wyłącznie zmyślony symbol wlb_fake_runbook_var)
+    assert main(["--root", str(tmp_path), "--scope", "docs-all"]) == 0
+    out = capsys.readouterr().out
+    assert "wlb_fake_runbook_var" in out
+    assert "wlb-general-<nowa>.qcow2" not in out
+    assert "#10/#384" not in out
+    assert "--dry-run" not in out
+    assert "role_a/role_b" not in out
+    assert main(["--root", str(tmp_path), "--scope", "docs-all", "--gate"]) == 1

@@ -277,6 +277,8 @@ ALLOWLIST_CI = {
     "security",
     "security-report",
     "observability",
+    "observability-vnc",
+    "observability-wazuh",
     "unit",
     "mutation",
     "build-base",
@@ -284,16 +286,24 @@ ALLOWLIST_CI = {
     "perf",
     "ephemeral",
     "ready",
+    "flaky-detect",
+    "formal-logic",
+    "net-preflight",
     # artefakty CI
     "test-reports",
     "image-sca",
     "flaky.json",
-    # flavory / obrazy
+    "result.json",
+    "code-scanning-sarif",
+    # flavory / obrazy i repozytorium
     "wlb-general",
     "wlb-memory",
     "wlb-histologia",
     "wlb-radiologia",
     "wlb-pediatria",
+    "wlb-golden-image",
+    "wlb-hub",
+    "wlb-session",
     # zmienne wdrożenia (cloud-init/lab.env, image.conf)
     "WLB_IMAGE_NAME",
     "WLB_IMAGE_VERSION",
@@ -307,12 +317,26 @@ ALLOWLIST_CI = {
     "deployment_vars",
     "metrics_check",
     "jupyterhub_cookie_secret",
-    # usługa audytu, konto administratora platformy (cloud-init), klucze workflow
+    # usługa audytu, konto administratora platformy (cloud-init), runnery i klucze workflow
     "wlb-audit-rules",
     "wlbadmin",
     "continue-on-error",
     "deploy-test",
+    "workflow_dispatch",
+    "merge_group",
+    "ipcmc-cortex-kvm",
+    "ipcmc-cortex-builder",
+    "openssh-client",
+    "mirror-control",
 }
+
+RE_ISSUE_CHAIN = re.compile(r"^#\d+(?:/#\d+)+$")
+RE_CIDR_OR_MASK = re.compile(r"^(?:/\d{1,2}|(?:\d{1,3}\.){3}\d{1,3}/\d{1,2})$")
+RE_CLI_FLAG = re.compile(r"^--?[a-zA-Z0-9][a-zA-Z0-9._-]*$")
+RE_URL_TOKEN = re.compile(r"^https?://", re.IGNORECASE)
+RE_PLACEHOLDER = re.compile(r"<[^>]*>|<[a-zA-Z_][a-zA-Z0-9_-]*$|\.\.\.")
+ALLOWLIST_VM_RUNTIME_PREFIXES = ("/workspace", "/sluza", "/etc", "/var/lib/wlb/", "/opt/tljh/", "/dev/")
+ALLOWLIST_VM_SCRIPTS_PREFIXES = ("/usr/local/sbin/", "/usr/local/bin/", "/opt/wlb/bin/")
 
 ALLOWLIST: set[str] = (
     ALLOWLIST_BOOLEANS
@@ -384,6 +408,9 @@ class SymbolIndex:
     hcl_vars: dict[str, str]
     ansible_vars: dict[str, str]
     bash_vars: dict[str, str] = field(default_factory=dict)
+    make_targets: dict[str, str] = field(default_factory=dict)
+    ansible_roles: dict[str, str] = field(default_factory=dict)
+    deployment_vars: dict[str, str] = field(default_factory=dict)
 
 
 # --- Ekstrakcja definicji z kodu repozytorium ---------------------------------
@@ -524,14 +551,61 @@ def extract_bash_variables(file_path: Path) -> set[str]:
     return vars_set
 
 
+def extract_makefile_targets(file_path: Path) -> set[str]:
+    """Wyszukuje nazwy celów z pliku Makefile (poza `.PHONY` i przypisaniami zmiennych)."""
+    targets: set[str] = set()
+    if not file_path.is_file():
+        return targets
+    try:
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return targets
+    pat = re.compile(r"^([a-zA-Z0-9][a-zA-Z0-9._-]*):(?!=)")
+    for line in text.splitlines():
+        m = pat.match(line)
+        if m:
+            targets.add(m.group(1))
+    return targets
+
+
+def extract_deployment_env_vars(file_path: Path) -> set[str]:
+    """Wyszukuje nazwy zmiennych wdrożeniowych z `cloud-init/lab.env.example` (aktywne i #VAR=...)."""
+    vars_set: set[str] = set()
+    if not file_path.is_file():
+        return vars_set
+    try:
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return vars_set
+    pat = re.compile(r"^[ \t]*#?([A-Z][A-Z0-9_]{2,})=")
+    for line in text.splitlines():
+        m = pat.match(line)
+        if m:
+            vars_set.add(m.group(1))
+    return vars_set
+
+
 def build_symbol_index(root: Path) -> SymbolIndex:
-    """Skanuje repozytorium i indeksuje istniejące pliki, funkcje/zmienne bash oraz zmienne HCL i Ansible."""
+    """Skanuje repozytorium i indeksuje pliki, funkcje/zmienne bash, HCL, Ansible, Makefile i role."""
     files: set[str] = set()
     file_basenames: dict[str, list[str]] = {}
     bash_funcs: dict[str, str] = {}
     bash_vars: dict[str, str] = {}
     hcl_vars: dict[str, str] = {}
     ansible_vars: dict[str, str] = {}
+    make_targets: dict[str, str] = {}
+    ansible_roles: dict[str, str] = {}
+    deployment_vars: dict[str, str] = {}
+
+    for target in extract_makefile_targets(root / "Makefile"):
+        make_targets[target] = "Makefile"
+    for dvar in extract_deployment_env_vars(root / "cloud-init" / "lab.env.example"):
+        deployment_vars[dvar] = "cloud-init/lab.env.example"
+    roles_dir = root / "ansible" / "roles"
+    if roles_dir.is_dir():
+        for entry in sorted(roles_dir.iterdir()):
+            if entry.is_dir() and not entry.name.startswith("."):
+                ansible_roles[entry.name] = f"ansible/roles/{entry.name}"
 
     ignored_dirs = {".git", ".tools", "__pycache__", ".venv", "venv", ".pytest_cache", "build", "output", "dist"}
 
@@ -606,6 +680,9 @@ def build_symbol_index(root: Path) -> SymbolIndex:
         hcl_vars=hcl_vars,
         ansible_vars=ansible_vars,
         bash_vars=bash_vars,
+        make_targets=make_targets,
+        ansible_roles=ansible_roles,
+        deployment_vars=deployment_vars,
     )
 
 
@@ -974,12 +1051,22 @@ def resolve(
             reason="oznaczony jako planowany / niezrealizowany",
         )
 
-    # 2. Allowlista jawnych nie-symboli
-    if token_str in ALLOWLIST or RE_HEX_SHA.match(token_str) or "*" in token_str or "~" in token_str:
+    # 2. Allowlista jawnych nie-symboli i składni niebędących nazwą definicji (nie dla md_link!)
+    if kind_hint != "md_link" and (
+        token_str in ALLOWLIST
+        or RE_HEX_SHA.match(token_str)
+        or RE_ISSUE_CHAIN.match(token_str)
+        or RE_CIDR_OR_MASK.match(token_str)
+        or RE_CLI_FLAG.match(token_str)
+        or RE_URL_TOKEN.match(token_str)
+        or RE_PLACEHOLDER.search(token_str)
+        or "*" in token_str
+        or "~" in token_str
+    ):
         return Resolution(
             status="defined",
             kind="allowlist",
-            reason="na allowliście nie-symboli",
+            reason="na allowliście nie-symboli / wzorzec ogólny",
         )
 
     # 2.5. Cel linku Markdown [tekst](ścieżka) — weryfikacja wyłącznie względem pliku dokumentu lub root
@@ -1027,12 +1114,26 @@ def resolve(
     ):
         norm_path = token_str.removeprefix("./")
 
-        # Ścieżka VM z allowlisty
-        if token_str in ALLOWLIST_VM_PATHS or any(token_str.startswith(vm) for vm in ("/workspace", "/sluza", "/etc")):
+        # Ścieżka VM z allowlisty lub zainstalowanego skryptu repo (np. /usr/local/sbin/wlb-hub-db-restore)
+        if token_str in ALLOWLIST_VM_PATHS or any(token_str.startswith(vm) for vm in ALLOWLIST_VM_RUNTIME_PREFIXES):
             return Resolution(
                 status="defined",
                 kind="path",
                 reason="ścieżka środowiska uruchomieniowego VM",
+            )
+        if any(token_str.startswith(sp) for sp in ALLOWLIST_VM_SCRIPTS_PREFIXES):
+            script_name = Path(token_str).name
+            if script_name in index.file_basenames:
+                return Resolution(
+                    status="defined",
+                    kind="path",
+                    location=index.file_basenames[script_name][0],
+                )
+        if norm_path.startswith((".tools/", ".tools", "build/", "output/")):
+            return Resolution(
+                status="defined",
+                kind="path",
+                reason="ścieżka katalogu narzędzi/artefaktów CI",
             )
 
         # Względna ścieżka do pliku w repozytorium
@@ -1051,6 +1152,25 @@ def resolve(
                     status="defined",
                     kind="path",
                     location=str((doc_dir / norm_path).relative_to(index.root)),
+                )
+
+        # Lista alternatyw A/B (bez wiodącego ./ ani / i bez rozszerzenia pliku)
+        if (
+            not token_str.startswith(("/", "./"))
+            and "/" in norm_path
+            and not norm_path.endswith(
+                (".sh", ".yml", ".yaml", ".hcl", ".bats", ".py", ".md", ".json", ".conf", ".service")
+            )
+        ):
+            parts = [p for p in norm_path.split("/") if p]
+            if len(parts) >= 2 and all(
+                resolve(Span(token=p, line=0, kind_hint=_classify_token(p)), index).status in ("defined", "planned")
+                for p in parts
+            ):
+                return Resolution(
+                    status="defined",
+                    kind="alternatives",
+                    reason="wszystkie alternatywy zdefiniowane w repozytorium",
                 )
 
         # Dopasowanie po jednoznacznej nazwie pliku tylko dla tokenu bez ścieżki.
@@ -1121,6 +1241,27 @@ def resolve(
                 location=index.ansible_vars[var_name],
             )
 
+    # 6.6. Cele Makefile, role Ansible i zmienne wdrożeniowe z lab.env.example
+    if token_str in index.make_targets:
+        return Resolution(
+            status="defined",
+            kind="make_target",
+            location=index.make_targets[token_str],
+        )
+    if token_str in index.ansible_roles:
+        return Resolution(
+            status="defined",
+            kind="ansible_role",
+            location=index.ansible_roles[token_str],
+        )
+    check_dep_name = token_str.partition("=")[0] if ("=" in token_str and "/" not in token_str) else token_str
+    if check_dep_name in index.deployment_vars:
+        return Resolution(
+            status="defined",
+            kind="deployment_var",
+            location=index.deployment_vars[check_dep_name],
+        )
+
     # 7. Słowa generyczne bez podkreśleń ani myślników (np. nagłówki, proza w backtickach).
     # Wyjątek: jawne wywołanie funkcji bez definicji jest halucynacją, nie prozą.
     if kind_hint != "bash_func" and "_" not in token_str and "-" not in token_str and not token_str.startswith("wlb"):
@@ -1152,6 +1293,11 @@ def scan_documents(root: Path | str, scope: str = "docs") -> list[tuple[Span, Re
         if not doc_dir.is_dir():
             raise FileNotFoundError(f"Katalog zakresu docs nie istnieje: {doc_dir}")
         md_files = sorted(doc_dir.glob("*.md"))
+    elif scope == "docs-all":
+        doc_dir = root_path / "docs"
+        if not doc_dir.is_dir():
+            raise FileNotFoundError(f"Katalog zakresu docs-all nie istnieje: {doc_dir}")
+        md_files = sorted(doc_dir.rglob("*.md"))
     else:
         target = root_path / scope
         if target.is_file():
@@ -1185,7 +1331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--scope",
         default="docs",
-        help="Zakres sprawdzanych dokumentów (domyślnie: docs -> docs/architektura/*.md)",
+        help="Zakres sprawdzanych dokumentów (docs -> docs/architektura/*.md, docs-all -> docs/**/*.md)",
     )
     parser.add_argument(
         "--gate",
