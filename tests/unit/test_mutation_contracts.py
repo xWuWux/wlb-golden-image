@@ -150,7 +150,7 @@ def test_run_test_timeout_and_missing_xml(tmp_path: Path, monkeypatch):
         returncode = 0
 
     monkeypatch.setattr(mc.subprocess, "run", lambda *args, **kwargs: OkResult())
-    # pytest zakończony 0, ale bez JUnit XML -> brak dowodu wykonania testu = no-tests.
+    # pytest zakończony 0, ale bez JUnit XML -> pusty raport -> ParseError -> "error".
     assert mc.run_test(tmp_path, "test.py", "test_x", "x", tmp_path / "log2") == "error"
 
 
@@ -170,3 +170,20 @@ def test_main_writes_contracts_and_summary(tmp_path: Path, monkeypatch):
     assert mc.main() == 0
     assert (output / "contracts.json").is_file()
     assert "1/1" in (output / "contracts-summary.md").read_text(encoding="utf-8")
+
+
+def test_main_returns_nonzero_when_any_contract_survives(tmp_path: Path, monkeypatch):
+    group = _minimal_group(tmp_path)["valid"]
+    monkeypatch.setattr(mc, "ROOT", tmp_path)
+    monkeypatch.setattr(mc, "catalog", lambda root: {"valid": group})
+    monkeypatch.setattr(
+        mc,
+        "run_group",
+        lambda root, name, group, output: [
+            {"contract": name, "source": group["source"], "mutation": "change", "consumer": "one", "status": "survived"}
+        ],
+    )
+    output = tmp_path / "out-survived"
+    monkeypatch.setattr("sys.argv", ["mutation_contracts.py", "--output", str(output)])
+    assert mc.main() == 1
+    assert "0/1" in (output / "contracts-summary.md").read_text(encoding="utf-8")
