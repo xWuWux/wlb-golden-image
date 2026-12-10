@@ -623,7 +623,29 @@ def test_observability_split_pass_fail_and_incomplete():
     rep_inc = drp.build_parity_matrix(gh_grouped, gl_incomplete)
     obs_inc = next(r for r in rep_inc.rows if r.canonical_id == "observability")
     assert obs_inc.parity == "FAIL"
-    assert "niekompletny split #449" in obs_inc.note
+    assert "split #449 fail-closed" in obs_inc.note
+
+    # 4. P1 fail-closed: static=skipped lub split=skipped NIE może dawać PASS
+    gl_static_skip, _ = drp.parse_gitlab_jobs(
+        [
+            _gl_job("observability", "skipped"),
+            _gl_job("observability-wazuh", "success"),
+            _gl_job("observability-vnc", "success"),
+        ]
+    )
+    rep_ss = drp.build_parity_matrix(gh_grouped, gl_static_skip)
+    assert next(r for r in rep_ss.rows if r.canonical_id == "observability").parity == "FAIL"
+
+    gl_split_skip, _ = drp.parse_gitlab_jobs(
+        [
+            _gl_job("observability", "success"),
+            _gl_job("observability-wazuh", "skipped"),
+            _gl_job("observability-vnc", "success"),
+        ]
+    )
+    rep_sp = drp.build_parity_matrix(gh_grouped, gl_split_skip)
+    assert next(r for r in rep_sp.rows if r.canonical_id == "observability").parity == "FAIL"
+    assert {sr.canonical_id: sr.parity for sr in rep_sp.observability_split_rows}["observability-wazuh"] == "FAIL"
 
 
 def test_stage5_child_pipeline_skipped_and_child_json(tmp_path):
@@ -687,3 +709,107 @@ def test_stage5_child_pipeline_skipped_and_child_json(tmp_path):
     md = out_md.read_text(encoding="utf-8")
     assert "pipeline `#9354` (projekt `62`) + child `#9355`" in md
     assert "`general`" in md
+
+
+def test_gl_rules_gated_4c_4d_parity_and_drift():
+    """#458: gl_rules_gated dla 4c/4d daje SKIP przy GH skipped+GL brak, MISSING przy dryfie rules."""
+    specs = {s.canonical_id: s for s in drp.PARITY_JOBS}
+    assert specs["formal-logic"].wp3_implemented and specs["formal-logic"].gl_rules_gated
+    assert specs["flaky-detect"].wp3_implemented and specs["flaky-detect"].gl_rules_gated
+
+    # 1. Brak zmian formal -> GH skipped + GL nieobecny => SKIP; flaky-detect opt-in nieuruchomiony => SKIP
+    gh_skip, _ = drp.parse_github_jobs(
+        [
+            _gh_job("4d. Modele wydania i decyzji eksportowej", "skipped"),
+            _gh_job("4c. Detekcja niestabilności (kolejność)", "skipped"),
+        ]
+    )
+    rep_skip = drp.build_parity_matrix(gh_skip, {})
+    by_id = {r.canonical_id: r for r in rep_skip.rows}
+    assert by_id["formal-logic"].parity == "SKIP"
+    assert by_id["flaky-detect"].parity == "SKIP"
+
+    # 2. Dryf rules:changes (GH uruchomił 4d/4c, w GL brak) => MISSING
+    gh_run, _ = drp.parse_github_jobs(
+        [
+            _gh_job("4d. Modele wydania i decyzji eksportowej", "success"),
+            _gh_job("4c. Detekcja niestabilności (kolejność)", "success"),
+        ]
+    )
+    rep_miss = drp.build_parity_matrix(gh_run, {})
+    assert next(r for r in rep_miss.rows if r.canonical_id == "formal-logic").parity == "MISSING"
+    assert next(r for r in rep_miss.rows if r.canonical_id == "flaky-detect").parity == "MISSING"
+
+    # 3. Nadmiarowe uruchomienie GL (GH skipped + GL success) => FAIL
+    gl_over, _ = drp.parse_gitlab_jobs([_gl_job("formal-logic", "success", duration=40.0)])
+    rep_over = drp.build_parity_matrix(gh_skip, gl_over)
+    assert next(r for r in rep_over.rows if r.canonical_id == "formal-logic").parity == "FAIL"
+
+    # 4. Zgodne uruchomienie po obu stronach => PASS
+    rep_pass = drp.build_parity_matrix(gh_run, gl_over)
+    assert next(r for r in rep_pass.rows if r.canonical_id == "formal-logic").parity == "PASS"
+
+
+def test_sha_mismatch_both_skipped_wp3_allow_failure_and_edge_cases(tmp_path):
+    """Regresje P1/P2/P3 z review #457: SHA mismatch, both-skipped WP3, allow_failure, blocked, child-json."""
+    gh_ok, _ = drp.parse_github_jobs([_gh_job("1. Lint, format i sekrety", "success")])
+    gl_ok, _ = drp.parse_gitlab_jobs([_gl_job("lint", "success")])
+
+    # 1. P1 SHA mismatch blokuje PASS i ustawia sha_match=False
+    rep_bad_sha = drp.build_parity_matrix(
+        gh_ok,
+        gl_ok,
+        gh_meta={"id": 1, "head_sha": "aaaa111", "head_branch": "main"},
+        gl_meta={"id": 2, "sha": "bbbb222", "ref": "feat/x", "child_pipeline_ids": ["9355"]},
+    )
+    assert rep_bad_sha.sha_match is False
+    assert rep_bad_sha.ref_match is False
+    assert rep_bad_sha.gl_child_pipeline_ids == [9355]
+    assert next(r for r in rep_bad_sha.rows if r.canonical_id == "lint").parity == "FAIL"
+    assert rep_bad_sha.summary["PASS"] == 0
+    md = drp.render_markdown(rep_bad_sha)
+    assert "SHA MISMATCH" in md and "REF MISMATCH" in md
+
+    # Krótki vs pełny SHA tego samego commita -> sha_match=True
+    rep_same_sha = drp.build_parity_matrix(
+        gh_ok, gl_ok, gh_meta={"head_sha": "abc1234567890"}, gl_meta={"sha": "abc1234"}
+    )
+    assert rep_same_sha.sha_match is True
+    assert next(r for r in rep_same_sha.rows if r.canonical_id == "lint").parity == "PASS"
+
+    # 2. P1/P2 wymagany job WP3 skipped po obu stronach => FAIL (nie PASS)
+    gh_lint_skip, _ = drp.parse_github_jobs([_gh_job("1. Lint, format i sekrety", "skipped")])
+    gl_lint_skip, _ = drp.parse_gitlab_jobs([_gl_job("lint", "skipped")])
+    rep_both_skip = drp.build_parity_matrix(gh_lint_skip, gl_lint_skip)
+    assert next(r for r in rep_both_skip.rows if r.canonical_id == "lint").parity == "FAIL"
+
+    # 3. P2 allow_failure w GL nadal FAIL (job-level) z jawną notką; blocked -> failure
+    gl_allow_fail, _ = drp.parse_gitlab_jobs(
+        [
+            _gl_job("lint", "failed", allow_failure=True),
+            _gl_job("security", "blocked"),
+        ]
+    )
+    assert gl_allow_fail["security"][0].status == "failure"
+    rep_af = drp.build_parity_matrix(gh_ok, gl_allow_fail)
+    lint_row = next(r for r in rep_af.rows if r.canonical_id == "lint")
+    assert lint_row.parity == "FAIL"
+    assert "parytet job-level" in lint_row.note
+
+    # 4. P3 --gl-child-json bez --gl-json nie wpada w tryb stub
+    gh_s5 = tmp_path / "gh-s5.json"
+    child_only = tmp_path / "child-only.json"
+    out_json = tmp_path / "child-only-out.json"
+    gh_s5.write_text(
+        json.dumps({"run": {"id": 10, "head_sha": "abc1234"}, "jobs": [_gh_job("5a. Budowa bazy", "success")]}),
+        encoding="utf-8",
+    )
+    child_only.write_text(
+        json.dumps({"pipeline": {"id": 9355, "sha": "abc1234"}, "jobs": [_gl_job("build-base", "success")]}),
+        encoding="utf-8",
+    )
+    rc_child = drp.main(["--gh-json", str(gh_s5), "--gl-child-json", str(child_only), "--json-out", str(out_json)])
+    assert rc_child == 0
+    parsed = json.loads(out_json.read_text(encoding="utf-8"))
+    assert parsed["stub_mode"] is False
+    assert parsed["gl_child_pipeline_ids"] == [9355]

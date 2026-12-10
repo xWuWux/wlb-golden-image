@@ -51,6 +51,7 @@ class JobSpec:
     wp3_implemented: bool = False
     github_only: bool = False
     gl_protected_only: bool = False
+    gl_rules_gated: bool = False
     note: str = ""
 
 
@@ -64,21 +65,23 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         False,
         False,
         False,
+        False,
         "etap 0",
     ),
-    JobSpec("lint", "ci.yml", "1. Lint, format i sekrety", "lint", True, False, False, "WP3 (#436)"),
+    JobSpec("lint", "ci.yml", "1. Lint, format i sekrety", "lint", True, False, False, False, "WP3 (#436)"),
     JobSpec(
         "formal-logic",
         "ci.yml",
         "4d. Modele wydania i decyzji eksportowej",
         "formal-logic",
+        True,
         False,
         False,
-        False,
-        "WP3+ (Lean)",
+        True,
+        "WP3+ / #458 (Lean, rules:changes)",
     ),
-    JobSpec("build-check", "ci.yml", "2. Build test", "build-check", True, False, False, "WP3 (#436)"),
-    JobSpec("security", "ci.yml", "3. Security & compliance", "security", True, False, False, "WP3 (#436)"),
+    JobSpec("build-check", "ci.yml", "2. Build test", "build-check", True, False, False, False, "WP3 (#436)"),
+    JobSpec("security", "ci.yml", "3. Security & compliance", "security", True, False, False, False, "WP3 (#436)"),
     JobSpec(
         "security-report",
         "ci.yml",
@@ -86,6 +89,7 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         "security-report",
         False,
         True,
+        False,
         False,
         "GitHub-only (security-events: write, upload-sarif); brak 1:1 w GitLab Free (artefakt SARIF)",
     ),
@@ -97,12 +101,21 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         True,
         False,
         False,
+        False,
         "WP3 (#436) + split #449 (observability-wazuh/#17, observability-vnc/#106)",
     ),
-    JobSpec("unit", "ci.yml", "4. Testy jednostkowe + pokrycie", "unit", True, False, False, "WP3 (#436)"),
-    JobSpec("mutation", "ci.yml", "4b. Testy mutacyjne", "mutation", True, False, False, "WP3 (#436)"),
+    JobSpec("unit", "ci.yml", "4. Testy jednostkowe + pokrycie", "unit", True, False, False, False, "WP3 (#436)"),
+    JobSpec("mutation", "ci.yml", "4b. Testy mutacyjne", "mutation", True, False, False, False, "WP3 (#436)"),
     JobSpec(
-        "flaky-detect", "ci.yml", "4c. Detekcja niestabilności (kolejność)", "flaky-detect", False, False, False, "WP3+"
+        "flaky-detect",
+        "ci.yml",
+        "4c. Detekcja niestabilności (kolejność)",
+        "flaky-detect",
+        True,
+        False,
+        False,
+        True,
+        "WP3+ / #458 (rules: schedule/web/api/etykieta)",
     ),
     JobSpec(
         "build-base",
@@ -112,6 +125,7 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         False,
         False,
         True,
+        False,
         "WP4 / #451 (gitlab_stage5 child, KVM; refy chronione)",
     ),
     JobSpec(
@@ -122,14 +136,16 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         False,
         False,
         True,
+        False,
         "WP4 / #451 (gitlab_stage5 child, matrix integration:<flavor>; refy chronione)",
     ),
-    JobSpec("perf", "ci.yml", "6a. Benchmarki wydajności", "perf", False, False, False, "WP9 (KVM)"),
+    JobSpec("perf", "ci.yml", "6a. Benchmarki wydajności", "perf", False, False, False, False, "WP9 (KVM)"),
     JobSpec(
         "ephemeral",
         "ci.yml",
         "6b. Wdrożenie tymczasowe (OpenStack)",
         "ephemeral",
+        False,
         False,
         False,
         False,
@@ -143,10 +159,19 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         False,
         True,
         False,
+        False,
         "GitHub-only (NEEDS/ready.sh); w #436 zastąpione statusem pipeline'u (#428)",
     ),
     JobSpec(
-        "release", "release.yml", "Wydanie obrazu (tag)", "release", False, False, False, "WP5 (tagi v*, >2 GiB qcow2)"
+        "release",
+        "release.yml",
+        "Wydanie obrazu (tag)",
+        "release",
+        False,
+        False,
+        False,
+        False,
+        "WP5 (tagi v*, >2 GiB qcow2)",
     ),
     JobSpec(
         "telemetry",
@@ -155,6 +180,7 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         "telemetry",
         False,
         True,
+        False,
         False,
         "GitHub-only (workflow_run); w GitLabie wymaga zamiennika (.post + API)",
     ),
@@ -165,6 +191,7 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         "retry",
         False,
         True,
+        False,
         False,
         "GitHub-only (workflow_run); w GitLabie wymaga zamiennika (retry/API)",
     ),
@@ -183,16 +210,18 @@ MATRIX_PREFIX_GH = re.compile(r"^5\.\s*Integracja\s*\(([^)]+)\)$")
 MATRIX_SUFFIX_GL = re.compile(r"^([a-z0-9-]+)(?::\s*\[([^\]]+)\]|:\s*([a-z0-9_-]+)|\s+\(([^)]+)\))$")
 RUNBOOK_PIPELINE_RE = re.compile(r"^##\s+2\.\s+[^\n]*?#(\d+)\b(?:[^\n]*?\bref=([^\s),]+))?", re.MULTILINE)
 
-# Aktualny routing runnerów IP_CMC po #449 i #451 (shared runnery tanuki wyłączone).
+# Plan docelowego routingu runnerów IP_CMC wg .gitlab-ci.yml (#449, #451, #458).
 GITLAB_RUNNER_PLAN = {
-    "lint": "ipcmc-cortex-builder (tags: [image-build], zweryfikowane #9232)",
-    "build-check": "ipcmc-cortex-builder (tags: [image-build], zweryfikowane #9232)",
-    "security": "ipcmc-cortex-builder (tags: [image-build], zweryfikowane #9232)",
-    "observability": "ipcmc-cortex-builder (tags: [image-build], zweryfikowane #9232)",
-    "unit": "ipcmc-cortex-builder (tags: [image-build], zweryfikowane #9232)",
-    "mutation": "ipcmc-cortex-builder (tags: [image-build], zweryfikowane #9232)",
-    "build-base": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane do zielonego #9354])",
-    "integration": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane do zielonego #9354])",
+    "lint": "ipcmc-cortex-builder (tags: [image-build])",
+    "formal-logic": "ipcmc-cortex-builder (tags: [image-build], rules:changes)",
+    "build-check": "ipcmc-cortex-builder (tags: [image-build])",
+    "security": "ipcmc-cortex-builder (tags: [image-build])",
+    "observability": "ipcmc-cortex-builder (tags: [image-build])",
+    "unit": "ipcmc-cortex-builder (tags: [image-build])",
+    "mutation": "ipcmc-cortex-builder (tags: [image-build])",
+    "flaky-detect": "ipcmc-cortex-builder (tags: [image-build], rules: opt-in)",
+    "build-base": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane])",
+    "integration": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane])",
 }
 
 
@@ -248,7 +277,13 @@ class ParityReport:
     gl_pipeline_id: int | None = None
     gl_child_pipeline_ids: list[int] = field(default_factory=list)
     sha: str | None = None
+    gh_sha: str | None = None
+    gl_sha: str | None = None
+    sha_match: bool | None = None
     ref: str | None = None
+    gh_ref: str | None = None
+    gl_ref: str | None = None
+    ref_match: bool | None = None
     stub_mode: bool = False
     rows: list[ParityRow] = field(default_factory=list)
     flavor_rows: list[ParityRow] = field(default_factory=list)
@@ -364,6 +399,7 @@ def _normalize_gl_status(job: dict) -> str:
     mapping = {
         "success": "success",
         "failed": "failure",
+        "blocked": "failure",
         "canceled": "cancelled",
         "cancelled": "cancelled",
         "skipped": "skipped",
@@ -661,26 +697,31 @@ def fetch_gitlab_pipeline(
     run_cli: Callable[[list[str]], object] = _run_cli_json,
 ) -> tuple[dict[str, list[NormalizedJob]], dict, list[str]]:
     """Pobiera pipeline, mostki (child pipelines etap 5) i joby przez ``glab api`` albo zwraca stub."""
-    if stub or pipeline_id is None:
+    explicit_children = list(child_pipeline_ids)
+    if stub or (pipeline_id is None and not explicit_children):
         grouped, meta = build_gitlab_stub(project_id)
         return grouped, meta, []
-    meta = run_cli(["glab", "api", f"projects/{project_id}/pipelines/{pipeline_id}"])
-    if not isinstance(meta, dict):
-        meta = {}
-    parent_jobs = _extract_gl_job_list(
-        run_cli(["glab", "api", "--paginate", f"projects/{project_id}/pipelines/{pipeline_id}/jobs"])
-    )
+    meta: dict = {"project_id": project_id}
+    parent_jobs: list[dict] = []
     resolved_children: list[int] = []
-    for cid in child_pipeline_ids:
+    for cid in explicit_children:
         if cid not in resolved_children:
             resolved_children.append(cid)
-    if include_bridges:
-        bridges_payload = run_cli(
-            ["glab", "api", "--paginate", f"projects/{project_id}/pipelines/{pipeline_id}/bridges"]
+
+    if pipeline_id is not None:
+        raw_meta = run_cli(["glab", "api", f"projects/{project_id}/pipelines/{pipeline_id}"])
+        if isinstance(raw_meta, dict):
+            meta.update(raw_meta)
+        parent_jobs = _extract_gl_job_list(
+            run_cli(["glab", "api", "--paginate", f"projects/{project_id}/pipelines/{pipeline_id}/jobs"])
         )
-        for cid in _extract_gl_bridges(bridges_payload):
-            if cid not in resolved_children:
-                resolved_children.append(cid)
+        if include_bridges:
+            bridges_payload = run_cli(
+                ["glab", "api", "--paginate", f"projects/{project_id}/pipelines/{pipeline_id}/bridges"]
+            )
+            for cid in _extract_gl_bridges(bridges_payload):
+                if cid not in resolved_children:
+                    resolved_children.append(cid)
 
     child_jobs: list[dict] = []
     for cid in resolved_children:
@@ -728,6 +769,7 @@ def _classify_parity(
     gl_job: NormalizedJob | None,
     stub_mode: bool,
 ) -> tuple[str, str]:
+    """Klasyfikuje parytet na poziomie joba (job-level parity; allow_failure w GL nie zmienia statusu FAIL)."""
     gh_status = gh_job.status if gh_job else "missing"
     gl_status = gl_job.status if gl_job else "missing"
     notes = [n for n in (gh_job.note if gh_job else "", gl_job.note if gl_job else "") if n]
@@ -744,6 +786,9 @@ def _classify_parity(
         if spec.github_only:
             notes.append(spec.note)
             return "GH_ONLY", "; ".join(n for n in notes if n)
+        if spec.gl_rules_gated:
+            notes.append("pominięty na GH; w GL nieutworzony przez rules:")
+            return "SKIP", "; ".join(n for n in notes if n)
         if spec.wp3_implemented:
             notes.append("job WP3 powinien istnieć jako skipped w GitLab")
             return "MISSING", "; ".join(notes)
@@ -755,6 +800,9 @@ def _classify_parity(
         if spec.github_only:
             notes.append(spec.note)
             return "GH_ONLY", "; ".join(n for n in notes if n)
+        if spec.gl_rules_gated:
+            notes.append(f"uruchomiony na GH ({gh_status}), brak joba w GL (sprawdź rules:)")
+            return "MISSING", "; ".join(notes)
         notes.append(spec.note or "brak joba w GitLab CI")
         return "MISSING", "; ".join(notes)
     if gh_job is None:
@@ -768,10 +816,19 @@ def _classify_parity(
         return "FAIL", "; ".join(notes)
     if gh_status != gl_status:
         notes.append(f"status {gh_status} != {gl_status}")
+        if gl_job.allow_failure and gl_status == "failure":
+            notes.append("parytet job-level (allow_failure w GL nie ukrywa FAIL)")
         return "FAIL", "; ".join(notes)
     if gh_job.exit_code is not None and gl_job.exit_code is not None and gh_job.exit_code != gl_job.exit_code:
         notes.append(f"kod wyjścia {gh_job.exit_code} != {gl_job.exit_code}")
         return "FAIL", "; ".join(notes)
+    if gh_status == "skipped" and gl_status == "skipped":
+        if spec.gl_rules_gated:
+            notes.append("pominięty po obu stronach (rules/if)")
+            return "SKIP", "; ".join(notes)
+        if spec.wp3_implemented and not spec.gl_protected_only:
+            notes.append("wymagany job WP3 pominięty po obu stronach (brak dowodu wykonania)")
+            return "FAIL", "; ".join(notes)
     return "PASS", "; ".join(notes)
 
 
@@ -832,9 +889,9 @@ def _classify_gl_only_split(gl_job: NormalizedJob | None, split_note: str, stub_
         notes.append(gl_job.note)
     if gl_job.status in ("running", "pending"):
         return "PENDING", "; ".join(notes)
-    if gl_job.status in ("success", "skipped"):
+    if gl_job.status == "success":
         return "GL_ONLY", "; ".join(notes)
-    notes.append(f"status {gl_job.status}")
+    notes.append(f"status {gl_job.status} — wymagany split #449 nie może być pominięty/nieudany")
     return "FAIL", "; ".join(notes)
 
 
@@ -900,6 +957,39 @@ def _build_observability_split_rows(
     return rows
 
 
+def _compare_sha(gh_sha: str | None, gl_sha: str | None) -> bool | None:
+    if not gh_sha or not gl_sha:
+        return None
+    a, b = gh_sha.strip().lower(), gl_sha.strip().lower()
+    if a == b:
+        return True
+    return min(len(a), len(b)) >= 7 and (a.startswith(b) or b.startswith(a))
+
+
+def _compare_ref(gh_ref: str | None, gl_ref: str | None) -> bool | None:
+    if not gh_ref or not gl_ref:
+        return None
+    return gh_ref.strip() == gl_ref.strip()
+
+
+def _parse_child_ids(raw_ids: object) -> list[int]:
+    result: list[int] = []
+    if not isinstance(raw_ids, list):
+        return result
+    for raw in raw_ids:
+        if isinstance(raw, bool):
+            continue
+        if isinstance(raw, int):
+            cid = raw
+        elif isinstance(raw, str) and raw.strip().isdigit():
+            cid = int(raw.strip())
+        else:
+            continue
+        if cid not in result:
+            result.append(cid)
+    return result
+
+
 def build_parity_matrix(
     gh_grouped: dict[str, list[NormalizedJob]],
     gl_grouped: dict[str, list[NormalizedJob]],
@@ -914,21 +1004,42 @@ def build_parity_matrix(
     rows: list[ParityRow] = []
     counts = {"PASS": 0, "FAIL": 0, "MISSING": 0, "GH_ONLY": 0, "STUB": 0, "SKIP": 0, "PENDING": 0}
 
+    gh_sha_raw = gh_meta.get("head_sha") or gh_meta.get("sha")
+    gl_sha_raw = gl_meta.get("sha") or gl_meta.get("head_sha")
+    gh_sha = str(gh_sha_raw) if gh_sha_raw else None
+    gl_sha = str(gl_sha_raw) if gl_sha_raw else None
+    sha_match = _compare_sha(gh_sha, gl_sha)
+
+    gh_ref_raw = gh_meta.get("head_branch") or gh_meta.get("ref")
+    gl_ref_raw = gl_meta.get("ref") or gl_meta.get("head_branch")
+    gh_ref = str(gh_ref_raw) if gh_ref_raw else None
+    gl_ref = str(gl_ref_raw) if gl_ref_raw else None
+    ref_match = _compare_ref(gh_ref, gl_ref)
+
     obs_split_rows = _build_observability_split_rows(
         gh_grouped.get("observability", []),
         gl_grouped.get("observability", []),
         stub_mode=stub_mode,
     )
-    missing_obs_splits = [r.canonical_id for r in obs_split_rows if r.parity == "MISSING"]
+    bad_obs_splits = [r for r in obs_split_rows if r.parity in ("FAIL", "MISSING")]
+    pend_obs_splits = [r for r in obs_split_rows if r.parity == "PENDING"]
 
     for spec in PARITY_JOBS:
         gh_agg = _aggregate_jobs(gh_grouped.get(spec.canonical_id))
         gl_agg = _aggregate_jobs(gl_grouped.get(spec.canonical_id))
         parity, note = _classify_parity(spec, gh_agg, gl_agg, stub_mode)
-        if spec.canonical_id == "observability" and missing_obs_splits and parity == "PASS":
+        if spec.canonical_id == "observability" and obs_split_rows and not stub_mode:
+            if bad_obs_splits:
+                parity = "FAIL"
+                details = ", ".join(f"{r.canonical_id}={r.gl_status}" for r in bad_obs_splits)
+                note = f"{note}; split #449 fail-closed: {details}".strip("; ")
+            elif pend_obs_splits and parity == "PASS":
+                parity = "PENDING"
+                details = ", ".join(f"{r.canonical_id}={r.gl_status}" for r in pend_obs_splits)
+                note = f"{note}; split #449 w toku: {details}".strip("; ")
+        if sha_match is False and parity == "PASS":
             parity = "FAIL"
-            joined = ", ".join(missing_obs_splits)
-            note = f"{note}; niekompletny split #449 — brak: {joined}".strip("; ")
+            note = f"{note}; SHA MISMATCH ({gh_sha} != {gl_sha})".strip("; ")
         counts[parity] = counts.get(parity, 0) + 1
         rows.append(
             ParityRow(
@@ -957,17 +1068,28 @@ def build_parity_matrix(
         gl_grouped.get("integration", []),
         stub_mode=stub_mode,
     )
+    if sha_match is False:
+        for fr in flavor_rows:
+            if fr.parity == "PASS":
+                fr.parity = "FAIL"
+                fr.note = f"{fr.note}; SHA MISMATCH ({gh_sha} != {gl_sha})".strip("; ")
     repo_raw = gh_meta.get("repository")
     repo_name = repo_raw.get("full_name") if isinstance(repo_raw, dict) else repo_raw
-    child_ids = [int(cid) for cid in (gl_meta.get("child_pipeline_ids") or []) if isinstance(cid, int)]
+    child_ids = _parse_child_ids(gl_meta.get("child_pipeline_ids"))
     return ParityReport(
         gh_repo=str(repo_name or gh_meta.get("repo") or DEFAULT_GH_REPO),
         gl_project_id=str(gl_meta.get("project_id") or DEFAULT_GL_PROJECT_ID),
         gh_run_id=gh_meta.get("id"),
         gl_pipeline_id=gl_meta.get("id"),
         gl_child_pipeline_ids=child_ids,
-        sha=gh_meta.get("head_sha") or gl_meta.get("sha"),
-        ref=gh_meta.get("head_branch") or gl_meta.get("ref"),
+        sha=gh_sha or gl_sha,
+        gh_sha=gh_sha,
+        gl_sha=gl_sha,
+        sha_match=sha_match,
+        ref=gh_ref or gl_ref,
+        gh_ref=gh_ref,
+        gl_ref=gl_ref,
+        ref_match=ref_match,
         stub_mode=stub_mode,
         rows=rows,
         flavor_rows=flavor_rows,
@@ -1002,12 +1124,22 @@ def render_markdown(report: ParityReport) -> str:
         child_txt = ", ".join(f"`#{cid}`" for cid in report.gl_child_pipeline_ids)
         gl_desc += f" + child {child_txt}"
     gh_desc = f"run `#{report.gh_run_id}` (`{report.gh_repo}`)" if report.gh_run_id else f"`{report.gh_repo}`"
+    sha_line = f"- **Ref / SHA:** `{report.ref or '—'}` @ `{report.sha or '—'}`"
+    if report.sha_match is False:
+        sha_line = (
+            f"- **Ref / SHA:** `{report.ref or '—'}` | **⚠️ SHA MISMATCH:** GH `{report.gh_sha}` != GL `{report.gl_sha}`"
+        )
+    elif report.gh_sha and report.gl_sha:
+        sha_line = f"- **Ref / SHA:** `{report.ref or '—'}` @ `{report.gh_sha}` (GH == GL)"
+    if report.ref_match is False:
+        sha_line += f" *(⚠️ REF MISMATCH: GH `{report.gh_ref}` != GL `{report.gl_ref}`)*"
+
     header = [
         "# Raport parytetu dual-run: GitHub Actions <-> GitLab CI",
         "",
         f"- **GitHub Actions:** {gh_desc}",
         f"- **GitLab CI:** {gl_desc}",
-        f"- **Ref / SHA:** `{report.ref or '—'}` @ `{report.sha or '—'}`",
+        sha_line,
         "- **Podsumowanie:** "
         + ", ".join(
             f"{k}={report.summary.get(k, 0)}" for k in ("PASS", "FAIL", "MISSING", "GH_ONLY", "STUB", "SKIP", "PENDING")
@@ -1163,7 +1295,16 @@ def main(
     args = build_arg_parser().parse_args(argv)
     unmapped_gh: list[str] = []
 
-    stub_mode = bool(args.gitlab_stub or (args.gl_pipeline_id is None and not args.gl_json and not args.gl_runbook))
+    stub_mode = bool(
+        args.gitlab_stub
+        or (
+            args.gl_pipeline_id is None
+            and not args.gl_json
+            and not args.gl_runbook
+            and not args.gl_child_json
+            and not args.gl_child_pipeline_id
+        )
+    )
     try:
         if args.gh_json:
             raw_gh = _load_json_file(args.gh_json)
@@ -1182,8 +1323,8 @@ def main(
         else:
             gh_grouped, gh_meta = {}, {"repo": args.repo}
 
-        if args.gl_json:
-            raw_gl = _load_json_file(args.gl_json)
+        if args.gl_json or args.gl_child_json:
+            raw_gl = _load_json_file(args.gl_json) if args.gl_json else {}
             raw_jobs_list = _extract_gl_job_list(raw_gl)
             child_ids: list[int] = []
             for child_path in args.gl_child_json:
@@ -1191,15 +1332,15 @@ def main(
                 raw_jobs_list.extend(_extract_gl_job_list(child_payload))
                 if isinstance(child_payload, dict):
                     cp_meta = child_payload.get("pipeline", {})
-                    if isinstance(cp_meta, dict) and isinstance(cp_meta.get("id"), int):
-                        child_ids.append(cp_meta["id"])
+                    if isinstance(cp_meta, dict):
+                        child_ids.extend(_parse_child_ids([cp_meta.get("id")]))
             gl_grouped, extra_gl = parse_gitlab_jobs(raw_jobs_list)
             gl_meta = raw_gl.get("pipeline", {}) if isinstance(raw_gl, dict) else {}
             gl_meta.setdefault("project_id", args.gl_project_id)
             if args.gl_pipeline_id:
                 gl_meta.setdefault("id", args.gl_pipeline_id)
             if child_ids:
-                gl_meta["child_pipeline_ids"] = child_ids
+                gl_meta["child_pipeline_ids"] = [*_parse_child_ids(gl_meta.get("child_pipeline_ids")), *child_ids]
         elif args.gl_runbook:
             gl_grouped, gl_meta, extra_gl = parse_gitlab_runbook_table(
                 args.gl_runbook.read_text(encoding="utf-8"),
@@ -1242,7 +1383,7 @@ def main(
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    if report.summary.get("FAIL", 0) > 0:
+    if report.sha_match is False or report.summary.get("FAIL", 0) > 0:
         return 1
     if args.strict and (report.summary.get("MISSING", 0) > 0 or report.summary.get("STUB", 0) > 0):
         return 1
