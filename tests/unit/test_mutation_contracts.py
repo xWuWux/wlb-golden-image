@@ -57,3 +57,110 @@ def test_reviewed_matrix_has_both_languages_and_all_variants():
 
 def test_junit_rejects_doctype():
     assert mc.verdict(0, "<!DOCTYPE testsuite><testsuite><testcase/></testsuite>", "value", False) == "error"
+
+
+def _write_catalog(tmp_path: Path, payload: str) -> Path:
+    path = tmp_path / "ci" / "mutations" / "abstractions.yml"
+    path.parent.mkdir(parents=True)
+    path.write_text(payload, encoding="utf-8")
+    return path
+
+
+def _minimal_group(tmp_path: Path, **overrides) -> dict:
+    source = tmp_path / "source.sh"
+    source.write_text("echo old\n", encoding="utf-8")
+    test = tmp_path / "test.bats"
+    test.write_text('@test "x" { true; }\n', encoding="utf-8")
+    group = {
+        "owner": "platforma",
+        "risk": "critical",
+        "source": "source.sh",
+        "test": "test.bats",
+        "inputs": [],
+        "consumers": {"one": "x"},
+        "mutations": [["change", "echo old", "echo new", "x"]],
+    }
+    group.update(overrides)
+    return {"valid": group}
+
+
+def _catalog_yaml(tmp_path: Path, groups: dict) -> Path:
+    import yaml
+
+    return _write_catalog(tmp_path, yaml.safe_dump(groups, sort_keys=False))
+
+
+def test_catalog_rejects_empty_yaml(tmp_path: Path):
+    _write_catalog(tmp_path, "")
+    with pytest.raises(ValueError, match="empty contract catalog"):
+        mc.catalog(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("owner", ""),
+        ("risk", "low"),
+        ("consumers", {}),
+        ("mutations", []),
+        ("test", "test.txt"),
+        ("consumers", {"Bad Key": "x"}),
+    ],
+)
+def test_catalog_rejects_invalid_group_fields(tmp_path: Path, field: str, value):
+    groups = _minimal_group(tmp_path, **{field: value})
+    _catalog_yaml(tmp_path, groups)
+    with pytest.raises(ValueError, match=r"invalid|missing"):
+        mc.catalog(tmp_path)
+
+
+@pytest.mark.parametrize("path", ["/etc/passwd", "../outside.sh", "missing.sh"])
+def test_catalog_rejects_unsafe_or_missing_paths(tmp_path: Path, path: str):
+    groups = _minimal_group(tmp_path, source=path)
+    _catalog_yaml(tmp_path, groups)
+    with pytest.raises(ValueError, match="invalid input"):
+        mc.catalog(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "mutations",
+    [
+        [["Bad Key", "echo old", "echo new", "x"]],
+        [["change", "echo old", "echo old", "x"]],
+        [["change", "echo absent", "echo new", "x"]],
+        [["change", "echo old", "echo new", "Bad Marker"]],
+        [["change", "echo old", "echo new", "x"], ["change", "echo old", "echo new2", "x"]],
+    ],
+)
+def test_catalog_rejects_invalid_mutations(tmp_path: Path, mutations):
+    groups = _minimal_group(tmp_path, mutations=mutations)
+    _catalog_yaml(tmp_path, groups)
+    with pytest.raises(ValueError, match=r"invalid mutation|stale source"):
+        mc.catalog(tmp_path)
+
+
+def test_run_test_timeout_and_missing_xml(tmp_path: Path, monkeypatch):
+    class Result:
+        returncode = 124
+
+    monkeypatch.setattr(mc.subprocess, "run", lambda *args, **kwargs: Result())
+    assert mc.run_test(tmp_path, "test.py", "test_x", "x", tmp_path / "log") == "timeout"
+    assert mc.run_test(tmp_path, "test.py", "test_x", "x", tmp_path / "log2") == "timeout"
+
+
+def test_main_writes_contracts_and_summary(tmp_path: Path, monkeypatch):
+    group = _minimal_group(tmp_path)["valid"]
+    monkeypatch.setattr(mc, "ROOT", tmp_path)
+    monkeypatch.setattr(mc, "catalog", lambda root: {"valid": group})
+    monkeypatch.setattr(
+        mc,
+        "run_group",
+        lambda root, name, group, output: [
+            {"contract": name, "source": group["source"], "mutation": "change", "consumer": "one", "status": "killed"}
+        ],
+    )
+    output = tmp_path / "out"
+    monkeypatch.setattr("sys.argv", ["mutation_contracts.py", "--output", str(output)])
+    assert mc.main() == 0
+    assert (output / "contracts.json").is_file()
+    assert "1/1" in (output / "contracts-summary.md").read_text(encoding="utf-8")
