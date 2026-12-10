@@ -201,7 +201,7 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 - **Uruchamia:** `shellcheck` (skrypty, pliki `*.bats`, oraz *złożony* skrypt akceptacji — konkatenacja
   `remote-common + acceptance-remote + acceptance.d/*`, czyli dokładnie to, co trafia na VM), `shfmt -i 2
   -ci`, `ruff check` + `ruff format --check`, `yamllint --strict`, `ansible-lint --strict`, `actionlint`
-  (shellcheckuje też bloki `run:`), `packer fmt -check`, `ci/conflict_markers.py` (ślady merge), `gitleaks`
+  (shellcheckuje też bloki `run:`), `packer fmt -check`, `ci/conflict_markers.py` (ślady merge), `ci/symbol_refs.py` + `ci/doc_citations.py` (anty-halucynacja: symbole i cytaty `plik:linia` w docs; raport, bramka `WLB_SYMBOL_REFS_GATING` / `WLB_DOC_CITATIONS_GATING`), `gitleaks`
   (drzewo robocze + własne commity `base..HEAD`). Tu też **liczone są bramki** (`ci/changes.sh`).
 - **Testy:** brak przypadków — lintuje źródła.
 - **Bramka:** jakakolwiek kontrola ≠ 0. **Wyniki:** brak artefaktów.
