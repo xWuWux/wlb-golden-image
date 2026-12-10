@@ -70,6 +70,41 @@ def test_url_nie_jest_cytatem(tmp_path):
     assert scan(root, "docs") == []
 
 
+def test_url_bez_portu_i_scp_nie_sa_cytatami():
+    # regresja P2: match zaczyna się od `//host`, więc prefiks `https:` nie zawiera `://`
+    for s in (
+        "zob. http://host/x.md:5",
+        "zob. https://github.com/x/y/blob/main/a.md:5",
+        "[link](https://host/x.md:5)",
+        "git@github.com:org/repo/file.md:5",
+    ):
+        assert find_citations(s, "docs/d.md") == [], s
+
+
+def test_sciezka_absolutna_pomijana(tmp_path):
+    # /etc/foo.conf to ścieżka systemowa (VM), nie plik repo -> bez fałszywego alarmu
+    root = _repo(tmp_path, {"docs/d.md": "patrz `/etc/foo.conf:5` i `/usr/local/bin/x.sh:10`"})
+    assert scan(root, "docs") == []
+
+
+def test_linia_zero_jest_znaleziskiem(tmp_path):
+    root = _repo(tmp_path, {"docs/d.md": "`ci/t.sh:0`"}, {"ci/t.sh": FIVE})
+    findings = scan(root, "docs")
+    assert len(findings) == 1 and findings[0].reason == "linia-poza-zakresem"
+
+
+def test_blok_fenced_i_marker_ignore_pomijane(tmp_path):
+    # przykład składni w bloku ``` oraz linia z markerem nie generują fałszywych alarmów
+    doc = "przed\n```\nprzyklad `ci/nope.sh:99`\n```\n`ci/inne.sh:99` doc-citations:ignore\n"
+    root = _repo(tmp_path, {"docs/d.md": doc})
+    assert scan(root, "docs") == []
+
+
+def test_main_help_zwraca_0(tmp_path):
+    root = _repo(tmp_path, {"docs/d.md": "x"})
+    assert main(["--root", str(root), "--help"]) == 0
+
+
 def test_wersje_obrazow_i_porty_nie_pasuja():
     for s in ("ubuntu:24.04", "image: ubuntu:26.04", "`localhost:8080`", "wazuh-manager:4.14.9"):
         assert find_citations(s, "d.md") == []

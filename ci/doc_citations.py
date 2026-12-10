@@ -50,9 +50,11 @@ _EXTS = (
     "toml",
 )
 # `ścieżka-z-/-i-kropkami.ext:LINIA(-LINIA)?` — wymagamy co najmniej jednego `/` w ścieżce.
-_CITATION_RE = re.compile(
-    r"(?P<path>[\w.\-]*/[\w./\-]*\.(?:" + "|".join(_EXTS) + r")):(?P<a>\d+)(?:-(?P<b>\d+))?"
-)
+_CITATION_RE = re.compile(r"(?P<path>[\w.\-]*/[\w./\-]*\.(?:" + "|".join(_EXTS) + r")):(?P<a>\d+)(?:-(?P<b>\d+))?")
+# Wzorzec SCP (`user@host:ścieżka`) — zewnętrzny odnośnik, nie cytat repo.
+_SCP_RE = re.compile(r"[\w.\-]+@[\w.\-]+:")
+# Jawny escape: linia z tym znacznikiem jest pomijana (np. przykłady składni cytatu w dokumentacji).
+_IGNORE_MARK = "doc-citations:ignore"
 # Katalogi pomijane przy przeszukiwaniu dokumentów i przy rozwiązywaniu basename.
 _SKIP_DIRS = {".git", ".tools", "node_modules", "vendor", ".venv", "__pycache__", ".mypy_cache"}
 
@@ -85,24 +87,38 @@ def iter_markdown(root: Path, scope: str) -> list[Path]:
     return out
 
 
-def _is_url_context(line: str, start: int) -> bool:
-    """Czy dopasowanie jest częścią URL-a? Cofamy się do początku ciągłego (bez spacji) tokenu
-    zawierającego dopasowanie i szukamy w nim `://` (np. `http://host:8080/x.md:5`)."""
+def _looks_external(line: str, start: int) -> bool:
+    """Czy dopasowanie jest częścią zewnętrznego odnośnika (URL / SCP), a nie cytatu pliku repo?
+    Cofamy się do początku ciągłego (bez spacji) tokenu zawierającego dopasowanie i szukamy w nim
+    `://` (URL; `start + 2` obejmuje dwa znaki `//` samego dopasowania, więc łapie też URL bez portu
+    `https://host/x.md:5`, gdzie match zaczyna się od `//host`) lub wzorca SCP `user@host:`
+    (`git@github.com:org/repo/x.md:5`)."""
     i = start
     while i > 0 and not line[i - 1].isspace():
         i -= 1
-    return "://" in line[i:start]
+    prefix = line[i:start]
+    return "://" in line[i : start + 2] or bool(_SCP_RE.search(prefix))
 
 
 def find_citations(text: str, doc_rel: str) -> list[Citation]:
     out: list[Citation] = []
+    in_fence = False
     for lineno, raw in enumerate(text.splitlines(), start=1):
+        stripped = raw.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence or _IGNORE_MARK in raw:
+            continue  # blok fenced (przykłady składni) lub jawny escape `doc-citations:ignore`
         for m in _CITATION_RE.finditer(raw):
-            if _is_url_context(raw, m.start()):
-                continue
+            path = m.group("path")
+            if path.startswith("/"):
+                continue  # ścieżka absolutna (/etc/..., ścieżki VM) lub URL `//host/...` — nie cytat repo
+            if _looks_external(raw, m.start()):
+                continue  # URL z portem lub SCP `user@host:`
             a = int(m.group("a"))
             b = int(m.group("b")) if m.group("b") else a
-            out.append(Citation(doc=doc_rel, doc_line=lineno, path=m.group("path"), line=max(a, b)))
+            out.append(Citation(doc=doc_rel, doc_line=lineno, path=path, line=max(a, b)))
     return out
 
 
@@ -135,7 +151,7 @@ def check_citation(cit: Citation, root: Path) -> Finding | None:
     if resolved is None:
         return Finding(cit, "brak-pliku", f"cytowany plik nie istnieje: {cit.path}")
     total = _count_lines(resolved)
-    if cit.line > total:
+    if not 1 <= cit.line <= total:
         return Finding(
             cit,
             "linia-poza-zakresem",
@@ -158,8 +174,7 @@ def scan(root: Path, scope: str) -> list[Finding]:
 
 def _format(findings: Iterable[Finding]) -> str:
     return "\n".join(
-        f"{f.citation.doc}:{f.citation.doc_line}: {f.citation.path}:{f.citation.line} -> "
-        f"{f.reason} ({f.detail})"
+        f"{f.citation.doc}:{f.citation.doc_line}: {f.citation.path}:{f.citation.line} -> {f.reason} ({f.detail})"
         for f in findings
     )
 
@@ -181,8 +196,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     try:
         args = parser.parse_args(argv)
-    except SystemExit:
-        return 2
+    except SystemExit as exc:
+        # --help kończy się kodem 0 (nie błąd); błąd parsowania argumentów -> 2
+        return 0 if exc.code in (0, None) else 2
 
     root = Path(args.root).resolve()
     if not root.is_dir():
