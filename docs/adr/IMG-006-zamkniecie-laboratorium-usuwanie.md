@@ -3,7 +3,7 @@
 * **Status:** Przyjęta (do potwierdzenia przez IOD)
 * **Data:** 2026-10-23
 * **Autorzy / decyduje:** Właściciel Platformy (potwierdzenie zgodności: IOD / właściciel Regulaminu)
-* **Powiązania:** Regulamin: §17.1, §22 · Analiza: BP-VL-4 → BP-VL-3.4 · Zgłoszenia/PR: #117, #19 (storage), #13 (RB-08) · Pliki: runbook RB-08 (do napisania)
+* **Powiązania:** Regulamin: §17.1, §22 · Analiza: BP-VL-4 → BP-VL-3.4 · Zgłoszenia/PR: #117, #19 (storage), #13 (RB-08) · Pliki: `docs/runbooks/RB-08-zamkniecie-laboratorium.md`, `docs/runbooks/RB-09-incydenty.md`
 
 ## Kontekst i problem
 

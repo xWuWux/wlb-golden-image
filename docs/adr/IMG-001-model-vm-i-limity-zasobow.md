@@ -3,13 +3,13 @@
 * **Status:** Proponowana (szkic 2026-10-01; wariant C potwierdzony przez zespół projektu, czeka na zatwierdzenie Właściciela Platformy)
 * **Data:** 2026-10-01
 * **Autorzy / decyduje:** Właściciel Platformy (liczbę użytkowników ustala z Liderem Projektu Klienta)
-* **Powiązania:** Regulamin: §8, §9, §10 · IP_CMC: ADR 5.1 (VirtualLab) · Zgłoszenia/PR: #30 (PR #49), #19, #20, #18 · Pliki: `WLB_Specs.txt`, `ansible/roles/lab_config/files/wlb-firstboot`
+* **Powiązania:** Regulamin: §8, §9, §10 · IP_CMC: ADR 5.1 (VirtualLab) · Zgłoszenia/PR: #30 (PR #49), #19, #20, #18 · Pliki: `WLB_Specs.txt` (specyfikacja zewnętrzna — repo `wlb-dokumentacja`), `ansible/roles/lab_config/files/wlb-firstboot`
 
 ## Kontekst
 
 Limity zasobów z #30 dzielą pamięć VM na **rezerwę dla usług** (audyt, logi, hub) i **pulę badaczy**, a pulę na **limit na badacza**. Domyślny limit na badacza zależy od tego, ilu badaczy pracuje równolegle na jednej VM. Dokumenty projektu nie są w tej sprawie spójne:
 
-- **Specyfikacja VM (`WLB_Specs.txt`)** zakłada VM współdzieloną przez zespół:
+- **Specyfikacja VM (`WLB_Specs.txt`, repo zewnętrzny `wlb-dokumentacja`)** zakłada VM współdzieloną przez zespół:
   > „Jedna VM per Laboratorium, oparta o The Littlest JupyterHub, do testów z jednym badaczem-testerem…”
   > „The Littlest JupyterHub (TLJH) — instalator oficjalny, jedna VM obsługuje wszystkich badaczy przypisanych do danego Laboratorium jako osobni użytkownicy Hub.”
 - **Regulamin** mówi o pulpitach roboczych tworzonych dla użytkowników i o systemie plików wspólnym dla zespołu, nie o VM współdzielonej:
