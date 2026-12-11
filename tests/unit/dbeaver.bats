@@ -128,3 +128,20 @@ pw = d["connections"]["wlb-local-postgres"]["configuration"]["auth-properties"][
 assert pw == "Trudne&Haslo/Z\\Znakami\"Specjalnymi", f"Niepoprawne haslo: {pw}"
 '
 }
+
+@test "wrapper: fallback sed bez python3 generuje poprawny JSON (#271)" {
+  export WLB_TEST_USER="jupyter-u01"
+  printf '127.0.0.1:5432:db_u01:u01:FallbackHaslo\n' >"$HOME/.pgpass"
+  chmod 600 "$HOME/.pgpass"
+  bindir="$SANDBOX/bin-no-python"
+  mkdir -p "$bindir"
+  for cmd in sed awk mkdir chmod mv id; do
+    ln -s "$(command -v "$cmd")" "$bindir/$cmd"
+  done
+  run env PATH="$bindir" /bin/bash "$WRAPPER"
+  [ "$status" -eq 0 ]
+  target="$HOME/.local/share/DBeaverData/workspace6/General/.dbeaver/data-sources.json"
+  [ -f "$target" ]
+  python3 -m json.tool "$target" >/dev/null
+  grep -q '"userPassword": "FallbackHaslo"' "$target"
+}
