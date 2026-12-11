@@ -3,5 +3,5 @@
 # Stage 3: SAST, IaC, licencje.
 semgrep==1.187.0
 bandit==1.9.4
-checkov==3.4.11
+checkov==3.4.14
 PyYAML==6.0.4

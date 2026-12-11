@@ -2,14 +2,14 @@
 # wygenerowany lock z hashami ci/requirements-unit.txt (instalowany w CI z --require-hashes, IMG-008 5b).
 # Stage 4: testy jednostkowe i pokrycie.
 pytest==9.2.0
-coverage==7.17.5
+coverage==7.18.0
 # mutmut — testy mutacyjne w stage 4b; mutuje walidator wydania platformy
-mutmut==3.8.1
+mutmut==3.10.0
 defusedxml==0.7.1  # bezpieczny odczyt lokalnych raportów JUnit w etapie 4b
 # property-based testing (#351): Hypothesis + shrinking; limity w testach
-hypothesis==6.170.17
+hypothesis==6.170.28
 # Pin pośredni: bez niego re-resolve locka podbija tornado do 6.6.1 (poza zakresem zmian mutacji).
-tornado==6.6.1
+tornado==6.6.2
 PyYAML==6.0.4
 # testy perceptualne (#138): SSIM na zrzutach PNG
 Pillow==13.0.0
