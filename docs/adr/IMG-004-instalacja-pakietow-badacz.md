@@ -3,11 +3,11 @@
 * **Status:** Przyjęta
 * **Data:** 2026-10-23
 * **Autorzy / decyduje:** Właściciel Platformy (z Administratorem IP_CMC jako właścicielem Regulaminu)
-* **Powiązania:** Regulamin: §24.c, §29.5, §30.1 · Analiza: F-WKS-010, F-WKS-004 · IP_CMC: OPZ OP.3 (CRAN/Bioconductor) · Zgłoszenia/PR: #23, #16 · Pliki: `ansible/roles/lab_config/files/wlb-firstboot`, `/docs/README.md`, `lab.env.example`
+* **Powiązania:** Regulamin: §24.c, §29.5, §30.1 · Analiza: F-WKS-010, F-WKS-004 · IP_CMC: OPZ OP.3 (CRAN/Bioconductor) · Zgłoszenia/PR: #23, #16 · Pliki: `ansible/roles/lab_config/files/wlb-firstboot`, `cloud-init/lab.env.example`
 
 ## Kontekst i problem
 
-§24.c zabrania instalacji nieautoryzowanego oprogramowania; F-WKS-010 wymaga wsparcia instalacji bibliotek z zewnętrznych źródeł. Dziś obraz sam sobie przeczy: `/docs/README.md` mówi „zakaz", a `wlb-firstboot` przy obecności `PYPI_INDEX_URL`/`CRAN_MIRROR_URL` tworzy `pip.conf`/`r-repos.R` umożliwiające instalację do `~/.local`. O faktycznej możliwości decyduje osiągalność mirrora z UID badacza (nftables/proxy), nie konfiguracja klienta.
+§24.c zabrania instalacji nieautoryzowanego oprogramowania; F-WKS-010 wymaga wsparcia instalacji bibliotek z zewnętrznych źródeł. Dziś obraz sam sobie przeczy: Regulamin §24.c formułuje „zakaz", a `wlb-firstboot` przy obecności `PYPI_INDEX_URL`/`CRAN_MIRROR_URL` tworzy `pip.conf`/`r-repos.R` umożliwiające instalację do `~/.local`. O faktycznej możliwości decyduje osiągalność mirrora z UID badacza (nftables/proxy), nie konfiguracja klienta.
 
 ## Rozważane opcje
 
