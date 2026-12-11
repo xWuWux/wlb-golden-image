@@ -20,6 +20,18 @@ pierwszym Laboratorium na klastrze).
   i ścieżki absolutne są pomijane; bloki fenced i marker `doc-citations:ignore` wyłączają
   sprawdzanie. Raport w `ci/lint.sh` (bramka `WLB_DOC_CITATIONS_GATING=1`); uzupełnia rodzinę
   `symbol_refs`/`check_package_existence`/`deployment_vars`/`conflict_markers`.
+- **Anty-halucynacja dokumentacji: `docs-all` + ostrzejsze linki/planned/bash (#367, #460, #463).**
+  `ci/symbol_refs.py` indeksuje teraz cele `Makefile`, role Ansible i zmienne z
+  `cloud-init/lab.env.example`; nowy zakres `--scope docs-all` skanuje rekurencyjnie `docs/**/*.md`
+  (raport-only, bez zaostrzenia bramki `docs/architektura`). Dodano walidację linków Markdown
+  (`[tekst](ścieżka)`), ostrzejszy marker `planned` (samo `#NNN` nie ukrywa symbolu), obsługę
+  cytowanych/`export`/`readonly` zmiennych bash oraz manifesty `ci/requirements-*.in` z `-r`
+  (22 pakiety źródłowe zamiast 196 pozycji locków). Testy: `test_symbol_refs.py` 23/23,
+  `test_deployment_vars.py` 20/20 + `test_check_package_existence.py` 39/39 (rodzina 82/82);
+  `docs-all` na `main`: 1298 znalezisk, 0 zepsutych linków. `test_gitlab_ci_contract.py` (10/10)
+  sprawdza kontrakt `.gitlab-ci.yml`, nie anty-halucynację.
+  **#367 pozostaje otwarte** — brak twardego gatingu `docs-all` i decyzji o runbookach/ADR.
+
 - **WP5 (#25a): mostek statusów dual-run GitLab → GitHub + neutralny pipeline-id.** Nowy
   `ci/gitlab_status_bridge.py` mapuje wynik pipeline'u GitLaba na GitHub commit status po SHA
   (`context: dual-run/gitlab`, fail-closed dla `skipped`/`manual`/`canceled`); dla MR bierze
