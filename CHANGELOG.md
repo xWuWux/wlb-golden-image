@@ -27,7 +27,9 @@ pierwszym Laboratorium na klastrze).
   (`[tekst](ścieżka)`), ostrzejszy marker `planned` (samo `#NNN` nie ukrywa symbolu), obsługę
   cytowanych/`export`/`readonly` zmiennych bash oraz manifesty `ci/requirements-*.in` z `-r`
   (22 pakiety źródłowe zamiast 196 pozycji locków). Testy: `test_symbol_refs.py` 23/23,
-  `test_gitlab_ci_contract.py` 9/9; `docs-all` na `main`: 1184 znaleziska, 0 zepsutych linków.
+  `test_deployment_vars.py` 20/20 + `test_check_package_existence.py` 39/39 (rodzina 82/82);
+  `docs-all` na `main`: 1298 znalezisk, 0 zepsutych linków. `test_gitlab_ci_contract.py` (10/10)
+  sprawdza kontrakt `.gitlab-ci.yml`, nie anty-halucynację.
   **#367 pozostaje otwarte** — brak twardego gatingu `docs-all` i decyzji o runbookach/ADR.
 
 - **WP5 (#25a): mostek statusów dual-run GitLab → GitHub + neutralny pipeline-id.** Nowy
