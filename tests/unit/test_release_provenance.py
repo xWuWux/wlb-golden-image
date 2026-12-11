@@ -228,3 +228,124 @@ def test_image_symlink_is_rejected(provenance, tmp_path, capsys) -> None:
     release.image.symlink_to(target)
     assert provenance.main(argv(release)) == 2
     assert "symlinkiem" in capsys.readouterr().err
+
+
+def test_missing_metadata_and_malformed_lines_are_rejected(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "missing")
+    (release.artifacts / "image-release").unlink()
+    assert provenance.main(argv(release)) == 2
+    assert "nie można odczytać" in capsys.readouterr().err
+
+    release = make_release(tmp_path / "noeq")
+    (release.artifacts / "image-release").write_text("WLB_IMAGE_NAME=wlb-general\nbez-rowna\n", encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "wiersz bez '='" in capsys.readouterr().err
+
+    release = make_release(tmp_path / "badkey")
+    metadata = release.artifacts / "image-release"
+    metadata.write_text(metadata.read_text().replace("WLB_IMAGE_NAME", "zła nazwa"), encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "nieprawidłowa nazwa klucza" in capsys.readouterr().err
+
+
+def test_missing_required_metadata_value_is_rejected(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "missing-version")
+    metadata = release.artifacts / "image-release"
+    metadata.write_text(metadata.read_text().replace(f"WLB_IMAGE_VERSION={VERSION}\n", ""), encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "brak wartości" in capsys.readouterr().err
+
+
+def test_manifest_read_errors_and_shape_are_rejected(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "no-manifest")
+    release.manifest.unlink()
+    assert provenance.main(argv(release)) == 2
+    assert "manifest nie istnieje" in capsys.readouterr().err
+    with pytest.raises(provenance.ProvenanceError, match="nie można odczytać manifestu"):
+        provenance.read_manifest(release.manifest)
+
+    release = make_release(tmp_path / "bad-json")
+    release.manifest.write_text("nie json", encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "nie jest poprawnym JSON" in capsys.readouterr().err
+
+    release = make_release(tmp_path / "list")
+    release.manifest.write_text("[]", encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "oczekiwano obiektu JSON" in capsys.readouterr().err
+
+    release = make_release(tmp_path / "no-builds")
+    release.manifest.write_text("{}", encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "brak niepustej listy" in capsys.readouterr().err
+
+
+def test_checksum_read_and_format_errors_are_rejected(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "no-checksum")
+    release.checksum.unlink()
+    assert provenance.main(argv(release)) == 2
+    assert "nie można odczytać sumy" in capsys.readouterr().err
+
+    release = make_release(tmp_path / "one-field")
+    release.checksum.write_text("tylko-jedno-pole\n", encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "oczekiwano" in capsys.readouterr().err
+
+
+def test_checksum_star_prefix_is_accepted(provenance, tmp_path) -> None:
+    release = make_release(tmp_path / "star")
+    digest = hashlib.sha256(release.image.read_bytes()).hexdigest()
+    release.checksum.write_text(f"{digest} *{release.image.name}\n", encoding="utf-8")
+    assert provenance.main(argv(release)) == 0
+
+
+def test_image_and_manifest_paths_must_be_in_output(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "outside")
+    outside = tmp_path / "outside" / "outside.qcow2"
+    release.image.rename(outside)
+    assert provenance.main(argv(release, image=str(outside))) == 2
+    assert "nie leży w output" in capsys.readouterr().err
+
+    release = make_release(tmp_path / "foreign")
+    foreign = tmp_path / "foreign" / "packer-manifest.json"
+    foreign.write_text(json.dumps(manifest_payload(release.image.stat().st_size)), encoding="utf-8")
+    assert provenance.main(argv(release, manifest=str(foreign))) == 2
+    assert "manifestem tego obrazu" in capsys.readouterr().err
+
+
+def test_missing_artifacts_directory_is_rejected(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "missing-artifacts")
+    assert provenance.main(argv(release, artifacts=str(tmp_path / "nope"))) == 2
+    assert "katalog artefaktów nie istnieje" in capsys.readouterr().err
+
+
+def test_manifest_build_custom_data_and_size_errors(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "custom")
+    payload = manifest_payload(release.image.stat().st_size)
+    payload["builds"][0]["custom_data"] = []
+    release.manifest.write_text(json.dumps(payload), encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "bez obiektu 'custom_data'" in capsys.readouterr().err
+
+    release = make_release(tmp_path / "size")
+    payload = manifest_payload(release.image.stat().st_size)
+    payload["builds"][0]["files"][0]["size"] = "nie-int"
+    release.manifest.write_text(json.dumps(payload), encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "rozmiar" in capsys.readouterr().err
+
+
+def test_build_run_mismatch_is_rejected(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "build-run")
+    rewrite_manifest(release, build_run="inny")
+    assert provenance.main(argv(release)) == 2
+    assert "build_run" in capsys.readouterr().err
+
+
+def test_manifest_boolean_size_is_rejected(provenance, tmp_path, capsys) -> None:
+    release = make_release(tmp_path / "bool-size", image_bytes=b"x")
+    payload = manifest_payload(1)
+    payload["builds"][0]["files"][0]["size"] = True
+    release.manifest.write_text(json.dumps(payload), encoding="utf-8")
+    assert provenance.main(argv(release)) == 2
+    assert "rozmiar" in capsys.readouterr().err

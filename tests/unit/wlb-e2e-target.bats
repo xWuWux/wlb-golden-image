@@ -188,3 +188,25 @@ print("VALID_OK")
   [ "$w2" = "1920" ]
   [ "$bx1" != "$bx2" ]
 }
+
+@test "mouse-target.sh: read_screen fallback przez xdpyinfo bez WLB_E2E_SCREEN_GEOMETRY (#277)" {
+  unset WLB_E2E_SCREEN_GEOMETRY
+  stub xdpyinfo 0 "dimensions:    1280x720 pixels"
+  stub xwininfo 0
+
+  run "$MOUSE_SCRIPT" --emit-target
+  [ "$status" -eq 0 ]
+  run jq -e '.screen.w == 1280 and .screen.h == 720' "$WLB_E2E_MARKER_DIR/target.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "mouse-target.sh: brak xdpyinfo/xwininfo -> fallback 1024x768 (#277)" {
+  unset WLB_E2E_SCREEN_GEOMETRY
+  stub xdpyinfo 127 ""
+  stub xwininfo 127 ""
+
+  run "$MOUSE_SCRIPT" --emit-target
+  [ "$status" -eq 0 ]
+  run jq -e '.screen.w == 1024 and .screen.h == 768' "$WLB_E2E_MARKER_DIR/target.json"
+  [ "$status" -eq 0 ]
+}

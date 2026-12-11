@@ -134,7 +134,7 @@ def validate_build(manifest: dict, image: Path, metadata: dict[str, str], versio
     entries = file_entries(build, image.name)
     size = entries[0].get("size")
     actual_size = image.stat().st_size
-    if not isinstance(size, int) or size != actual_size:
+    if not isinstance(size, int) or isinstance(size, bool) or size != actual_size:
         raise ProvenanceError(f"manifest: rozmiar {image.name}={size!r}, a plik ma {actual_size} B")
     return build
 

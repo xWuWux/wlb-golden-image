@@ -55,3 +55,16 @@ setup() {
   run "$APPARMOR_MODE"
   [ "$status" -ne 0 ]
 }
+
+@test "niepoprawny JSON z aa-status -> kod != 0 (fail-closed)" {
+  stub aa-status 0 'to nie jest json'
+  run "$APPARMOR_MODE" rsyslogd
+  [ "$status" -ne 0 ]
+}
+
+@test "puste profiles -> puste (brak profili)" {
+  stub aa-status 0 '{"profiles": {}}'
+  run "$APPARMOR_MODE" rsyslogd
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

@@ -61,7 +61,7 @@ read_screen() {
 	if [ -z "$SCREEN_W" ] || [ -z "$SCREEN_H" ]; then
 		if command -v xdpyinfo >/dev/null 2>&1; then
 			local dims
-			dims=$(xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2}')
+			dims=$(xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2}' || true)
 			if [ -n "$dims" ]; then
 				SCREEN_W="${dims%x*}"
 				SCREEN_H="${dims#*x}"
@@ -70,8 +70,8 @@ read_screen() {
 	fi
 	if [ -z "$SCREEN_W" ] || [ -z "$SCREEN_H" ]; then
 		if command -v xwininfo >/dev/null 2>&1; then
-			SCREEN_W=$(xwininfo -root 2>/dev/null | awk '/Width:/ {print $2}')
-			SCREEN_H=$(xwininfo -root 2>/dev/null | awk '/Height:/ {print $2}')
+			SCREEN_W=$(xwininfo -root 2>/dev/null | awk '/Width:/ {print $2}' || true)
+			SCREEN_H=$(xwininfo -root 2>/dev/null | awk '/Height:/ {print $2}' || true)
 		fi
 	fi
 	SCREEN_W="${SCREEN_W:-1024}"
