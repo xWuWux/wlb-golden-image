@@ -20,10 +20,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 FLAVORS = ("radiologia", "memory", "histologia", "pediatria")
 HANDOFF = "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID"
+TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
+RETRY = {"max": 1, "when": ["runner_system_failure", "api_failure", "scheduler_failure"]}
 # Ta sama wersja co WAZUH_IMAGE w ci/wazuh-logtest.sh i job observability-wazuh (etap 3.5).
 WAZUH_IMAGE = "wazuh/wazuh-manager:4.14.9@sha256:dbb337727a6b6b17e24b1ccfe4c6e95fd983286ba0ccbf29d568144aa9527c6b"
 # Warianty, których integracja sprawdza dostarczenie zdarzeń do SIEM (siem_wazuh w ci/integration.sh).
@@ -36,6 +39,14 @@ APT = (
 
 def flag(name: str) -> bool:
     return os.environ.get(name, "false").strip().lower() == "true"
+
+
+def image_version() -> str:
+    tag = os.environ.get("CI_COMMIT_TAG", "")
+    if TAG_RE.fullmatch(tag):
+        return tag[1:]
+    parent = os.environ.get("PARENT_PIPELINE_ID") or os.environ.get("CI_PIPELINE_ID") or "local"
+    return f"0.0.0-ci.{parent}"
 
 
 def flavors() -> list[str]:
@@ -62,7 +73,7 @@ def pipeline() -> dict:
         "GIT_DEPTH": "0",
         "TOOLS_DIR": "$CI_PROJECT_DIR/.tools",
         "DEBIAN_FRONTEND": "noninteractive",
-        "IMAGE_VERSION": "0.0.0-ci.$PARENT_PIPELINE_ID",
+        "IMAGE_VERSION": image_version(),
     }
     if not flag("image"):
         return {
@@ -74,11 +85,12 @@ def pipeline() -> dict:
             },
         }
     build_flags = {f"WLB_BUILD_{f.upper()}": "1" if flag(f) else "0" for f in FLAVORS}
-    doc: dict = {"stages": ["baza", "integracja"], "variables": variables}
+    doc: dict = {"stages": ["baza", "integracja", "release"], "variables": variables}
     doc["build-base"] = {
         **common(),
         "stage": "baza",
         "timeout": "90m",
+        "retry": RETRY,
         "script": [
             "ci/install-tools.sh lint security",
             "export IMAGE_DATE=$(date +%Y%m%d)",
@@ -95,6 +107,7 @@ def pipeline() -> dict:
             "stage": "integracja",
             "needs": ["build-base"],
             "timeout": "180m",
+            "retry": RETRY,
             "variables": {
                 "REUSE_IMAGE": "1",
                 "WLB_FLAVOR": flavor,
@@ -133,6 +146,7 @@ def pipeline() -> dict:
             "needs": [{"job": f"integration:{flavor}", "artifacts": True}],
             "image": {"name": WAZUH_IMAGE, "entrypoint": [""]},
             "tags": ["image-build"],
+            "retry": RETRY,
             "variables": {"WAZUH_IN_IMAGE": "1"},
             "script": [
                 'test -s build/ci-logs/siem.log || { echo "Brak build/ci-logs/siem.log z integracji"; exit 1; }',
@@ -140,6 +154,33 @@ def pipeline() -> dict:
             ],
             "artifacts": {"when": "always", "expire_in": "30 days", "paths": ["build/wazuh/"]},
         }
+    doc["release"] = {
+        **common(),
+        "stage": "release",
+        "rules": [{"if": r"$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/"}],
+        "needs": [{"job": "integration:general", "artifacts": True}],
+        "timeout": "240m",
+        "resource_group": "release-$CI_COMMIT_TAG",
+        "variables": {"GIT_DEPTH": "0", "LIBGUESTFS_BACKEND": "direct"},
+        "script": [
+            "ci/install-tools.sh lint security",
+            "apt-get update -qq && apt-get install -yqq --no-install-recommends libguestfs-tools linux-image-virtual",
+            # ubuntu:24.04 w kontenerze nie ma jądra w /boot; linux-image-virtual daje superminowi kernel.
+            "libguestfs-test-tool >/dev/null",
+            f'test -s "{HANDOFF}/image_date" || {{ echo "Brak obrazu z 5a w {HANDOFF}"; exit 1; }}',
+            "mkdir -p build/artifacts output",
+            f'cp -a "{HANDOFF}/output/." output/',
+            f'cp -a "{HANDOFF}/artifacts/." build/artifacts/',
+            f'export IMAGE_DATE=$(cat "{HANDOFF}/image_date")',
+            'ci/release.sh "$CI_COMMIT_TAG"',
+            'ci/gitlab_release.sh "$CI_COMMIT_TAG"',
+        ],
+        "artifacts": {
+            "when": "always",
+            "expire_in": "90 days",
+            "paths": ["build/release/", "build/ci-logs/"],
+        },
+    }
     return doc
 
 

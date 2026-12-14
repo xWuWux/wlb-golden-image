@@ -42,7 +42,7 @@ def test_general_always_and_flavors_by_flags(env):
         "integration:memory",
         "integration:pediatria",
     ]
-    assert doc["stages"] == ["baza", "integracja"]
+    assert doc["stages"] == ["baza", "integracja", "release"]
 
 
 def test_integration_matches_github_contract(env):
@@ -69,6 +69,45 @@ def test_build_base_hands_off_image_and_date(env):
     assert "image_date" in script
     assert any("/dev/kvm" in line for line in job["before_script"])
     assert "qemu-system-x86" in " ".join(job["before_script"])
+
+
+def test_image_version_from_tag_and_release_job(env, monkeypatch):
+    env(image="true")
+    monkeypatch.setenv("CI_COMMIT_TAG", "v1.2.3")
+    doc = s5.pipeline()
+    assert doc["variables"]["IMAGE_VERSION"] == "1.2.3"
+    assert doc["stages"] == ["baza", "integracja", "release"]
+    job = doc["release"]
+    assert job["stage"] == "release"
+    assert job["needs"] == [{"job": "integration:general", "artifacts": True}]
+    assert job["tags"] == ["kvm"]
+    assert job["timeout"] == "240m"
+    assert job["resource_group"] == "release-$CI_COMMIT_TAG"
+    assert "CI_COMMIT_TAG" in job["rules"][0]["if"]
+    script = "\n".join(job["script"])
+    assert 'ci/release.sh "$CI_COMMIT_TAG"' in script
+    assert 'ci/gitlab_release.sh "$CI_COMMIT_TAG"' in script
+    assert "libguestfs-tools" in script and "linux-image-virtual" in script
+    assert "libguestfs-test-tool" in script
+    assert 'cp -a "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID/artifacts/." build/artifacts/' in script
+    assert 'cp -a "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID/artifacts" build/artifacts' not in script
+
+
+def test_image_version_fallback_without_tag(env, monkeypatch):
+    env(image="true")
+    monkeypatch.delenv("CI_COMMIT_TAG", raising=False)
+    monkeypatch.setenv("PARENT_PIPELINE_ID", "123")
+    assert s5.image_version() == "0.0.0-ci.123"
+    assert s5.pipeline()["variables"]["IMAGE_VERSION"] == "0.0.0-ci.123"
+
+
+def test_stage5_jobs_have_native_retry(env):
+    env(image="true", memory="true")
+    doc = s5.pipeline()
+    expected = {"max": 1, "when": ["runner_system_failure", "api_failure", "scheduler_failure"]}
+    for name in ("build-base", "integration:general", "integration:memory", "wazuh-siem:general"):
+        assert doc[name]["retry"] == expected
+    assert "retry" not in doc["release"]  # publikacja nie jest retry'owana automatycznie
 
 
 def test_main_prints_json_yaml(env, monkeypatch):

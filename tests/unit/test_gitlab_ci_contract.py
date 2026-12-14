@@ -25,6 +25,12 @@ def _expected_glob_paths() -> set[str]:
     return {f"{p}/**/*" if (REPO / p).is_dir() else p for p in _formal_paths()}
 
 
+def test_workflow_tag_rule_is_first() -> None:
+    rules = CI["workflow"]["rules"]
+    assert rules[0]["if"] == r"$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/"
+    assert all("CI_COMMIT_TAG" not in r.get("if", "") for r in rules[1:])
+
+
 def test_net_preflight_timeout_gitdepth_exit_codes() -> None:
     job = CI["net-preflight"]
     assert job["timeout"] == "5m"
