@@ -1,0 +1,29 @@
+name: Tanuki reachability probe
+
+# Jednorazowa sonda: czy tanuki.gumed.edu.pl jest osiagalne z hostowanego runnera
+# GitHub Actions. Mostek statusow dual-run czyta tanuki ZE strony GitHuba, wiec jego
+# dzialanie zalezy od tej osiagalnosci. 401/403 = osiagalne (wymaga tokenu); 000/timeout
+# = nieosiagalne (tanuki w LAN Cortexa -> trzeba self-hosted runner albo inne podejscie).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe tanuki z hostowanego runnera
+        run: |
+          host=https://tanuki.gumed.edu.pl
+          echo "Runner IP: $(curl -sS --max-time 10 https://api.ipify.org || echo unknown)"
+          echo "DNS: $(getent hosts tanuki.gumed.edu.pl || echo 'nie rozwiazuje')"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 15 --max-time 30 "$host/api/v4/version" || true)
+          echo "tanuki /api/v4/version -> HTTP ${code:-brak}"
+          if [ -z "$code" ] || [ "$code" = "000" ]; then
+            echo "WERDYKT: UNREACHABLE - tanuki nieosiagalne z hostowanego runnera GitHub Actions."
+          else
+            echo "WERDYKT: REACHABLE - tanuki odpowiedzialo HTTP $code (401/403 = osiagalne, wymaga tokenu)."
+          fi
