@@ -119,3 +119,25 @@ def test_telemetry_skips_softly_without_pat_and_shallow_clone() -> None:
     assert '[ -z "${GITLAB_TOKEN:-}" ]' in script
     guard = script.split('[ -z "${GITLAB_TOKEN:-}" ]', 1)[1]
     assert "exit 0" in guard.split("ci_telemetry.py", 1)[0], "skip musi być przed wywołaniem telemetrii"
+
+
+def _uses_guard(script: object) -> bool:
+    """GitLab dopuszcza zagnieżdżone listy poleceń, np. przy użyciu kotwic YAML."""
+    if isinstance(script, list):
+        return any(_uses_guard(step) for step in script)
+    return isinstance(script, str) and "ci/guard.sh " in script
+
+
+def test_guard_log_available_on_parent_failure() -> None:
+    """Każdy job uruchamiający guard musi udostępnić jego ścieżkę dla diagnozy #480."""
+    guarded = {name: job for name, job in CI.items() if isinstance(job, dict) and _uses_guard(job.get("script"))}
+    assert {"lint", "security", "unit", "mutation"} <= guarded.keys()
+    for name, job in guarded.items():
+        artifact = job["artifacts"]
+        assert artifact["when"] in {"on_failure", "always"}, name
+        assert "build/ci-logs/guard.jsonl" in artifact["paths"], name
+        assert "build/ci-logs/" not in artifact["paths"], name
+    # Istniejące raporty muszą pozostać dostępne również przy sukcesie.
+    for name, path in (("security", "build/code-scanning/"), ("flaky-detect", "build/ci-logs/flaky-detect.json")):
+        assert CI[name]["artifacts"]["when"] == "always"
+        assert path in CI[name]["artifacts"]["paths"]

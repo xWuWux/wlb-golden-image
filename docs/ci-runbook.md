@@ -24,10 +24,10 @@ i nie blokuje bramki gotowości.
 
 ## Zasady
 
-1. **Każdy etap działa pod strażnikiem** (`ci/guard.sh`) z limitem czasu i pamięci. Pamięć jest
-   ograniczona do całej pamięci maszyny minus 1 GB, więc proces, który się rozrośnie, zostaje zabity
-   sam, a agent runnera przeżywa, zapisuje logi i artefakty. Każdy wynik trafia do
-   `build/ci-logs/guard.jsonl` i do adnotacji przebiegu.
+1. **Kroki objęte strażnikiem** mają limit czasu. Gdy dostępny jest systemd-run,
+   guard może ustawić odrębny limit pamięci. Docker może ograniczać cały job.
+   Po zakończeniu polecenia guard dopisuje wynik do `build/ci-logs/guard.jsonl`,
+   o ile sam przeżył i katalog jest zapisywalny.
 2. **Automatycznie ponawiane są tylko awarie infrastruktury,** jeden raz i tylko dla najnowszego
    commita (`.github/workflows/ci-retry.yml`). Błędów testów, OOM ani przekroczeń czasu nie ponawiamy,
    bo zwykle wynikają z kodu i powtórzą się.
@@ -134,21 +134,51 @@ Takich testów nie kwarantannujemy (patrz #349, kategorie `tier:security|complia
 
 ## oom
 
-**Brak pamięci.** Strażnik zabił proces po przekroczeniu limitu (adnotacja `OOM: <etap>`).
+**Ustal zakres zdarzenia.** Wpis OOM oznacza wynik jednostki systemd lub wzrost licznika
+zabitych procesów w obserwowanej grupie podczas kroku. Wspólna grupa obejmuje także inne
+procesy i potomków. Sam przyrost nie wskazuje ofiary ani tego, czy zadziałał limit kontenera,
+czy zabrakło pamięci w całym węźle. Zestaw wynik z logami runnera i przyczyną zatrzymania kontenera.
 
-1. Sprawdź w `guard.jsonl`, który krok i przy jakim limicie został zabity.
-2. Zmierz zużycie lokalnie, zawsze z limitem, żeby nie zablokować własnej maszyny:
-   ```bash
-   ci/guard.sh --name pomiar --memory 3G --timeout 10m -- <polecenie>
-   ```
-3. Najpierw zmniejsz zużycie (dziel dane na mniejsze porcje, pomijaj niepotrzebne wejście).
-   Dopiero potem podnoś limit albo przenoś krok na większy runner.
+1. Porównaj `exit_code` (integer, kod polecenia pod timeoutem lub systemd) z `guard_exit_code`
+   (integer, kod zwracany do CI). Przy OOM w kroku obowiązkowym surowe 0 daje 1, pozostałe
+   kody niezerowe są zachowane. OOM ma pierwszeństwo przed `--ok-codes`. Krok `--optional`
+   zachowuje kategorię i zwraca 0. Dla INFRA przed startem surowe 0 jest wartością historyczną.
+2. Odczytaj `oom_evidence` (string, enum poniżej). Nie ponawiaj automatycznie awarii na podstawie
+   samego 137 lub brakującego raportu. Przy 137 sprawdź też eskalację timeoutu do SIGKILL.
+3. Sprawdź ustawienia runnera oraz ograniczenia kontenera i jego przodków, w tym `memory.max`.
+   `cgroup` (boolean) mówi, czy guard wybrał systemd-run. `false` nie rozstrzyga o limicie Dockera.
+   `--memory auto` wylicza wartość z MemTotal minus 1 GiB. Bez własnego scope parametru nie
+   stosuje się do kontenera. Brak OOM nie dowodzi braku limitu. `--require-cgroup` nadal
+   wymaga systemd-run, a przy jego braku raportuje INFRA (domyślnie 75).
+   `--infra-exit-code` przyjmuje liczby 1–255 bez zer wiodących. Odrzucamy m.in. 0 i 256,
+   które w Bash zwracają sukces. Błędna konfiguracja kończy się kodem 2 przed startem.
+4. Jeśli zginął guard lub cały kontener, wpis może nie powstać. Sprawdź wynik joba i dane
+   z runtime poza kontenerem. W GitLabie joby z guardem deklarują log na wypadek błędu,
+   ale timeout całego joba może przerwać publikację. Brak danych nie jest sukcesem testu OOM.
 
-`guard.jsonl` ma teraz pola `category` i `cgroup` (`true`/`false`) także bez dodatkowych flag.
-`cgroup=false` oznacza, że runner nie egzekwuje limitu pamięci — to sygnał do zgłoszenia
-infrastrukturalnego, nie do samodzielnego włączania `--require-cgroup`. Flaga `--require-cgroup`
-jest opt-in: przy braku cgroup kończy krok kodem `INFRA` (domyślnie 75, nadpisywalnym przez
-`--infra-exit-code`), zamiast cicho degradować do samego limitu czasu.
+| `oom_evidence` | Interpretacja |
+|---|---|
+| `systemd` | Jednostka polecenia zwróciła Result=oom-kill. |
+| `memory.events` | W trybie bez systemd i z żądaniem pamięci wzrósł oom_kill grupy. |
+| `no_event` | Licznik był stały lub odczytany wynik jednostki nie wskazał OOM. |
+| `unavailable` | Brak wiarygodnej pary odczytów, reset licznika lub niedostępny wynik systemd. |
+| `not_checked` | Bez pomiaru, np. bez --memory, z GUARD_NO_CGROUP=1 lub przed startem. |
+| `exit_137_only` | Kod 137 bez potwierdzenia OOM. Kategoria FAIL niezależnie od deklaracji pamięci. |
+
+`cgroup_dir()` nie przyjmuje argumentów i wypisuje katalog v2 albo zwraca błąd.
+`cgroup_oom_kill_count(dir: string)` wypisuje pojedynczy nieujemny licznik dziesiętny
+(do 18 cyfr, aby zmieścić się w arytmetyce Bash) albo zwraca błąd. `oom_before` i `oom_after`
+są porównywane tylko po dwóch prawidłowych odczytach z tej samej ścieżki `events_dir`.
+`WLB_CGROUP_ROOT` i `WLB_CGROUP_PATH` to istniejące nadpisania testowe (ścieżki tekstowe).
+Przy braku czytelnego mapowania cgroup v2 nie przypisuj zdarzeń z przypadkowej grupy.
+
+**Próba odbiorowa na odizolowanym runnerze.** Bez sekretów i bez privileged, w jednorazowym
+kontenerze z małym, potwierdzonym limitem i bez współbieżnych obciążeń porównaj kontrolny
+sukces, zwykłe zakończenie 137, timeout i rzeczywisty OOM potomka. Zapisz SHA, identyfikator
+joba, źródło dowodu, kod guarda i dostępność artefaktu. Osobno sprawdź utratę całego
+kontenera z obserwatorem poza jobem. Dla kroku obowiązkowego z potwierdzonym OOM oczekuj
+niepowodzenia, braku automatycznego retry i braku uruchomienia publikacji zależnej od sukcesu.
+Same testy ze sztucznym licznikiem nie wystarczą do odebrania tej próby.
 
 Przykład: `osv-scanner` dla `dpkg-status` (około 1000 pakietów Ubuntu) przekraczał 3 GB w niecałą minutę.
 Na runnerze z 7 GB zabijał agenta GitHub Actions („The operation was canceled”, brak artefaktów).
@@ -187,7 +217,7 @@ który sam ponawia pobieranie (`curl --retry-all-errors`) i sprawdza sumy SHA-25
 
 > **Uwaga o nazwie „INFRA-75”:** to **nie** ticket Jira i **nie** nazwa kodu — skrót z planu WP4
 > oznaczający właśnie kategorię `infra` („INFRA” w `ci/ci_failures.py`, ponowienie w
-> `.github/workflows/ci-retry.yml`). Kody 124/137 zwraca `ci/guard.sh` (timeout/OOM), więc nie są
+> `.github/workflows/ci-retry.yml`). Kody 124/137 zwraca `ci/guard.sh` (timeout lub 137 o niejednoznacznej przyczynie), więc nie są
 > identyfikatorem ticketu.
 
 ## cancelled

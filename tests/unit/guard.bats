@@ -44,6 +44,103 @@ last() { tail -1 "$GUARD_LOG_DIR/guard.jsonl"; }
   last | grep -q '"status": "FAIL", "exit_code": 137'
 }
 
+# Izolacja od systemd i liczników komputera uruchamiającego test.
+docker_fixture() {
+  export GUARD_NO_CGROUP=0 WLB_CGROUP_ROOT="$BATS_TEST_TMPDIR/cgroup" WLB_CGROUP_PATH="/job"
+  export EVENTS="$WLB_CGROUP_ROOT$WLB_CGROUP_PATH/memory.events"
+  mkdir -p "$WLB_CGROUP_ROOT$WLB_CGROUP_PATH" "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/systemd-run"
+  cp "$BATS_TEST_TMPDIR/bin/systemd-run" "$BATS_TEST_TMPDIR/bin/sudo"
+  cat >"$BATS_TEST_TMPDIR/bin/emit-events" <<'EOF'
+#!/bin/bash
+if [[ $1 == remove ]]; then
+  rm "$EVENTS"
+else
+  echo "oom_kill $1" >"$EVENTS"
+fi
+exit "$2"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/"*
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+}
+
+@test "137 bez dowodu OOM pozostaje błędem także z --memory" {
+  docker_fixture
+  printf 'oom_kill 4\n' >"$EVENTS"
+  run "$GUARD" --name signal --memory 1G -- bash -c 'kill -9 $$'
+  [ "$status" -eq 137 ]
+  last | grep -q '"category": "FAIL"'
+  last | grep -q '"oom_evidence": "exit_137_only"'
+  rm "$EVENTS"
+  run "$GUARD" --name explicit --memory 1G -- bash -c 'exit 137'
+  [ "$status" -eq 137 ]
+  last | grep -q '"category": "FAIL"'
+  [[ $output != *"Przekroczony limit pamięci"* ]]
+}
+
+@test "wzrost oom_kill blokuje krok obowiązkowy nawet gdy rodzic zwraca 0" {
+  docker_fixture
+  for rc in 0 1 2 137; do
+    printf 'oom_kill 4\n' >"$EVENTS"
+    run "$GUARD" --name docker --memory 1G --ok-codes 0,1 -- \
+      emit-events 5 "$rc"
+    [ "$status" -ne 0 ]
+    last | jq -e --argjson rc "$rc" '.status == "OOM" and .exit_code == $rc'
+    last | grep -q '"category": "OOM", "cgroup": false'
+    last | grep -q '"oom_evidence": "memory.events"'
+    last | jq -e --argjson rc "$status" '.guard_exit_code == $rc'
+  done
+}
+
+@test "opcjonalny OOM pozostaje w logu, ale guard zwraca 0" {
+  docker_fixture
+  echo 'oom_kill 0' >"$EVENTS"
+  run "$GUARD" --name soft --optional --memory 1G -- emit-events 1 2
+  [ "$status" -eq 0 ]
+  last | grep -q '"optional": true, "category": "OOM"'
+  last | grep -q '"guard_exit_code": 0'
+}
+
+@test "niepełne lub błędne próbki nie tworzą przyrostu od zera" {
+  docker_fixture
+  for bad in missing 'oom 4' 'oom_kill invalid' 'oom_kill 7 extra' 'oom_kill -1' $'oom_kill 2\noom_kill 4'; do
+    if [[ $bad == missing ]]; then rm -f "$EVENTS"; else echo "$bad" >"$EVENTS"; fi
+    run "$GUARD" --name bad --memory 1G -- emit-events 9 3
+    [ "$status" -eq 3 ]
+    last | grep -q '"status": "FAIL"'
+    last | grep -q '"oom_evidence": "unavailable"'
+  done
+}
+
+@test "brak drugiej próbki lub reset licznika oznacza brak danych" {
+  docker_fixture
+  for action in remove 1; do
+    echo 'oom_kill 5' >"$EVENTS"
+    run "$GUARD" --name reset --memory 1G -- emit-events "$action" 0
+    [ "$status" -eq 0 ]
+    last | grep -q '"oom_evidence": "unavailable"'
+  done
+}
+
+@test "osobna jednostka systemd nie dziedziczy OOM z grupy wywołującej" {
+  docker_fixture
+  cat >"$BATS_TEST_TMPDIR/bin/systemd-run" <<'EOF'
+#!/bin/bash
+while (($#)) && [[ $1 != timeout && $1 != true ]]; do shift; done
+exec "$@"
+EOF
+  printf '#!/bin/sh\necho success\n' >"$BATS_TEST_TMPDIR/bin/systemctl"
+  chmod +x "$BATS_TEST_TMPDIR/bin/systemctl"
+  echo 'oom_kill 0' >"$EVENTS"
+  run "$GUARD" --name scoped --memory 1G -- emit-events 1 0
+  [ "$status" -eq 0 ]
+  last | grep -q '"category": "OK", "cgroup": true'
+  printf '#!/bin/sh\necho oom-kill\n' >"$BATS_TEST_TMPDIR/bin/systemctl"
+  run "$GUARD" --name scoped --memory 1G -- true
+  [ "$status" -ne 0 ]
+  last | grep -q '"oom_evidence": "systemd"'
+}
+
 @test "adnotacje GitHub w CI" {
   GITHUB_ACTIONS=true run "$GUARD" --name ci-krok -- false
   [[ $output == *"::error title=FAIL%3A ci-krok::Kod wyjścia 1"* ]]
@@ -59,7 +156,7 @@ last() { tail -1 "$GUARD_LOG_DIR/guard.jsonl"; }
     chmod +x '$BATS_TEST_TMPDIR/nosystemd/'*
     '$GUARD' --name bez-cgroup --memory 1G -- true"
   [ "$status" -eq 0 ]
-  [[ $output == *"bez limitu pamięci"* ]]
+  [[ $output == *"bez własnego limitu pamięci"* ]]
   last | grep -q '"category": "OK"'
   last | grep -q '"cgroup": false'
 }
@@ -90,10 +187,21 @@ last() { tail -1 "$GUARD_LOG_DIR/guard.jsonl"; }
   last | grep -q '"status": "INFRA"'
 }
 
-@test "--infra-exit-code musi być liczbą" {
-  run "$GUARD" --name x --infra-exit-code abc -- true
-  [ "$status" -eq 2 ]
-  [[ $output == *"--infra-exit-code musi być liczbą"* ]]
+@test "--infra-exit-code odrzuca zera, liczby poza zakresem oraz błędny format" {
+  for code in abc 0 00 08 256 512 -1; do
+    run "$GUARD" --name x --require-cgroup --infra-exit-code "$code" -- true
+    [ "$status" -eq 2 ]
+    [[ $output == *"--infra-exit-code musi być liczbą"* ]]
+  done
+}
+
+@test "INFRA zapisuje rzeczywisty wynik także dla --optional" {
+  run "$GUARD" --name required --require-cgroup --infra-exit-code 255 -- true
+  [ "$status" -eq 255 ]
+  last | jq -e '.category == "INFRA" and .guard_exit_code == 255'
+  run "$GUARD" --name soft --require-cgroup --optional -- true
+  [ "$status" -eq 0 ]
+  last | jq -e '.category == "INFRA" and .guard_exit_code == 0'
 }
 
 @test "--require-cgroup z dostępnym cgroup: OK i cgroup=true (skip bez cgroup)" {
