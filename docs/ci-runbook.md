@@ -145,10 +145,18 @@ Takich testów nie kwarantannujemy (patrz #349, kategorie `tier:security|complia
    Dopiero potem podnoś limit albo przenoś krok na większy runner.
 
 `guard.jsonl` ma teraz pola `category` i `cgroup` (`true`/`false`) także bez dodatkowych flag.
-`cgroup=false` oznacza, że runner nie egzekwuje limitu pamięci — to sygnał do zgłoszenia
-infrastrukturalnego, nie do samodzielnego włączania `--require-cgroup`. Flaga `--require-cgroup`
-jest opt-in: przy braku cgroup kończy krok kodem `INFRA` (domyślnie 75, nadpisywalnym przez
-`--infra-exit-code`), zamiast cicho degradować do samego limitu czasu.
+`cgroup=false` **nie zawsze** oznacza brak limitu: na Dockerze limit joba może być egzekwowany przez
+kontener, a guard rozpoznaje OOM po `exit 137` (gdy jest `--memory`) i/lub `oom_kill` w
+`memory.events`. Dopiero brak obu sygnałów oznacza, że runner nie egzekwuje pamięci — to sygnał do
+zgłoszenia infrastrukturalnego, nie do samodzielnego włączania `--require-cgroup`. Flaga
+`--require-cgroup` jest opt-in: przy braku cgroup kończy krok kodem `INFRA` (domyślnie 75,
+nadpisywalnym przez `--infra-exit-code`), zamiast cicho degradować do samego limitu czasu.
+
+Na GitLab runnerze **Docker** limit pamięci joba egzekwuje kontener (np. 14 GiB). Przekroczenie
+kończy się `exit 137`/OOM-kill kontenera, a nie runnera; `guard.sh` nie downgraduje wtedy 137 do
+`FAIL`, jeśli krok ma zadeklarowane `--memory`, i dodatkowo czyta `oom_kill` z `memory.events`
+własnego cgroup v2 (czytelne bez `privileged`). `--require-cgroup` nie jest potrzebny, gdy Docker
+egzekwuje limit — pozostaje opt-in dla runnerów bez kontenerowego limitu pamięci.
 
 Przykład: `osv-scanner` dla `dpkg-status` (około 1000 pakietów Ubuntu) przekraczał 3 GB w niecałą minutę.
 Na runnerze z 7 GB zabijał agenta GitHub Actions („The operation was canceled”, brak artefaktów).

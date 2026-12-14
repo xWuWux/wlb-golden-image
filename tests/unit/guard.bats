@@ -44,6 +44,43 @@ last() { tail -1 "$GUARD_LOG_DIR/guard.jsonl"; }
   last | grep -q '"status": "FAIL", "exit_code": 137'
 }
 
+@test "SIGKILL z --memory bez systemd to OOM (Docker), nie FAIL" {
+  printf '#!/bin/sh\nkill -9 $$\n' >"$BATS_TEST_TMPDIR/sigkill.sh"
+  chmod +x "$BATS_TEST_TMPDIR/sigkill.sh"
+  GUARD_NO_CGROUP=0 PATH="$BATS_TEST_TMPDIR/nosystemd:$PATH" run bash -c "
+    mkdir -p '$BATS_TEST_TMPDIR/nosystemd'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/systemd-run'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/sudo'
+    chmod +x '$BATS_TEST_TMPDIR/nosystemd/'*
+    '$GUARD' --name docker-oom --memory 1G -- '$BATS_TEST_TMPDIR/sigkill.sh'"
+  [ "$status" -eq 137 ]
+  last | grep -q '"status": "OOM"'
+  last | grep -q '"category": "OOM"'
+  last | grep -q '"cgroup": false'
+}
+
+@test "cgroup v2 memory.events: oom_kill rośnie -> OOM" {
+  export WLB_CGROUP_ROOT="$BATS_TEST_TMPDIR/cgroup"
+  export WLB_CGROUP_PATH="/test"
+  mkdir -p "$WLB_CGROUP_ROOT$WLB_CGROUP_PATH"
+  printf 'oom_kill 0\n' >"$WLB_CGROUP_ROOT$WLB_CGROUP_PATH/memory.events"
+  cat >"$BATS_TEST_TMPDIR/cg-oom.sh" <<EOF
+#!/bin/sh
+printf 'oom_kill 1\n' >"$WLB_CGROUP_ROOT$WLB_CGROUP_PATH/memory.events"
+exit 1
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/cg-oom.sh"
+  GUARD_NO_CGROUP=0 PATH="$BATS_TEST_TMPDIR/nosystemd:$PATH" run bash -c "
+    mkdir -p '$BATS_TEST_TMPDIR/nosystemd'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/systemd-run'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/sudo'
+    chmod +x '$BATS_TEST_TMPDIR/nosystemd/'*
+    '$GUARD' --name cg-oom --memory 1G -- '$BATS_TEST_TMPDIR/cg-oom.sh'"
+  [ "$status" -eq 1 ]
+  last | grep -q '"status": "OOM"'
+  last | grep -q '"category": "OOM"'
+}
+
 @test "adnotacje GitHub w CI" {
   GITHUB_ACTIONS=true run "$GUARD" --name ci-krok -- false
   [[ $output == *"::error title=FAIL%3A ci-krok::Kod wyjścia 1"* ]]

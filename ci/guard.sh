@@ -75,6 +75,25 @@ annotate() { # annotate POZIOM TYTUŁ TREŚĆ — adnotacja GitHub (lokalnie: st
   fi
 }
 
+cgroup_dir() { # własny cgroup v2 (root + ścieżka z /proc/self/cgroup); WLB_CGROUP_* do testów
+  local root=${WLB_CGROUP_ROOT:-/sys/fs/cgroup}
+  local rel=${WLB_CGROUP_PATH:-}
+  if [[ -z $rel ]]; then
+    rel=$(awk -F: '$1 == "0" {print $3; exit}' /proc/self/cgroup 2>/dev/null || true)
+  fi
+  printf '%s%s' "$root" "$rel"
+}
+
+cgroup_oom_kill_count() { # licznik oom_kill z memory.events; brak pliku = 0
+  local dir
+  dir=$(cgroup_dir)
+  [[ -r $dir/memory.events ]] || {
+    echo 0
+    return 0
+  }
+  awk '$1 == "oom_kill" {print $2; found=1} END {if (!found) print 0}' "$dir/memory.events"
+}
+
 # Limit pamięci: cgroup przez systemd-run (użytkownika albo przez sudo, jak na runnerach GitHub).
 # Jednostka ma nazwę, żeby po zakończeniu odczytać jej wynik: OOM rozpoznajemy po Result=oom-kill,
 # bo po zabiciu procesu systemd dobija resztę SIGTERM i kod wyjścia bywa 143, a nie 137.
@@ -106,6 +125,11 @@ if [[ $REQUIRE_CGROUP == 1 && $cgroup != 1 ]]; then
   exit "$INFRA_EXIT_CODE"
 fi
 
+oom_before=0
+if [[ -n $MEMORY && ${GUARD_NO_CGROUP:-0} != 1 ]]; then
+  oom_before=$(cgroup_oom_kill_count)
+fi
+
 start=$(date +%s)
 "${limiter[@]}" timeout --kill-after=30s "$TIMEOUT" "$@"
 code=$?
@@ -117,7 +141,14 @@ case $code in
   *) status=FAIL ;;
 esac
 [[ ",$OK_CODES," == *",$code,"* ]] && status=OK
-[[ $status == OOM && -z ${limiter[*]} ]] && status=FAIL # bez cgroup SIGKILL nie oznacza OOM
+# Docker job ma limit pamięci na kontenerze: OOM-kill kontenera = exit 137, bez systemd-run.
+# Bez zadeklarowanego --memory 137 nadal nie jest dowodem OOM (może to być zwykły SIGKILL).
+[[ $status == OOM && -z ${limiter[*]} && -z $MEMORY ]] && status=FAIL
+# Gdy nie ma limitera systemd, własny cgroup v2 (kontener) nadal może raportować oom_kill.
+if [[ -n $MEMORY && ${GUARD_NO_CGROUP:-0} != 1 ]]; then
+  oom_after=$(cgroup_oom_kill_count)
+  ((oom_after > oom_before)) && status=OOM
+fi
 if ((${#ctl[@]})); then
   result=$("${ctl[@]}" show -p Result --value "$unit.scope" 2>/dev/null)
   "${ctl[@]}" reset-failed "$unit.scope" 2>/dev/null

@@ -17,10 +17,11 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 - **Narzędzia CI:** `ci/install-tools.sh <grupy>` pobiera **przypięte wersje** do `.tools/`
   (sha256; ponawianie). Grupy — patrz tabela niżej.
 - **Strażnik:** każdy ciężki krok biegnie pod `ci/guard.sh --name … --timeout … --memory auto -- <cmd>`
-  (limit czasu + pamięci; OOM/cgroup przez `systemd-run`, **degraduje do samego limitu czasu bez systemd**,
-  np. w kontenerze). `guard.jsonl` raportuje `category` i `cgroup=true/false`. `--require-cgroup`
-  jest opt-in (brak cgroup = `INFRA`, domyślnie kod 75); **nie jest jeszcze włączony w etapie 5** —
-  najpierw trzeba potwierdzić, że runnery `ipcmc-cortex-*` mają działający `systemd-run`/cgroup.
+  (limit czasu + pamięci; OOM/cgroup przez `systemd-run`). Na runnerze **Docker** limit pamięci joba
+  egzekwuje kontener: OOM = `exit 137`/OOM-kill kontenera, a guard czyta też `oom_kill` z
+  `memory.events` własnego cgroup v2. `guard.jsonl` raportuje `category` i `cgroup=true/false`.
+  `--require-cgroup` jest opt-in (brak cgroup = `INFRA`, domyślnie kod 75) i **nie jest potrzebny**
+  na Dockerze, który egzekwuje limit; nie jest jeszcze włączony w etapie 5.
 - **Shim platformy:** `ci/common.sh` rozpoznaje GitHub/GitLab/lokalnie (`ci_platform`), ujednolica bazę
   diffu, sekcje logu, adnotacje.
 - **Sieć:** egres HTTPS do pobrania narzędzi (`github.com`, PyPI) i — w etapie 0 — źródeł komponentów.
