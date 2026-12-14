@@ -60,6 +60,65 @@ last() { tail -1 "$GUARD_LOG_DIR/guard.jsonl"; }
     '$GUARD' --name bez-cgroup --memory 1G -- true"
   [ "$status" -eq 0 ]
   [[ $output == *"bez limitu pamięci"* ]]
+  last | grep -q '"category": "OK"'
+  last | grep -q '"cgroup": false'
+}
+
+@test "--require-cgroup bez systemd: INFRA 75, nie cichy fallback" {
+  GUARD_NO_CGROUP=0 PATH="$BATS_TEST_TMPDIR/nosystemd:$PATH" run bash -c "
+    mkdir -p '$BATS_TEST_TMPDIR/nosystemd'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/systemd-run'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/sudo'
+    chmod +x '$BATS_TEST_TMPDIR/nosystemd/'*
+    '$GUARD' --name require-cg --memory 1G --require-cgroup -- true"
+  [ "$status" -eq 75 ]
+  [[ $output == *"INFRA: require-cg"* ]]
+  last | grep -q '"status": "INFRA"'
+  last | grep -q '"category": "INFRA"'
+  last | grep -q '"cgroup": false'
+  last | grep -q '"infra": true'
+}
+
+@test "--infra-exit-code nadpisuje kod INFRA" {
+  GUARD_NO_CGROUP=0 PATH="$BATS_TEST_TMPDIR/nosystemd:$PATH" run bash -c "
+    mkdir -p '$BATS_TEST_TMPDIR/nosystemd'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/systemd-run'
+    printf '#!/bin/sh\nexit 1\n' > '$BATS_TEST_TMPDIR/nosystemd/sudo'
+    chmod +x '$BATS_TEST_TMPDIR/nosystemd/'*
+    '$GUARD' --name require-cg --memory 1G --require-cgroup --infra-exit-code 76 -- true"
+  [ "$status" -eq 76 ]
+  last | grep -q '"status": "INFRA"'
+}
+
+@test "--infra-exit-code musi być liczbą" {
+  run "$GUARD" --name x --infra-exit-code abc -- true
+  [ "$status" -eq 2 ]
+  [[ $output == *"--infra-exit-code musi być liczbą"* ]]
+}
+
+@test "--require-cgroup z dostępnym cgroup: OK i cgroup=true (skip bez cgroup)" {
+  command -v systemd-run >/dev/null || skip "brak systemd-run"
+  systemd-run --user --scope -q -p MemoryMax=64M true 2>/dev/null || skip "brak cgroup użytkownika"
+
+  GUARD_NO_CGROUP=0 run "$GUARD" --name require-ok --memory 64M --require-cgroup -- true
+  [ "$status" -eq 0 ]
+  last | grep -q '"status": "OK"'
+  last | grep -q '"category": "OK"'
+  last | grep -q '"cgroup": true'
+  last | grep -q '"infra": false'
+}
+
+@test "realny OOM: cgroup zabija proces i wpis OOM (skip bez cgroup)" {
+  command -v systemd-run >/dev/null || skip "brak systemd-run"
+  systemd-run --user --scope -q -p MemoryMax=64M true 2>/dev/null || skip "brak cgroup użytkownika"
+  command -v python3 >/dev/null || skip "brak python3"
+
+  GUARD_NO_CGROUP=0 run "$GUARD" --name real-oom --memory 64M --timeout 10s -- \
+    python3 -c 'x=bytearray(512*1024*1024)'
+  [ "$status" -ne 0 ]
+  last | grep -q '"status": "OOM"'
+  last | grep -q '"category": "OOM"'
+  last | grep -q '"cgroup": true'
 }
 
 @test "błędne wywołanie" {

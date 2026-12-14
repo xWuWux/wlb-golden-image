@@ -144,6 +144,12 @@ Takich testów nie kwarantannujemy (patrz #349, kategorie `tier:security|complia
 3. Najpierw zmniejsz zużycie (dziel dane na mniejsze porcje, pomijaj niepotrzebne wejście).
    Dopiero potem podnoś limit albo przenoś krok na większy runner.
 
+`guard.jsonl` ma teraz pola `category` i `cgroup` (`true`/`false`) także bez dodatkowych flag.
+`cgroup=false` oznacza, że runner nie egzekwuje limitu pamięci — to sygnał do zgłoszenia
+infrastrukturalnego, nie do samodzielnego włączania `--require-cgroup`. Flaga `--require-cgroup`
+jest opt-in: przy braku cgroup kończy krok kodem `INFRA` (domyślnie 75, nadpisywalnym przez
+`--infra-exit-code`), zamiast cicho degradować do samego limitu czasu.
+
 Przykład: `osv-scanner` dla `dpkg-status` (około 1000 pakietów Ubuntu) przekraczał 3 GB w niecałą minutę.
 Na runnerze z 7 GB zabijał agenta GitHub Actions („The operation was canceled”, brak artefaktów).
 Bisekcja wskazała jeden pakiet źródłowy, `linux` (jądro, około 4000 rekordów podatności), zgłoszony jako
