@@ -16,11 +16,11 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
   w kontenerze **`ubuntu:26.04`** (dla `kcov`).
 - **Narzędzia CI:** `ci/install-tools.sh <grupy>` pobiera **przypięte wersje** do `.tools/`
   (sha256; ponawianie). Grupy — patrz tabela niżej.
-- **Strażnik:** każdy ciężki krok biegnie pod `ci/guard.sh --name … --timeout … --memory auto -- <cmd>`
-  (limit czasu + pamięci; OOM/cgroup przez `systemd-run`, **degraduje do samego limitu czasu bez systemd**,
-  np. w kontenerze). `guard.jsonl` raportuje `category` i `cgroup=true/false`. `--require-cgroup`
-  jest opt-in (brak cgroup = `INFRA`, domyślnie kod 75); **nie jest jeszcze włączony w etapie 5** —
-  najpierw trzeba potwierdzić, że runnery `ipcmc-cortex-*` mają działający `systemd-run`/cgroup.
+- **Strażnik** uruchamia wybrane kroki przez `ci/guard.sh --name … --timeout … --memory auto -- <cmd>`.
+  `cgroup=true` oznacza wybór systemd-run. Docker może osobno ograniczać cały job.
+  OOM wymaga wyniku jednostki albo wzrostu `oom_kill` w obserwowanej grupie. Samo 137 daje FAIL.
+  Krok obowiązkowy z OOM zwraca błąd także przy kodzie 0 rodzica. `--require-cgroup` pozostaje opt-in.
+  [Kontrakt guard.jsonl i próba odbiorowa](../ci-runbook.md#oom) opisują też utratę kontenera.
 - **Shim platformy:** `ci/common.sh` rozpoznaje GitHub/GitLab/lokalnie (`ci_platform`), ujednolica bazę
   diffu, sekcje logu, adnotacje.
 - **Sieć:** egres HTTPS do pobrania narzędzi (`github.com`, PyPI) i — w etapie 0 — źródeł komponentów.
