@@ -88,6 +88,8 @@ def pipeline() -> dict:
             f'cp -a output build/artifacts "{HANDOFF}/" && printf "%s\\n" "$IMAGE_DATE" > "{HANDOFF}/image_date"',
             f'du -sh "{HANDOFF}"',
         ],
+        # Tylko porażka. Udana baza nie przekazuje swojego guard.jsonl do integracji.
+        "artifacts": {"when": "on_failure", "expire_in": "7 days", "paths": ["build/ci-logs/guard.jsonl"]},
     }
     for flavor in flavors():
         doc[f"integration:{flavor}"] = {
