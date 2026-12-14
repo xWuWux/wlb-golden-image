@@ -11,6 +11,11 @@ migawkę online (`sqlite3 .backup`) do katalogu, który wchodzi do snapshotu jak
   `PRAGMA integrity_check`, atomowy `mv`, rotacja. Nie failuje, gdy bazy jeszcze nie ma (przed
   pierwszym logowaniem); failuje, gdy kopia nie przejdzie `integrity_check` (nie rotuje wtedy dobrych
   kopii).
+- **Blokada SQLite (#288):** `.backup` dostaje `busy_timeout` (`BUSY_TIMEOUT_MS`, domyślnie 30 s).
+  Gdy mimo to wystąpi `database is locked`, skrypt ponawia **tylko ten błąd** maksymalnie
+  `RETRIES` razy (domyślnie 3), z przerwą `RETRY_DELAY` s (domyślnie 1 s). Inne błędy, np.
+  uszkodzona baza, kończą się natychmiast — retry nie może ukryć realnej awarii. Dzięki temu
+  kopia na żądanie tuż po restarcie huba nie przerywa DR z powodu chwilowej blokady.
 - **Usługa/timer:** `wlb-hub-db-backup.service` (oneshot) + `wlb-hub-db-backup.timer`
   (`OnBootSec=5min`, `OnCalendar=hourly`, `Persistent=true`).
 - **Kopie:** `/workspace/.wlb-hub/backup/jupyterhub-<UTC>.sqlite`, prawa `0600` root, rotacja do
@@ -33,6 +38,10 @@ journalctl -t wlb-hub-db-backup -n 20             # log ostatnich przebiegów (�
 ```bash
 systemctl start wlb-hub-db-backup.service
 ```
+
+Jeśli hub właśnie się restartuje, `.backup` może chwilowo trafić na blokadę SQLite. Skrypt czeka
+`BUSY_TIMEOUT_MS` i ponawia wyłącznie `database is locked` (patrz „Jak to działa”); nie trzeba
+ręcznie restartować usługi przy pierwszym takim błędzie.
 
 ## Odtworzenie bazy z kopii
 
