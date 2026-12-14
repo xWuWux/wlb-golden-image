@@ -9,7 +9,8 @@ RELEASE_SCRIPT="$REPO_ROOT/ci/gitlab_release.sh"
 setup() {
   setup_sandbox
   export WLB_CURL="$STUBS/curl"
-  export GITLAB_RELEASE_TOKEN="test-token"
+  export CI_JOB_TOKEN="test-token"
+  unset GITLAB_RELEASE_TOKEN
   export CI_API_V4_URL="http://gitlab.test/api/v4"
   export CI_PROJECT_ID="62"
   export MOCK_DIR="$BATS_TEST_TMPDIR/api"

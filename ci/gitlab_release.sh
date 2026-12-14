@@ -4,7 +4,7 @@
 #   ci/gitlab_release.sh [TAG] [KATALOG_WYDANIA]
 #
 # TAG domyślnie z CI_COMMIT_TAG; katalog domyślnie build/release (wynik ci/release.sh).
-# Wymaga: GITLAB_RELEASE_TOKEN (project access token, scope api), CI_API_V4_URL, CI_PROJECT_ID.
+# Wymaga: CI_JOB_TOKEN (job token własnego projektu; nagłówek JOB-TOKEN), CI_API_V4_URL, CI_PROJECT_ID.
 # WLB_RELEASE_DRY_RUN=1 — tylko walidacja pakietu i plan, bez GET/write do API.
 #
 # Idempotencja:
@@ -31,7 +31,7 @@ RELEASE_DIR=${2:-${WLB_RELEASE_DIR:-build/release}}
 [[ -s $RELEASE_DIR/SHA256SUMS ]] || die "brak SHA256SUMS w $RELEASE_DIR"
 [[ -n ${CI_API_V4_URL:-} ]] || die "brak CI_API_V4_URL"
 [[ -n ${CI_PROJECT_ID:-} ]] || die "brak CI_PROJECT_ID"
-[[ -n ${GITLAB_RELEASE_TOKEN:-} ]] || die "brak GITLAB_RELEASE_TOKEN (scope api, protected+masked)"
+[[ -n ${CI_JOB_TOKEN:-} ]] || die "brak CI_JOB_TOKEN (job token własnego projektu)"
 
 API=${CI_API_V4_URL%/}
 PROJECT=$CI_PROJECT_ID
@@ -46,7 +46,7 @@ http_get() { # http_get URL PLIK — kod HTTP; ciało w PLIK
   local url=$1 out=$2 code
   code=$("$CURL" -sS -L -o "$out" -w '%{http_code}' \
     --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-    --header "PRIVATE-TOKEN: $GITLAB_RELEASE_TOKEN" "$url") ||
+    --header "JOB-TOKEN: $CI_JOB_TOKEN" "$url") ||
     die "curl GET $url"
   printf '%s' "$code"
 }
@@ -55,7 +55,7 @@ http_write() { # http_write METODA URL [DANE] [PLIK_DO_UPLOADU] — kod HTTP
   local method=$1 url=$2 data=${3:-} upload=${4:-} code
   local args=(-sS -o "$TMP/response.out" -w '%{http_code}' -X "$method"
     --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME"
-    --header "PRIVATE-TOKEN: $GITLAB_RELEASE_TOKEN")
+    --header "JOB-TOKEN: $CI_JOB_TOKEN")
   [[ -n $data ]] && args+=(--header "Content-Type: application/json" --data "$data")
   [[ -n $upload ]] && args+=(--upload-file "$upload")
   code=$("$CURL" "${args[@]}" "$url") || die "curl $method $url"
