@@ -93,7 +93,10 @@ def diagnose(gh: GitHub, run: dict, jobs: list[dict]) -> list[dict]:
             failed_step = next(
                 (s["name"] for s in job.get("steps") or [] if s.get("conclusion") in ("failure", "cancelled")), "—"
             )
-            rows.append({"job": job["name"], "category": category, "step": failed_step, "url": job.get("html_url")})
+            row = {"job": job["name"], "category": category, "step": failed_step, "url": job.get("html_url")}
+            if "pipeline_id" in job:
+                row["pipeline_id"] = job["pipeline_id"]
+            rows.append(row)
     return rows
 
 
@@ -101,6 +104,8 @@ def should_retry(gh: GitHub, run: dict, rows: list[dict]) -> tuple[bool, str]:
     if not rows:
         return False, "brak nieudanych jobów"
     if run.get("run_attempt", 1) >= 2:
+        return False, "przebieg był już ponawiany — dalej ręcznie według runbooka"
+    if hasattr(gh, "is_retried") and gh.is_retried(run["id"]):
         return False, "przebieg był już ponawiany — dalej ręcznie według runbooka"
     if run.get("conclusion") == "cancelled":
         return False, "przebieg anulowany"
@@ -166,7 +171,13 @@ def main(argv=None, gh: GitHub | GitLab | None = None) -> int:
         provider = GitHub(args.repo, os.environ.get("GITHUB_TOKEN"))
 
     run = provider.run(run_id)
-    rows = diagnose(provider, run, provider.jobs(run_id, run.get("run_attempt", 1)))
+    attempt = run.get("run_attempt", 1)
+    raw_jobs = (
+        provider.jobs_with_bridges(run_id, attempt)
+        if hasattr(provider, "jobs_with_bridges")
+        else provider.jobs(run_id, attempt)
+    )
+    rows = diagnose(provider, run, raw_jobs)
     decision = should_retry(provider, run, rows) if args.command == "retry" else None
     text = report(run, rows, decision)
     print(text)
@@ -175,7 +186,9 @@ def main(argv=None, gh: GitHub | GitLab | None = None) -> int:
             f.write(text)
     if decision and decision[0]:
         if platform == "gitlab":
-            provider.retry_failed(run_id)
+            target_ids = list(dict.fromkeys(r.get("pipeline_id") or run_id for r in rows))
+            for pid in target_ids:
+                provider.retry_failed(pid)
         else:
             provider.fetch(
                 f"{API}/repos/{args.repo}/actions/runs/{run_id}/rerun-failed-jobs",

@@ -249,3 +249,170 @@ def test_history_does_not_duplicate_pipeline_get():
     history = gl.GitLab("https://tanuki/api/v4", "62", "tok", fetch).history("62", 2)
     assert history[0]["run"]["id"] == 9232
     assert not any(url.endswith("/pipelines/9232") for url in calls)
+
+
+def test_is_retried_detects_duplicate_name_without_retried_key():
+    def fetch(url, token, data=None, headers=None):
+        if "pipelines/100/jobs?include_retried=true" in url:
+            return [
+                {"id": 1, "name": "lint", "status": "success"},
+                {"id": 2, "name": "unit", "status": "failed"},
+            ]
+        if "pipelines/100/bridges" in url:
+            return []
+        if "pipelines/101/jobs?include_retried=true" in url:
+            # Tanuki 19.6.1 nie zwraca klucza "retried" — sygnałem jest duplikat nazwy.
+            return [
+                {"id": 10, "name": "unit", "status": "failed"},
+                {"id": 11, "name": "unit", "status": "failed"},
+            ]
+        raise AssertionError(url)
+
+    gitlab = gl.GitLab("https://tanuki/api/v4", "62", "tok", fetch)
+    assert gitlab.is_retried(100) is False
+    assert gitlab.is_retried(101) is True
+
+
+def test_jobs_with_bridges_and_child_is_retried():
+    def fetch(url, token, data=None, headers=None):
+        if "pipelines/10017/jobs?per_page=100" in url:
+            return [{"id": 1, "name": "lint", "status": "success"}]
+        if "pipelines/10017/bridges" in url:
+            return [
+                {"id": 2, "name": "etap-5", "status": "failed", "downstream_pipeline": {"id": 10018}},
+                {"id": 3, "name": "broken-bridge", "status": "failed", "failure_reason": "api_failure"},
+            ]
+        if "pipelines/10018/jobs?per_page=100" in url:
+            return [{"id": 20, "name": "build-base", "status": "failed", "failure_reason": "runner_system_failure"}]
+        if "pipelines/10018/bridges" in url:
+            return []
+        if "pipelines/10017/jobs?include_retried=true" in url:
+            return [{"id": 1, "name": "lint", "status": "success"}]
+        if "pipelines/10018/jobs?include_retried=true" in url:
+            return [
+                {"id": 20, "name": "build-base", "status": "failed"},
+                {"id": 21, "name": "build-base", "status": "failed"},
+            ]
+        raise AssertionError(url)
+
+    gitlab = gl.GitLab("https://tanuki/api/v4", "62", "tok", fetch)
+    jobs = gitlab.jobs_with_bridges(10017)
+    assert [(j["name"], j["pipeline_id"]) for j in jobs] == [
+        ("lint", 10017),
+        ("build-base", 10018),
+        ("broken-bridge", 10017),
+    ]
+    assert gitlab.is_retried(10017) is True
+
+
+@pytest.mark.parametrize(
+    "raw_jsonl, expected_titles",
+    [
+        (
+            '{"name": "5. Integracja", "category": "INFRA", "optional": false, "exit_code": 0, "infra": true}\n',
+            ["INFRA: 5. Integracja"],
+        ),
+        (
+            '{"name": "step1", "category": "OOM", "optional": false, "exit_code": 137}\n'
+            '{"name": "opt", "category": "INFRA", "optional": true, "exit_code": 0}\n',
+            ["OOM: step1"],
+        ),
+        (
+            '{"name": "step1", "category": "TIMEOUT", "optional": false, "exit_code": 124}\n',
+            ["TIMEOUT: step1"],
+        ),
+        (
+            '{"name": "step1", "category": "FAIL", "optional": false, "exit_code": 1}\n'
+            '{"name": "opt", "category": "INFRA", "optional": true, "exit_code": 0}\n',
+            [],
+        ),
+        ('{"name": "step1", "category": "OK", "optional": false, "exit_code": 0}\n', []),
+        ("{uszkodzony json\n", []),
+        (None, []),
+    ],
+)
+def test_guard_jsonl_to_annotations_is_fail_closed(raw_jsonl, expected_titles):
+    anns = gl.guard_jsonl_to_annotations(raw_jsonl)
+    assert [a["title"] for a in anns] == expected_titles
+
+
+def test_gitlab_annotations_reads_guard_jsonl_only_for_script_failure():
+    seen = []
+
+    def fetch_text(url, token, headers=None):
+        seen.append(url)
+        return '{"name": "3. Security", "category": "INFRA", "optional": false, "exit_code": 0, "infra": true}\n'
+
+    gitlab = gl.GitLab("https://tanuki/api/v4", "62", "tok", fetch=lambda *a, **k: {}, fetch_text=fetch_text)
+    script_job = {"id": 99, "conclusion": "failure", "allow_failure": False, "failure_reason": "script_failure"}
+    assert [a["title"] for a in gitlab.annotations(script_job)] == ["INFRA: 3. Security"]
+    assert seen == ["https://tanuki/api/v4/projects/62/jobs/99/artifacts/build/ci-logs/guard.jsonl"]
+
+    # Dla runner_system_failure i success nie pobieramy artefaktu.
+    assert gitlab.annotations({"id": 100, "conclusion": "failure", "failure_reason": "runner_system_failure"}) == []
+    assert gitlab.annotations({"id": 101, "conclusion": "success", "failure_reason": None}) == []
+    assert len(seen) == 1
+
+
+def test_http_text_rejects_non_http():
+    with pytest.raises(ValueError, match="http"):
+        gl.http_text("file:///etc/passwd", None)
+
+
+def test_http_text_handles_200_404_500_and_get_text_wraps_errors(monkeypatch):
+    import io
+    import urllib.error
+
+    class FakeResp:
+        def __init__(self, payload: bytes):
+            self._payload = payload
+
+        def read(self) -> bytes:
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    seen = []
+
+    def fake_urlopen(req, timeout=60):
+        seen.append((req.full_url, dict(req.header_items())))
+        if "missing" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+        if "boom" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 500, "Server Error", {}, io.BytesIO(b""))
+        return FakeResp(b'{"category": "INFRA"}\n')
+
+    monkeypatch.setattr(gl.urllib.request, "urlopen", fake_urlopen)
+    assert gl.http_text("https://tanuki/ok", "tok") == '{"category": "INFRA"}\n'
+    assert gl.http_text("https://tanuki/missing", "tok") is None
+    with pytest.raises(urllib.error.HTTPError):
+        gl.http_text("https://tanuki/boom", "tok")
+
+    gitlab = gl.GitLab("https://tanuki/api/v4", "62", "tok")
+    with pytest.raises(gl.GitLabError, match="GitLab API"):
+        gitlab.get_text("jobs/1/artifacts/boom")
+
+
+def test_guard_jsonl_and_bridge_cycle_edge_cases():
+    # infra=true bez pola category nadal działa fail-closed
+    assert [a["title"] for a in gl.guard_jsonl_to_annotations('\n{"name":"g","infra":true}\n')] == ["INFRA: g"]
+    # lista JSON zamiast słownika -> fail-closed
+    assert gl.guard_jsonl_to_annotations("[1, 2]\n") == []
+
+    # Cykl w bridges nie zapętla jobs_with_bridges ani is_retried
+    def fetch(url, token, data=None, headers=None):
+        if "pipelines/10/jobs?per_page=100" in url:
+            return [{"id": 1, "name": "a", "status": "success"}]
+        if "pipelines/10/bridges" in url:
+            return [{"id": 2, "name": "child", "status": "failed", "downstream_pipeline": {"id": 10}}]
+        if "pipelines/10/jobs?include_retried=true" in url:
+            return [{"id": 1, "name": "a", "status": "success"}]
+        raise AssertionError(url)
+
+    gitlab = gl.GitLab("https://tanuki/api/v4", "62", "tok", fetch)
+    assert len(gitlab.jobs_with_bridges(10)) == 1
+    assert gitlab.is_retried(10) is False
