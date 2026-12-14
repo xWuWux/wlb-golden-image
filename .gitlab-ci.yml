@@ -102,6 +102,11 @@ net-preflight:
     - ci/net-preflight.sh
 
 lint:
+  # Log wyłącznie po błędzie, aby udane zależności nie wnosiły swoich wpisów do kolejnego joba.
+  artifacts: &guard_failure
+    when: on_failure
+    expire_in: 7 days
+    paths: [build/ci-logs/guard.jsonl]
   stage: lint
   needs: ["changes"]
   script:
@@ -109,6 +114,7 @@ lint:
     - ci/guard.sh --name "1. Lint" --timeout 10m --memory auto -- ci/lint.sh
 
 build-check:
+  artifacts: *guard_failure
   stage: build
   needs: ["lint"]
   script:
@@ -142,12 +148,14 @@ security:
     when: always
     paths:
       - build/code-scanning/
+      - build/ci-logs/guard.jsonl
     expire_in: 30 days
 
 # Etap 3.5: kontrakty statyczne tutaj, a sondy #17/#106 jako osobne joby we własnych obrazach —
 # bez dockera na runnerze (bez docker:dind i gniazda demona). ci/observability.sh z
 # WLB_PROBES=jobs pomija je w tym jobie; GitHub Actions dalej uruchamia je przez dockera.
 observability:
+  artifacts: *guard_failure
   stage: security
   needs: ["lint"]
   variables:
@@ -190,6 +198,7 @@ observability-vnc:
     - ci/desktop-vnc-smoke.sh
 
 unit:
+  artifacts: *guard_failure
   image: ubuntu:26.04  # kcov jest w archiwum Ubuntu od 26.04 (.github/workflows/ci.yml)
   stage: test
   needs: ["lint"]
@@ -206,6 +215,7 @@ unit:
     - ci/guard.sh --name "4. Testy jednostkowe" --timeout 20m --memory auto -- ci/unit.sh
 
 mutation:
+  artifacts: *guard_failure
   image: ubuntu:26.04
   stage: mutacje
   needs: ["unit"]
@@ -228,6 +238,7 @@ mutation:
 # (to samo źródło co ci/changes.sh; kontrakt: tests/unit/test_gitlab_ci_contract.py). Katalogi jako
 # `<dir>/**/*`. before_script: [] — bez ciężkiej bazy; narzędzia + Lean bierzemy sami (lekko).
 formal-logic:
+  artifacts: *guard_failure
   stage: test
   needs: ["changes", "lint"]
   timeout: 15m
@@ -305,6 +316,7 @@ flaky-detect:
     when: always
     paths:
       - build/ci-logs/flaky-detect.json
+      - build/ci-logs/guard.jsonl
       - build/test-reports/flaky-detect/
     expire_in: 90 days
 

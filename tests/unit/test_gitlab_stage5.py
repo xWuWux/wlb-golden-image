@@ -133,3 +133,16 @@ def test_wazuh_probe_runs_in_manager_image_on_siem_log(env):
 def test_wazuh_image_matches_logtest_script():
     script = (Path(__file__).resolve().parents[2] / "ci/wazuh-logtest.sh").read_text()
     assert s5.WAZUH_IMAGE in script
+
+
+def test_guard_log_handoff_is_job_local(env):
+    """Błąd 5a daje log, udane 5a nie przekazuje wpisów do logu integracji."""
+    env(image="true", radiologia="true", pediatria="true", histologia="true", memory="true")
+    doc = s5.pipeline()
+    base = doc["build-base"]["artifacts"]
+    assert base["when"] == "on_failure"
+    assert base["paths"] == ["build/ci-logs/guard.jsonl"]
+    for flavor in s5.flavors():
+        artifact = doc[f"integration:{flavor}"]["artifacts"]
+        assert artifact["when"] == "always"
+        assert "build/ci-logs/" in artifact["paths"]
