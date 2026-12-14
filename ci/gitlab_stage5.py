@@ -79,8 +79,6 @@ def pipeline() -> dict:
         **common(),
         "stage": "baza",
         "timeout": "90m",
-        # Tylko porażka. Udana baza nie przekazuje swojego guard.jsonl do integracji.
-        "artifacts": {"when": "on_failure", "expire_in": "7 days", "paths": ["build/ci-logs/guard.jsonl"]},
         "script": [
             "ci/install-tools.sh lint security",
             "export IMAGE_DATE=$(date +%Y%m%d)",
@@ -90,6 +88,8 @@ def pipeline() -> dict:
             f'cp -a output build/artifacts "{HANDOFF}/" && printf "%s\\n" "$IMAGE_DATE" > "{HANDOFF}/image_date"',
             f'du -sh "{HANDOFF}"',
         ],
+        # Tylko porażka. Udana baza nie przekazuje swojego guard.jsonl do integracji.
+        "artifacts": {"when": "on_failure", "expire_in": "7 days", "paths": ["build/ci-logs/guard.jsonl"]},
     }
     for flavor in flavors():
         doc[f"integration:{flavor}"] = {
