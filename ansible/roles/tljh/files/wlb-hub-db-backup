@@ -7,14 +7,24 @@
 # do snapshotu Ceph jako gotowy, spójny plik.
 #
 # Konfiguracja przez środowisko (ustawiane w usłudze systemd):
-#   HUB_DB      ścieżka bazy huba          (domyślnie /workspace/.wlb-hub/jupyterhub.sqlite)
-#   BACKUP_DIR  katalog kopii              (domyślnie <katalog bazy>/backup)
-#   KEEP        ile kopii zostawić         (domyślnie 24)
+#   HUB_DB           ścieżka bazy huba     (domyślnie /workspace/.wlb-hub/jupyterhub.sqlite)
+#   BACKUP_DIR       katalog kopii         (domyślnie <katalog bazy>/backup)
+#   KEEP             ile kopii zostawić    (domyślnie 24)
+#   BUSY_TIMEOUT_MS  czas oczekiwania SQLite na blokadę (domyślnie 30000 ms)
+#   RETRIES          liczba prób .backup przy "database is locked" (domyślnie 3)
+#   RETRY_DELAY      sekundy między próbami (domyślnie 1)
+#
+# #288: kopia na żądanie może trafić na restart JupyterHuba i jego zapis do bazy.
+# SQLite dostaje busy timeout, a wyłącznie błędy blokady są ponawiane. Inne błędy
+# (np. uszkodzona baza) kończą się natychmiast — retry nie może udawać sukcesu.
 set -euo pipefail
 
 HUB_DB=${HUB_DB:-/workspace/.wlb-hub/jupyterhub.sqlite}
 BACKUP_DIR=${BACKUP_DIR:-$(dirname "$HUB_DB")/backup}
 KEEP=${KEEP:-24}
+BUSY_TIMEOUT_MS=${BUSY_TIMEOUT_MS:-30000}
+RETRIES=${RETRIES:-3}
+RETRY_DELAY=${RETRY_DELAY:-1}
 
 log() { echo "wlb-hub-db-backup: $*"; }
 die() {
@@ -22,9 +32,17 @@ die() {
   exit 1
 }
 
-if [[ ! $KEEP =~ ^[0-9]+$ ]] || ((KEEP < 1)); then
-  die "KEEP musi być liczbą >= 1, jest '${KEEP}'"
-fi
+require_uint() {
+  local name=$1 value=$2 min=$3
+  if [[ ! $value =~ ^[0-9]+$ ]] || ((value < min)); then
+    die "$name musi być liczbą >= $min, jest '${value}'"
+  fi
+}
+
+require_uint KEEP "$KEEP" 1
+require_uint BUSY_TIMEOUT_MS "$BUSY_TIMEOUT_MS" 0
+require_uint RETRIES "$RETRIES" 1
+require_uint RETRY_DELAY "$RETRY_DELAY" 0
 
 # Przed pierwszym logowaniem hub nie założył jeszcze bazy — to nie błąd, nie ma czego kopiować.
 if [[ ! -f $HUB_DB ]]; then
@@ -41,7 +59,27 @@ final="$BACKUP_DIR/jupyterhub-$ts.sqlite"
 trap 'rm -f "$tmp"' EXIT
 
 # Kopia online (spójna migawka działającej bazy, obejmuje WAL).
-sqlite3 "$HUB_DB" ".backup '$tmp'" || die "sqlite3 .backup nie powiódł się"
+# .timeout ustawia busy timeout SQLite; przy dłuższej blokadzie ponawiamy
+# wyłącznie błąd "database is locked". Uszkodzona baza nie jest ponawiana.
+attempt=1
+while ((attempt <= RETRIES)); do
+  rm -f "$tmp"
+  if err=$(sqlite3 "$HUB_DB" ".timeout $BUSY_TIMEOUT_MS" ".backup '$tmp'" 2>&1); then
+    break
+  else
+    rc=$?
+    if [[ $err == *"database is locked"* || $err == *"database table is locked"* ]]; then
+      if ((attempt == RETRIES)); then
+        die "sqlite3 .backup nie powiódł się po ${RETRIES} próbach (busy_timeout=${BUSY_TIMEOUT_MS} ms): ${err:-exit $rc}"
+      fi
+      log "sqlite3 .backup zablokowany (próba ${attempt}/${RETRIES}): ${err:-exit $rc}; ponawiam za ${RETRY_DELAY}s"
+      sleep "$RETRY_DELAY"
+      attempt=$((attempt + 1))
+      continue
+    fi
+    die "sqlite3 .backup nie powiódł się: ${err:-exit $rc}"
+  fi
+done
 
 # Nie rotujemy dobrych kopii na rzecz uszkodzonej — kopia musi przejść integrity_check.
 check=$(sqlite3 "$tmp" 'PRAGMA integrity_check;' 2>&1) || die "integrity_check nie wykonał się: ${check}"
