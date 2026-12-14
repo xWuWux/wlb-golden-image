@@ -13,7 +13,7 @@ setup() {
   export CI_API_V4_URL="http://gitlab.test/api/v4"
   export CI_PROJECT_ID="62"
   export MOCK_DIR="$BATS_TEST_TMPDIR/api"
-  unset MOCK_REJECT_PATCH WLB_RELEASE_DRY_RUN
+  unset MOCK_REJECT_PATCH MOCK_RELEASE_HTTP WLB_RELEASE_DRY_RUN
   mkdir -p "$MOCK_DIR"
   write_fake_curl
 
@@ -61,6 +61,8 @@ while i < len(args):
         i += 2
     elif a == "--header":
         i += 2
+    elif a in ("--connect-timeout", "--max-time"):
+        i += 2
     elif a in ("-sS", "-L", "--fail", "--silent", "--show-error"):
         i += 1
     else:
@@ -98,10 +100,15 @@ if "/packages/generic/" in url and method == "PUT" and upload:
 
 if url.endswith("/releases") and method == "POST":
     payload = json.loads(data)
+    links = payload.setdefault("assets", {}).setdefault("links", [])
+    for idx, link in enumerate(links, 1):
+        link["id"] = idx
     release_file.write_text(json.dumps(payload), encoding="utf-8")
     respond(201, json.dumps(payload))
 
 if "/releases/" in url and method == "GET" and "/assets/links" not in url:
+    if os.environ.get("MOCK_RELEASE_HTTP") == "500":
+        respond(500, '{"message":"boom-500"}')
     if release_file.is_file():
         respond(200, release_file.read_text(encoding="utf-8"))
     respond(404, '{"message":"404"}')
@@ -162,8 +169,10 @@ PY
   [ -f "$MOCK_DIR/packages/wlb-release/v1.2.3/one.txt" ]
   [ -f "$MOCK_DIR/packages/wlb-release/v1.2.3/two.txt" ]
   [ -f "$MOCK_DIR/packages/wlb-release/v1.2.3/CHANGELOG.md" ]
+  [ -f "$MOCK_DIR/packages/wlb-release/v1.2.3/SHA256SUMS" ]
   jq -e '.tag_name == "v1.2.3"' "$MOCK_DIR/release.json" >/dev/null
-  jq -e '.assets.links | length == 3' "$MOCK_DIR/release.json" >/dev/null
+  jq -e '.assets.links | length == 4' "$MOCK_DIR/release.json" >/dev/null
+  jq -e '.assets.links | map(.name) | index("SHA256SUMS") != null' "$MOCK_DIR/release.json" >/dev/null
   grep -q '^PUT .*packages/generic/wlb-release/v1.2.3/one.txt' "$CALLS"
   grep -q '^POST .*releases$' "$CALLS"
 }
@@ -194,6 +203,40 @@ PY
   [ "$status" -eq 0 ]
   [ -f "$MOCK_DIR/packages/wlb-release/v1.2.3/two.txt" ]
   [ "$(grep -c '^PUT .*packages/generic/wlb-release/v1.2.3/two.txt' "$CALLS")" -eq 2 ]
+}
+
+@test "istniejący plik o złej sumie: fail-closed przed PUT" {
+  run "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -eq 0 ]
+  printf 'corrupted
+' >"$MOCK_DIR/packages/wlb-release/v1.2.3/one.txt"
+
+  run "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -ne 0 ]
+  [[ $output == *"suma się nie zgadza"* ]]
+  [ "$(grep -c '^PUT .*packages/generic/wlb-release/v1.2.3/one.txt' "$CALLS")" -eq 1 ]
+}
+
+@test "zmiana URL linku: DELETE + POST" {
+  run "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -eq 0 ]
+  jq '.assets.links |= map(if .name == "one.txt" then .url = "http://wrong.example/one.txt" else . end)' \
+    "$MOCK_DIR/release.json" >"$MOCK_DIR/release.tmp"
+  mv "$MOCK_DIR/release.tmp" "$MOCK_DIR/release.json"
+
+  run "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -eq 0 ]
+  grep -q '^DELETE .*assets/links/' "$CALLS"
+  grep -q '^POST .*assets/links' "$CALLS"
+  jq -e '.assets.links[] | select(.name == "one.txt") | .url == "http://gitlab.test/api/v4/projects/62/packages/generic/wlb-release/v1.2.3/one.txt"' \
+    "$MOCK_DIR/release.json" >/dev/null
+}
+
+@test "błąd API: response body w stderr" {
+  export MOCK_RELEASE_HTTP=500
+  run "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -ne 0 ]
+  [[ $output == *"boom-500"* ]]
 }
 
 @test "PATCH odrzucony: fallback na PUT" {
