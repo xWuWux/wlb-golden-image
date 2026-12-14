@@ -19,6 +19,34 @@ make_db() { # make_db PLIK [liczba_kont] — minimalna baza w stylu huba (tabela
 }
 copies() { find "$BACKUP_DIR" -maxdepth 1 -type f -name 'jupyterhub-*.sqlite' | sort; }
 
+start_lock_holder() { # db ready hold_seconds — trzyma BEGIN EXCLUSIVE przez hold_seconds
+  python3 - "$1" "$2" "$3" <<'PY' &
+import sqlite3
+import sys
+import time
+
+db, ready, hold = sys.argv[1], sys.argv[2], float(sys.argv[3])
+conn = sqlite3.connect(db, timeout=0)
+conn.execute("BEGIN EXCLUSIVE")
+conn.execute("INSERT INTO users(name) VALUES('lock-holder')")
+with open(ready, "w", encoding="utf-8") as fh:
+    fh.write("ready")
+time.sleep(hold)
+conn.commit()
+conn.close()
+PY
+  LOCK_HOLDER_PID=$!
+}
+
+wait_for_lock_ready() { # ready_file
+  local ready=$1 _
+  for _ in $(seq 1 50); do
+    [[ -f $ready ]] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
 @test "robi spójną kopię działającej bazy, z prawami tylko dla roota" {
   make_db "$HUB_DB" 3
   run "$BACKUP"
@@ -72,6 +100,7 @@ copies() { find "$BACKUP_DIR" -maxdepth 1 -type f -name 'jupyterhub-*.sqlite' | 
   [ "$status" -ne 0 ]
   [ -e "$dobra" ]                        # dobra kopia nietknięta
   refute compgen -G "$BACKUP_DIR/*.part" # bez pliku częściowego
+  [[ $output != *"ponawiam"* ]]          # uszkodzenie nie jest błędem blokady
 }
 
 @test "nieprawidłowe KEEP przerywa" {
@@ -79,4 +108,61 @@ copies() { find "$BACKUP_DIR" -maxdepth 1 -type f -name 'jupyterhub-*.sqlite' | 
   KEEP=dużo run "$BACKUP"
   [ "$status" -ne 0 ]
   [[ $output == *"KEEP musi być liczbą"* ]]
+}
+
+@test "backup czeka na blokadę zapisu (busy_timeout) i kończy się sukcesem" {
+  make_db "$HUB_DB" 3
+  ready="$SANDBOX/lock-ready"
+  start_lock_holder "$HUB_DB" "$ready" 2
+  locker=$LOCK_HOLDER_PID
+  wait_for_lock_ready "$ready"
+  [ -f "$ready" ]
+
+  BUSY_TIMEOUT_MS=5000 RETRIES=1 run "$BACKUP"
+  wait "$locker"
+
+  [ "$status" -eq 0 ]
+  mapfile -t c < <(copies)
+  [ "${#c[@]}" -eq 1 ]
+  [ "$(sqlite3 "${c[0]}" 'SELECT count(*) FROM users;')" -eq 4 ]
+}
+
+@test "backup ponawia wyłącznie blokadę z ograniczoną liczbą prób" {
+  make_db "$HUB_DB" 3
+  ready="$SANDBOX/lock-ready"
+  start_lock_holder "$HUB_DB" "$ready" 2
+  locker=$LOCK_HOLDER_PID
+  wait_for_lock_ready "$ready"
+  [ -f "$ready" ]
+
+  BUSY_TIMEOUT_MS=100 RETRIES=5 RETRY_DELAY=1 run "$BACKUP"
+  wait "$locker"
+
+  [ "$status" -eq 0 ]
+  [[ $output == *"ponawiam"* ]]
+  mapfile -t c < <(copies)
+  [ "${#c[@]}" -eq 1 ]
+}
+
+@test "RETRIES=0 jest odrzucane" {
+  make_db "$HUB_DB" 1
+  RETRIES=0 run "$BACKUP"
+  [ "$status" -ne 0 ]
+  [[ $output == *"RETRIES musi być liczbą >= 1"* ]]
+}
+
+@test "backup kończy się błędem po wyczerpaniu prób blokady" {
+  make_db "$HUB_DB" 1
+  ready="$SANDBOX/lock-ready"
+  start_lock_holder "$HUB_DB" "$ready" 3
+  locker=$LOCK_HOLDER_PID
+  wait_for_lock_ready "$ready"
+  [ -f "$ready" ]
+
+  BUSY_TIMEOUT_MS=100 RETRIES=2 RETRY_DELAY=0 run "$BACKUP"
+  wait "$locker"
+
+  [ "$status" -ne 0 ]
+  [[ $output == *"po 2 próbach"* ]]
+  refute compgen -G "$BACKUP_DIR/jupyterhub-*.sqlite"
 }
