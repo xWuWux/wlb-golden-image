@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Strażnik zasobów: uruchamia polecenie z limitem czasu i pamięci i klasyfikuje wynik.
 #
-#   ci/guard.sh --name NAZWA [--timeout 30m] [--memory 2G] [--optional] [--ok-codes 0,1] -- POLECENIE...
+#   ci/guard.sh --name NAZWA [--timeout 30m] [--memory 2G] [--optional] [--ok-codes 0,1]
+#                [--require-cgroup] [--infra-exit-code 75] -- POLECENIE...
 #
 # Po co: proces, który zużyje całą pamięć runnera, zabija też agenta GitHub Actions — job kończy się
 # wtedy "The operation was canceled" bez logów i artefaktów (tak było z osv-scanner na dpkg-status).
@@ -13,15 +14,21 @@
 #   FAIL      polecenie zakończyło się błędem (kod != 0) — zwykły błąd testu/narzędzia
 #   TIMEOUT   przekroczony limit czasu (kod 124)
 #   OOM       zabite przez limit pamięci (kod 137)
+#   INFRA     brak wymaganego cgroup (tylko z --require-cgroup, kod 75)
 # --memory auto: cała pamięć maszyny minus 1 GB — zapas, który zawsze zostaje dla agenta runnera.
 # --optional: błąd nie przerywa (kod 0), ale jest raportowany jako ostrzeżenie.
 # --ok-codes: kody wyjścia oznaczające sukces (np. osv-scanner: 1 = znaleziono podatności — dla raportu to OK).
+# --require-cgroup: brak cgroup to INFRA (domyślnie kod 75), a nie cichy fallback do samego timeoutu.
+#                   Opt-in; domyślnie zachowanie bez zmian.
+# --infra-exit-code: kod wyjścia dla INFRA (domyślnie 75; nie koliduje z 124/137).
+# guard.jsonl dostaje category oraz cgroup=true/false także bez flagi — to sygnał, czy runner
+# faktycznie egzekwuje limit pamięci.
 # shellcheck source=ci/common.sh
 . "$(dirname "$0")/common.sh"
 set +e # common.sh ustawia -e; guard sam klasyfikuje kod wyjścia polecenia
 set -uo pipefail
 
-NAME="" TIMEOUT=30m MEMORY="" OPTIONAL=0 OK_CODES=0
+NAME="" TIMEOUT=30m MEMORY="" OPTIONAL=0 OK_CODES=0 REQUIRE_CGROUP=0 INFRA_EXIT_CODE=75
 while [[ $# -gt 0 ]]; do
   case $1 in
     --name) NAME=$2 && shift 2 ;;
@@ -29,12 +36,18 @@ while [[ $# -gt 0 ]]; do
     --memory) MEMORY=$2 && shift 2 ;;
     --optional) OPTIONAL=1 && shift ;;
     --ok-codes) OK_CODES=$2 && shift 2 ;;
+    --require-cgroup) REQUIRE_CGROUP=1 && shift ;;
+    --infra-exit-code) INFRA_EXIT_CODE=$2 && shift 2 ;;
     --) shift && break ;;
     *) echo "guard: nieznana opcja $1" >&2 && exit 2 ;;
   esac
 done
 [[ -n $NAME && $# -gt 0 ]] || {
-  echo "użycie: ci/guard.sh --name NAZWA [--timeout 30m] [--memory 2G] [--optional] -- POLECENIE..." >&2
+  echo "użycie: ci/guard.sh --name NAZWA [--timeout 30m] [--memory 2G] [--optional] [--require-cgroup] [--infra-exit-code 75] -- POLECENIE..." >&2
+  exit 2
+}
+[[ $INFRA_EXIT_CODE =~ ^[0-9]+$ ]] || {
+  echo "guard: --infra-exit-code musi być liczbą całkowitą" >&2
   exit 2
 }
 if [[ $MEMORY == auto ]]; then
@@ -44,15 +57,34 @@ LOG_DIR=${GUARD_LOG_DIR:-build/ci-logs}
 RUNBOOK=${GUARD_RUNBOOK:-docs/ci-runbook.md}
 mkdir -p "$LOG_DIR"
 
+write_log() { # write_log STATUS CODE ELAPSED CATEGORY CGROUP INFRA
+  local status=$1 code=$2 elapsed=$3 category=$4 cgroup=$5 infra=$6
+  local cgroup_json=false
+  [[ $cgroup == 1 ]] && cgroup_json=true
+  printf '{"name": "%s", "status": "%s", "exit_code": %d, "seconds": %d, "timeout": "%s", "memory": "%s", "optional": %s, "category": "%s", "cgroup": %s, "infra": %s}\n' \
+    "$NAME" "$status" "$code" "$elapsed" "$TIMEOUT" "${MEMORY:-brak}" \
+    "$([[ $OPTIONAL == 1 ]] && echo true || echo false)" "$category" "$cgroup_json" "$infra" \
+    >>"$LOG_DIR/guard.jsonl"
+}
+
+annotate() { # annotate POZIOM TYTUŁ TREŚĆ — adnotacja GitHub (lokalnie: stderr)
+  if [[ "$(ci_platform)" == github ]]; then
+    ci_annotate "$1" "$2" "$3"
+  else
+    echo "guard: [$2] $3" >&2
+  fi
+}
+
 # Limit pamięci: cgroup przez systemd-run (użytkownika albo przez sudo, jak na runnerach GitHub).
 # Jednostka ma nazwę, żeby po zakończeniu odczytać jej wynik: OOM rozpoznajemy po Result=oom-kill,
 # bo po zabiciu procesu systemd dobija resztę SIGTERM i kod wyjścia bywa 143, a nie 137.
-limiter=() ctl=()
+limiter=() ctl=() cgroup=0
 unit="guard-$$-$RANDOM"
 if [[ -n $MEMORY && ${GUARD_NO_CGROUP:-0} != 1 ]]; then
   if systemd-run --user --scope -q -p MemoryMax=64M true 2>/dev/null; then
     limiter=(systemd-run --user --scope -q --unit="$unit" -p "MemoryMax=$MEMORY" -p MemorySwapMax=0)
     ctl=(systemctl --user)
+    cgroup=1
   elif sudo -n systemd-run --scope -q -p MemoryMax=64M true 2>/dev/null; then
     # sudo czyści PATH/HOME i zawsze usuwa LD_* (Python z setup-python potrzebuje LD_LIBRARY_PATH) —
     # przekazujemy je jawnie i wracamy do bieżącego użytkownika
@@ -60,9 +92,18 @@ if [[ -n $MEMORY && ${GUARD_NO_CGROUP:-0} != 1 ]]; then
     limiter=(sudo -n --preserve-env systemd-run --scope -q --unit="$unit" -p "MemoryMax=$MEMORY" -p MemorySwapMax=0
       --uid="$(id -u)" --gid="$(id -g)" env "PATH=$PATH" "HOME=$HOME"
       ${LD_LIBRARY_PATH:+"LD_LIBRARY_PATH=$LD_LIBRARY_PATH"})
+    cgroup=1
   else
     echo "guard: brak cgroup (systemd-run) — $NAME bez limitu pamięci, tylko limit czasu" >&2
   fi
+fi
+
+if [[ $REQUIRE_CGROUP == 1 && $cgroup != 1 ]]; then
+  echo "guard: INFRA — $NAME wymaga cgroup, ale systemd-run/cgroup jest niedostępny" >&2
+  write_log INFRA 0 0 INFRA false true
+  annotate error "INFRA: $NAME" "Brak cgroup — wymagany limit pamięci nie został ustanowiony. Kod $INFRA_EXIT_CODE. Ścieżka: $RUNBOOK#infra"
+  [[ $OPTIONAL == 1 ]] && exit 0
+  exit "$INFRA_EXIT_CODE"
 fi
 
 start=$(date +%s)
@@ -83,17 +124,10 @@ if ((${#ctl[@]})); then
   [[ $result == oom-kill ]] && status=OOM
 fi
 
-printf '{"name": "%s", "status": "%s", "exit_code": %d, "seconds": %d, "timeout": "%s", "memory": "%s", "optional": %s}\n' \
-  "$NAME" "$status" "$code" "$elapsed" "$TIMEOUT" "${MEMORY:-brak}" "$([[ $OPTIONAL == 1 ]] && echo true || echo false)" \
-  >>"$LOG_DIR/guard.jsonl"
-
-annotate() { # annotate POZIOM TYTUŁ TREŚĆ — adnotacja GitHub (lokalnie: stderr)
-  if [[ "$(ci_platform)" == github ]]; then
-    ci_annotate "$1" "$2" "$3"
-  else
-    echo "guard: [$2] $3" >&2
-  fi
-}
+category=$status
+infra=false
+[[ $status == INFRA ]] && infra=true
+write_log "$status" "$code" "$elapsed" "$category" "$cgroup" "$infra"
 level=error
 [[ $OPTIONAL == 1 ]] && level=warning
 case $status in
