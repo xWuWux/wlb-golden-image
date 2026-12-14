@@ -18,7 +18,9 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
   (sha256; ponawianie). Grupy — patrz tabela niżej.
 - **Strażnik:** każdy ciężki krok biegnie pod `ci/guard.sh --name … --timeout … --memory auto -- <cmd>`
   (limit czasu + pamięci; OOM/cgroup przez `systemd-run`, **degraduje do samego limitu czasu bez systemd**,
-  np. w kontenerze).
+  np. w kontenerze). `guard.jsonl` raportuje `category` i `cgroup=true/false`. `--require-cgroup`
+  jest opt-in (brak cgroup = `INFRA`, domyślnie kod 75); **nie jest jeszcze włączony w etapie 5** —
+  najpierw trzeba potwierdzić, że runnery `ipcmc-cortex-*` mają działający `systemd-run`/cgroup.
 - **Shim platformy:** `ci/common.sh` rozpoznaje GitHub/GitLab/lokalnie (`ci_platform`), ujednolica bazę
   diffu, sekcje logu, adnotacje.
 - **Sieć:** egres HTTPS do pobrania narzędzi (`github.com`, PyPI) i — w etapie 0 — źródeł komponentów.
