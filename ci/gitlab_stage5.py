@@ -79,6 +79,8 @@ def pipeline() -> dict:
         **common(),
         "stage": "baza",
         "timeout": "90m",
+        # Tylko porażka. Udana baza nie przekazuje swojego guard.jsonl do integracji.
+        "artifacts": {"when": "on_failure", "expire_in": "7 days", "paths": ["build/ci-logs/guard.jsonl"]},
         "script": [
             "ci/install-tools.sh lint security",
             "export IMAGE_DATE=$(date +%Y%m%d)",

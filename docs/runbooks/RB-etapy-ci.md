@@ -16,12 +16,11 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
   w kontenerze **`ubuntu:26.04`** (dla `kcov`).
 - **Narzędzia CI:** `ci/install-tools.sh <grupy>` pobiera **przypięte wersje** do `.tools/`
   (sha256; ponawianie). Grupy — patrz tabela niżej.
-- **Strażnik:** każdy ciężki krok biegnie pod `ci/guard.sh --name … --timeout … --memory auto -- <cmd>`
-  (limit czasu + pamięci; OOM/cgroup przez `systemd-run`). Na runnerze **Docker** limit pamięci joba
-  egzekwuje kontener: OOM = `exit 137`/OOM-kill kontenera, a guard czyta też `oom_kill` z
-  `memory.events` własnego cgroup v2. `guard.jsonl` raportuje `category` i `cgroup=true/false`.
-  `--require-cgroup` jest opt-in (brak cgroup = `INFRA`, domyślnie kod 75) i **nie jest potrzebny**
-  na Dockerze, który egzekwuje limit; nie jest jeszcze włączony w etapie 5.
+- **Strażnik** uruchamia wybrane kroki przez `ci/guard.sh --name … --timeout … --memory auto -- <cmd>`.
+  `cgroup=true` oznacza wybór systemd-run. Docker może osobno ograniczać cały job.
+  OOM wymaga wyniku jednostki albo wzrostu `oom_kill` w obserwowanej grupie. Samo 137 daje FAIL.
+  Krok obowiązkowy z OOM zwraca błąd także przy kodzie 0 rodzica. `--require-cgroup` pozostaje opt-in.
+  [Kontrakt guard.jsonl i próba odbiorowa](../ci-runbook.md#oom) opisują też utratę kontenera.
 - **Shim platformy:** `ci/common.sh` rozpoznaje GitHub/GitLab/lokalnie (`ci_platform`), ujednolica bazę
   diffu, sekcje logu, adnotacje.
 - **Sieć:** egres HTTPS do pobrania narzędzi (`github.com`, PyPI) i — w etapie 0 — źródeł komponentów.
