@@ -67,7 +67,7 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 ## 3r. Publikacja Code scanning — *(krok workflow, nie `ci/*.sh`)*
 - **Co robi:** publikuje SARIF z etapu 3 do **GitHub Code scanning** (raport, nie druga bramka).
 - **Co sprawdza:** spójność manifestu (sha/run_id = ten przebieg), zgodność skrótów raportów; potwierdza przetworzenie SARIF przez GitHub.
-- **Czego wymaga:** **GitHub‑specyficzne** — `security-events: write` (jedyny job), `github/codeql-action/upload-sarif`, API `code-scanning/sarifs`. **Przenośność:** nie przenosi się 1:1; w GitLabie odpowiednikiem jest natywne `artifacts:reports:sast` (+ Vulnerability Report) — `[Niezweryfikowane]` czy włączone na tanuki. Konteksty bez publikacji (merge queue, Dependabot poza PR) → stan `unsupported`.
+- **Czego wymaga:** **GitHub‑specyficzne** — `security-events: write` (jedyny job), `github/codeql-action/upload-sarif`, API `code-scanning/sarifs`. **Przenośność:** nie przenosi się 1:1; na GitLabie **nie używamy** `artifacts:reports:sast` (`gl-sast-report.json` ≠ SARIF; Vulnerability Report = Ultimate) — job `security` publikuje zsanityzowany SARIF + manifest w artefakcie `build/code-scanning/` (`ci/sarif_report.py prepare`), a upload do UI Code scanning pozostaje tylko na GitHubie. Konteksty bez publikacji (merge queue, Dependabot poza PR) → stan `unsupported`.
 
 ## 3.5. Kontrakty obrazu — `ci/observability.sh`
 - **Co robi:** statyczna weryfikacja spójności kontraktów obrazu (część dynamiczna — czy zdarzenia docierają do SIEM — jest w etapie 5).
@@ -150,8 +150,8 @@ Stan `.gitlab-ci.yml` po #488 (zweryfikowany 2026-12-15): parent stages
 | 0 Net-preflight | zwykły job (stage `przygotowanie`), ten sam `ci/net-preflight.sh`; `timeout: 5m`, `allow_failure.exit_codes:[1]` (rc 2 = czerwony) | jest (#458) |
 | 1 Lint | job `lint` | **jest** (#436) |
 | 2 Build test | job `build-check` | **jest** (#436) |
-| 3 Security | job `security`; SARIF → `artifacts:reports:sast` | **jest**; raport SAST do dołożenia |
-| 3r Code scanning | brak osobnego joba; `artifacts:reports:sast` → widget MR / Vulnerability Report | `[Niezweryfikowane]` — na **Free** prezentacja ograniczona (dashboard/Vulnerability Report = Ultimate); artefakt powstaje |
+| 3 Security | job `security`; zsanityzowany SARIF + manifest → artefakt `build/code-scanning/` (`ci/sarif_report.py prepare`); `artifacts:reports:sast` — **nie używamy** (`gl-sast-report.json` ≠ SARIF) | **jest** |
+| 3r Code scanning | brak osobnego joba; artefakt `build/code-scanning/*.sarif` + manifest zamiast `artifacts:reports:sast` (**nie używamy** na Free); upload do UI Code scanning tylko na GitHubie | **jako artefakt**; brak odpowiednika UI na Free (Vulnerability Report = Ultimate — zaakceptowana luka) |
 | 3.5 Kontrakty obrazu | job `observability` | **jest** (#436) |
 | 4 Unit | job `unit` — `image: ubuntu:26.04` **ustawione** (kcov); bieżący bloker: `kcov` ptrace-attach w kontenerze | **jest** (26.04); pozostaje config runnera |
 | 4b Mutacje | job `mutation` (`image: ubuntu:26.04`) | **jest** (#436) |
@@ -197,14 +197,16 @@ Stan `.gitlab-ci.yml` po #488 (zweryfikowany 2026-12-15): parent stages
 | step `outputs` | `artifacts:reports:dotenv` (już w `changes`) |
 | `secrets.X` | masked/protected **CI/CD Variables** |
 | `environment:` | `environment:` |
-| `security-events: write` + `upload-sarif` | `artifacts:reports:sast` _(dashboard = Ultimate)_ |
+| `security-events: write` + `upload-sarif` | `artifacts:reports:sast` — **nie używamy** (dashboard = Ultimate); zamiast tego artefakt `build/code-scanning/` (SARIF + manifest) |
 | `schedule` (cron) | **pipeline schedules** |
 | `workflow_dispatch` | `when: manual` / web / schedule |
 | self-hosted / KVM runner | runner `tags:` (np. `kvm`) |
 | `GITHUB_*` | `CI_*` (przez shim `ci/common.sh`) |
 
-> `[Niezweryfikowane]`: faktyczna obsługa `artifacts:reports:sast` i tagów runnerów na tanuki (Free)
-> — do potwierdzenia na żywym pipeline (etapy 1–4b już biegają, patrz `RB-runnery-testy.md`).
+> `artifacts:reports:sast` **nie używamy** (patrz `.gitlab-ci.yml:141-143` —
+> `gl-sast-report.json` ≠ SARIF; publikujemy zsanityzowany SARIF w `build/code-scanning/`).
+> `[Niezweryfikowane]`: tagi runnerów na tanuki (Free) — do potwierdzenia na żywym pipeline
+> (etapy 1–4b już biegają, patrz `RB-runnery-testy.md`).
 
 ## Odtwarzanie w innym środowisku — podsumowanie zależności
 
