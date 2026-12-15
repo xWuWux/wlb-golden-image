@@ -177,6 +177,13 @@ gh variable list --repo xWuWux/wlb-golden-image
 
 Oczekiwane: `GITLAB_TOKEN` na liście sekretów; obie zmienne na liście. Wartości nie są pokazywane.
 
+> **Wariant twardszy (opcjonalny):** zamiast sekretu repo trzymaj `GITLAB_TOKEN` w **GitHub
+> Environment** (Settings → Environments → np. `wlb-status-bridge`) z regułą „deployment branches:
+> main” (+ opcjonalnie required reviewers) i dodaj `environment:` do joba workflow. Wtedy dispatch
+> z innej gałęzi nie dostanie sekretu, bo regułę egzekwuje GitHub, a nie kod z dispatchowanego refa.
+> To wymaga zmiany `.github/workflows/dual-run-status.yml` (osobny PR); dziś `environments=0`, więc
+> ścieżka domyślna to sekret repo + rygor `--ref main` (§7).
+
 > **Uwaga:** workflow używa `${{ secrets.GITLAB_TOKEN }}` i `${{ vars.GITLAB_* }}`
 > (`.github/workflows/dual-run-status.yml:31-39`). `GITHUB_TOKEN` w tym workflow to wbudowany
 > `github.token` z `permissions: statuses: write` — **nie** dodawaj go jako sekretu.
