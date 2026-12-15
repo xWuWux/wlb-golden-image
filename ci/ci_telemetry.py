@@ -8,8 +8,11 @@ Dla wskazanego przebiegu buduje:
   logs     jeden ustrukturyzowany rekord na job i krok (JSON Lines + OTLP), z trace_id/span_id
 
 Zapisuje wszystko w katalogu --out (OTLP/JSON + summary.md). Jeśli ustawiono
-OTEL_EXPORTER_OTLP_ENDPOINT, wysyła też do kolektora OTLP/HTTP (/v1/traces, /v1/metrics, /v1/logs);
-nagłówki (np. token) z OTEL_EXPORTER_OTLP_HEADERS w formacie "klucz=wartość,klucz2=wartość2".
+OTEL_EXPORTER_OTLP_ENDPOINT, wysyła też do kolektora OTLP/HTTP (/v1/logs; opcjonalnie
+/v1/traces i /v1/metrics). Domyślnie WLB_OTEL_LOGS_ONLY=1 wysyła tylko logi — Loki :3100
+ma tylko /v1/logs, a traces/metrics zwracają 404. Ustaw WLB_OTEL_LOGS_ONLY=0, aby wysłać
+wszystkie trzy sygnały; 404 dla traces/metrics jest wtedy traktowane jako brak odbiornika.
+Nagłówki (np. token) z OTEL_EXPORTER_OTLP_HEADERS w formacie "klucz=wartość,klucz2=wartość2".
 
     GITHUB_TOKEN=... python3 ci/ci_telemetry.py --repo xWuWux/wlb-golden-image --run-id 123 [--attempt 1]
 """
@@ -420,6 +423,12 @@ def retryable(e: Exception) -> bool:
     return isinstance(e, OSError)  # URLError, TimeoutError, ConnectionError
 
 
+def otel_logs_only() -> bool:
+    """Domyślnie 1: w Loki :3100 działa tylko /v1/logs, więc traces/metrics nie są wysyłane."""
+    value = os.environ.get("WLB_OTEL_LOGS_ONLY", "1").strip().lower()
+    return value not in ("0", "false", "no", "off")
+
+
 def export_otlp(endpoint: str, headers_env: str, payloads: dict[str, dict], post=http_json, sleep=None) -> list[str]:
     sleep = sleep or time.sleep  # wyszukiwane przy wywołaniu — testy podmieniają time.sleep
     headers = {"Content-Type": "application/json"}
@@ -435,6 +444,9 @@ def export_otlp(endpoint: str, headers_env: str, payloads: dict[str, dict], post
                 post(f"{endpoint.rstrip('/')}/v1/{signal}", None, data, headers)
                 break
             except Exception as e:
+                # Loki :3100 nie ma odbiornika traces/metrics — 404 to brak sygnału, nie błąd.
+                if signal != "logs" and isinstance(e, urllib.error.HTTPError) and e.code == 404:
+                    break
                 if attempt < EXPORT_ATTEMPTS and retryable(e):
                     sleep(2 ** (attempt - 1))
                     continue
@@ -495,10 +507,11 @@ def main(argv=None, gh: GitHub | None = None, post=http_json) -> int:
             f.write(text)
 
     if endpoint := os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        payloads = {"logs": logs} if otel_logs_only() else {"traces": traces, "metrics": metrics, "logs": logs}
         problems = export_otlp(
             endpoint,
             os.environ.get("OTEL_EXPORTER_OTLP_HEADERS", ""),
-            {"traces": traces, "metrics": metrics, "logs": logs},
+            payloads,
             post,
         )
         for p in problems:
