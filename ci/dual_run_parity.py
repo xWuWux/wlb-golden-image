@@ -11,9 +11,11 @@ Przykłady:
     python3 ci/dual_run_parity.py --gh-run-id 12345 --gh-extra-run-id 12346 --gl-pipeline-id 67890
     python3 ci/dual_run_parity.py --gh-json gh.json --gl-json gl.json --out build/parity.md
 
-Uwaga dla ``main`` (refy chronione): w GitLabie job ``telemetry`` działa w stage ``.post`` każdego
-chronionego pipeline'u, a w GitHub Actions to osobny workflow ``ci-observability.yml`` (``workflow_run``).
-Bez ``--gh-extra-run-id <run_id_ci-observability>`` porównanie ``main`` zgłosi ``telemetry=FAIL``.
+Uwaga dla ``main`` i tagów ``v*`` (refy chronione):
+- w GitLabie job ``telemetry`` działa w stage ``.post``, a na GitHubie to osobny workflow
+  ``ci-observability.yml`` (``workflow_run``) — na ``main`` bez ``--gh-extra-run-id`` zgłosi ``telemetry=FAIL``;
+- na tagach ``v*`` job ``release`` działa w child pipeline'ie ``etap-5``, a na GitHubie to osobny
+  workflow ``release.yml`` — na tagu bez ``--gh-extra-run-id`` zgłosi ``release=FAIL``.
 """
 
 from __future__ import annotations
@@ -172,11 +174,11 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         "release.yml",
         "Wydanie obrazu (tag)",
         "release",
+        True,
         False,
-        False,
-        False,
-        False,
-        "WP5 (tagi v*, >2 GiB qcow2)",
+        True,
+        True,
+        "WP5 / #481 (tagi v*, gitlab_stage5 child; GH wymaga --gh-extra-run-id dla release.yml)",
     ),
     JobSpec(
         "telemetry",
@@ -227,6 +229,7 @@ GITLAB_RUNNER_PLAN = {
     "flaky-detect": "ipcmc-cortex-builder (tags: [image-build], rules: opt-in)",
     "build-base": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane])",
     "integration": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane])",
+    "release": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child, tagi v*)",
     "telemetry": "ipcmc-cortex-builder (tags: [image-build], .post, refy chronione)",
 }
 
@@ -1229,7 +1232,8 @@ def render_markdown(report: ParityReport) -> str:
     gh_only_note = (
         "> Status `GH_ONLY` dotyczy wyłącznie etapów GitHub-only obecnych w porównywanym runie GH; "
         "etapy nieuruchomione w tym runie (np. `retry` bez `--gh-extra-run-id`) mają status `SKIP`. "
-        "Dla `telemetry` na refach chronionych (`main`) podaj `--gh-extra-run-id` z `ci-observability.yml`."
+        "Dla `telemetry` (`main`, `ci-observability.yml`) oraz `release` (tagi `v*`, `release.yml`) "
+        "podaj `--gh-extra-run-id`."
     )
     gh_only_rows = [r for r in report.rows if r.parity == "GH_ONLY"]
     if gh_only_rows:

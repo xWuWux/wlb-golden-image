@@ -147,3 +147,10 @@ def test_guard_log_available_on_parent_failure() -> None:
     for name, path in (("security", "build/code-scanning/"), ("flaky-detect", "build/ci-logs/flaky-detect.json")):
         assert CI[name]["artifacts"]["when"] == "always"
         assert path in CI[name]["artifacts"]["paths"]
+
+
+def test_changes_tag_forces_empty_base_so_image_is_true() -> None:
+    """Tag vX.Y.Z musi zerować BASE przed ci/changes.sh, aby image=true nie zostało pominięte przez doc_only."""
+    changes_script = "\n".join(str(step) for step in CI["changes"]["script"])
+    assert "CI_COMMIT_TAG" in changes_script
+    assert 'export BASE=""' in changes_script
