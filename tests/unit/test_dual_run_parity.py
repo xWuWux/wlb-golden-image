@@ -872,3 +872,65 @@ def test_telemetry_flip_main_extra_run_vs_mr_skip(capsys):
     out_ok = capsys.readouterr().out
     telemetry_line = next(line for line in out_ok.splitlines() if line.startswith("| `telemetry` |"))
     assert "**PASS**" in telemetry_line
+
+
+def test_release_parity_flip_tag_extra_run_vs_non_tag_skip(capsys):
+    """Release (WP5): poza tagiem SKIP, na tagu bez --gh-extra-run-id FAIL z podpowiedzią, z nim PASS."""
+    spec = drp.SPEC_BY_ID["release"]
+    assert spec.wp3_implemented is True
+    assert spec.github_only is False
+    assert spec.gl_protected_only is True
+    assert spec.gl_rules_gated is True
+    assert "release" in drp.GITLAB_RUNNER_PLAN
+
+    # 1. Zwykły PR/main bez release po obu stronach -> SKIP
+    non_tag = drp.build_parity_matrix({}, {})
+    assert next(r for r in non_tag.rows if r.canonical_id == "release").parity == "SKIP"
+
+    # 2. GH skipped + GL brak -> SKIP (gl_rules_gated + gl_protected_only chronią przed MISSING)
+    gh_skip = drp.NormalizedJob("release", "Wydanie obrazu (tag)", "github", "skipped")
+    assert drp._classify_parity(spec, gh_skip, None, stub_mode=False)[0] == "SKIP"
+
+    # 3. GH release.yml success, ale brak joba release w GL -> MISSING
+    gh_ok = drp.NormalizedJob("release", "Wydanie obrazu (tag)", "github", "success")
+    assert drp._classify_parity(spec, gh_ok, None, stub_mode=False)[0] == "MISSING"
+
+    # 4. Tag pipeline w GL (child etap-5 z release=success) bez --gh-extra-run-id -> FAIL + podpowiedź
+    def fake_cli_tag_no_extra(argv):
+        if argv[:3] == ["gh", "api", "repos/o/r/actions/runs/200"]:
+            return {"id": 200, "head_sha": "tagsha", "head_branch": "v1.2.3"}
+        if argv[:3] == ["gh", "api", "--paginate"] and "runs/200/jobs" in argv[3]:
+            return {"jobs": [_gh_job("1. Lint, format i sekrety", "success")]}
+        if argv[:2] == ["glab", "api"] and argv[2] == "projects/62/pipelines/600":
+            return {"id": 600, "sha": "tagsha", "ref": "v1.2.3", "status": "success"}
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/600/jobs" in argv[3]:
+            return [_gl_job("lint", "success")]
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/600/bridges" in argv[3]:
+            return [{"name": "etap-5", "downstream_pipeline": {"id": 601, "status": "success"}}]
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/601/jobs" in argv[3]:
+            return [_gl_job("release", "success", duration=120.0, runner_name="ipcmc-cortex-kvm")]
+        raise AssertionError(f"Nieoczekiwane CLI: {argv}")
+
+    rc_no_extra = drp.main(
+        ["--repo", "o/r", "--gh-run-id", "200", "--gl-pipeline-id", "600"],
+        run_cli=fake_cli_tag_no_extra,
+    )
+    assert rc_no_extra == 1
+    out_no_extra = capsys.readouterr().out
+    assert "`release`" in out_no_extra
+    assert "--gh-extra-run-id" in out_no_extra and "release.yml" in out_no_extra
+
+    # 5. Tag pipeline z --gh-extra-run-id (release.yml) -> PASS i rc=0
+    def fake_cli_tag_with_extra(argv):
+        if argv[:3] == ["gh", "api", "--paginate"] and "runs/201/jobs" in argv[3]:
+            return {"jobs": [_gh_job("Wydanie obrazu (tag)", "success")]}
+        return fake_cli_tag_no_extra(argv)
+
+    rc_ok = drp.main(
+        ["--repo", "o/r", "--gh-run-id", "200", "--gh-extra-run-id", "201", "--gl-pipeline-id", "600"],
+        run_cli=fake_cli_tag_with_extra,
+    )
+    assert rc_ok == 0
+    out_ok = capsys.readouterr().out
+    release_line = next(line for line in out_ok.splitlines() if line.startswith("| `release` |"))
+    assert "**PASS**" in release_line
