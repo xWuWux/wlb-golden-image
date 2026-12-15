@@ -3,12 +3,41 @@
 **Rola:** Administrator Platformy / Operator DevOps + właściciel migracji (decyzje G/D)
 **Odniesienia:** Jira IC20-804 (epik IC20-575); zgłoszenie #25 (CI/CD)
 **Powiązane:** `RB-migracja-gitlab.md` (kod/issues), `RB-etapy-ci.md` + `RB-runnery-testy.md` (parytet), `migracja-issues/`
-**Ostatnia weryfikacja stanu:** 2026-12-10. **Aktualizować po:** każdym domkniętym WP lub decyzji D.
+**Ostatnia weryfikacja stanu:** 2026-12-15. **Aktualizować po:** każdym domkniętym WP lub decyzji D.
 
 > **Cel (stan docelowy):** `tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image` staje się **źródłem prawdy** —
 > kod, **zgłoszenia i MR** trafiają na GitLab; mirror GitHub→GitLab **wyłączony**; GitHub archiwalny
 > (read-only) lub lustro odwrotne. Do tego momentu obowiązuje **dual-run** (GitHub Actions = jedyna
 > wymagana bramka). Ten dokument opisuje drogę do cutoveru i samą sekwencję przełączenia.
+
+> **🔴 DECYZJA WŁAŚCICIELA 2026-12-15 — TWARDY CUTOVER ASAP.** Przechodzimy na GitLab jako **jedyne
+> źródło** możliwie najszybciej (najlepiej dziś), **bez pełnego 4-tygodniowego soaku** z WP-D (§2). Po
+> przełączeniu: **mirror odwrócony GitLab→GitHub (read-only/archiwum)** — to **zmienia wcześniejsze D4**
+> (zakładało brak lustra odwrotnego). Właściciel równolegle rozpoczyna ustalenia z administratorem GitLab
+> (Konrad).
+>
+> **Cutover jest zablokowany KONFIGURACJĄ, nie kodem.** CI krytyczne dla przepływu MR (lint, build,
+> security+SARIF, observability, unit, mutation, formal-logic, etap-5 build+integracja, telemetry) **już
+> działa na GitLabie**, a bramka merge jest **już skonfigurowana** na projekcie 62 (zweryfikowane
+> 2026-12-15): `main` protected (merge+push = Maintainers, force-push off),
+> `only_allow_merge_if_pipeline_succeeds=true`, `merge_method=merge`. `release`/`retry`/`perf` to **ogon**
+> (fast-follow) — nie blokują cutoveru.
+>
+> **Jedyna realna akcja administratora GitLab dla cutoveru: odwrócenie mirrora** — zatrzymać
+> `mirror-control` (GH→GL, projekt 63) i postawić push-mirror GitLab→GitHub (wymaga GitHub PAT z scope
+> `repo`). Fast-follow (nie blokują): `RENOVATE_TOKEN`, `pipeline_schedules`, podniesienie `build_timeout`
+> (~3h, dziś 60 min).
+>
+> **Egzekwowanie przeglądu na GitLab Free.** Natywne `approval_rules`/Code Owners = Premium
+> (`GET /projects/62/approval_rules` → **404**), **ale** `GET /projects/62/merge_requests/:iid/approvals`
+> **działa na Free** (→ 200, zwraca `approved_by[]`, zweryfikowane 2026-12-15), więc przegląd właściciela
+> ścieżek wrażliwych można **egzekwować własną bramką CI** (#59) — Premium nie jest konieczne. `CODEOWNERS`
+> na Free jest doradczy.
+>
+> **Ryzyko przyspieszenia (uczciwie).** Pominięcie soaku WP-D oznacza mniejszą pewność parytetu —
+> rozbieżność GitLab-only może wyjść po cutoverze bez fallbacku na GitHub. **Ale rollback (§7) jest
+> odwracalny aż do §5.4** (wyłączenia mirrora): do tego kroku włączamy mirror z powrotem, GitHub zostaje
+> bramką, zero strat. Okno ryzyka jest więc ograniczone i odwracalne.
 
 ---
 
@@ -34,6 +63,14 @@
 - **Zgłoszenia:** narzędzie `migracja-issues/` gotowe i przepilotowane (3/166, usunięte); tanuki ma **0 issues**,
   scaffolding **33 labele + 3 milestone** założony. Snapshot: 166 issues (114/52), 327 komentarzy.
 - **Scalone (main `f6be5f6`):** #427/#433/#434/#437/#438/#440/#447/#450 (docs), #439/#441/#442 (shim/portability/classify-skip), #443 (#340 mutation), #444 (#288 DR), #445 (KVM probe), #446 (ten plan), #449 (sondy #17/#106), #451 (etap 5), #455 (WP5), #457 (WP7), #458 (GitLab 0/4c/4d), #460 (anty-halucynacja), #461 (doc citations). **Zamknięte:** #448 (pusty duplikat #447). **Otwarte:** #463 (docs-all), #464 (JOB-TOKEN), #465 (telemetry).
+- **Aktualizacja 2026-12-15 (postęp od 10 XII):** scalone (lustrzone na GitLab): #480 (logika retry GitLab
+  `ci_failures.py`/`ci_gitlab.py`), #482 (guard: Docker-OOM = exit 137, licznik `oom_kill` w cgroup v2
+  `memory.events`), #483 (6a perf w potoku podrzędnym `gitlab_stage5`, `PERF_ENFORCE=0` = tylko raport),
+  #484 (runbook aktywacji mostka statusów), #485 (telemetria logs-only `WLB_OTEL_LOGS_ONLY`), #486 (flip
+  parytetu telemetrii), #487 (izolacja `changes.bats` od `IN_*` — odblokowanie 6a). **W toku:** #488 (job
+  `release` + Generic Package Registry, qcow2 zabramkowany `WLB_RELEASE_UPLOAD_QCOW2=0`), #489 (ergonomia MR:
+  szablon, `CODEOWNERS`, `CONTRIBUTING`). Dokumentacja CI/CD odświeżana osobno (`ci-runbook.md` /
+  `RB-etapy-ci.md`).
 
 ---
 
@@ -113,7 +150,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 | D1 | Gdzie code review po cutoverze | ✅ **MR w GitLabie** — deweloperzy przełączają `origin` na tanuki; GitHub tylko archiwum/read-only. |
 | D2 | Zakres migracji danych | ✅ **tylko issues + labele/milestone**; MR/historia dyskusji i Projects/Board zostają w archiwum GitHub. |
 | D3 | 6a/6b w cutoverze | ✅ **6a opcjonalnie po cutoverze; 6b = Proxmox poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`/`OS_*` nie dotyczą cutoveru. |
-| D4 | Los GitHuba po cutoverze | ✅ **archiwum/read-only**; bez lustra odwrotnego GitLab→GitHub (brak egresu/tokenu do utrzymania). |
+| D4 | Los GitHuba po cutoverze | 🔄 **ZMIENIONE 2026-12-15:** archiwum/read-only **z lustrem odwrotnym GitLab→GitHub** (push-mirror z GitHub PAT) — wcześniej zakładano brak lustra; właściciel decyduje się utrzymać read-only odbicie na GitHubie. |
 | D5 | Point of no return | ✅ **§5.7 przełączenie bramki** = moment nieodwracalny; wymagany owner sign-off bezpośrednio przed nim. |
 | D-U / D-O | jak w §3 | ✅ zamknięte przez #449: `unit` na `ipcmc-cortex-builder` (ptrace), `observability` split bez Dockera; bez `docker:dind`. |
 
@@ -136,11 +173,15 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
    - drugi `plan` → **0 nowych zapisów** (idempotencja).
 6. **(Opcja D2)** migracja Projects/Board i historii MR — jeśli w zakresie.
 7. **Przełączenie bramki *(point of no return — po owner sign-off)*:**
-   - na GitLabie: `main` protected, **pipeline wymagany** (merge tylko gdy zielony);
-   - wyłączyć wymóg „GitHub Actions / Gotowe do code review" jako bramki.
+   - na GitLabie **już skonfigurowane (zweryfikowane 2026-12-15):** `main` protected (merge+push =
+     Maintainers, force-push off), `only_allow_merge_if_pipeline_succeeds=true` — pipeline wymagany do merge;
+   - przegląd zmian wrażliwych na Free: własna bramka CI czytająca `/merge_requests/:iid/approvals` (#59);
+   - **akcja:** wyłączyć wymóg „GitHub Actions / Gotowe do code review" jako bramki po stronie GitHuba.
 8. **Praca na GitLab** — deweloperzy przełączają `origin` na `tanuki` (`git remote set-url`); push/MR bezpośrednio.
-9. **GitHub → read-only / archiwum** (D4). Jeśli lustro odwrotne — skonfigurować GitLab→GitHub.
-10. **Rotacja/odwołanie tokenów** — token push mirrora (nie jest już potrzebny) odwołać; zrotować pozostałe.
+9. **GitHub → read-only / archiwum** (D4): skonfigurować **lustro odwrotne GitLab→GitHub** (push-mirror,
+   GitHub PAT) i ustawić repo GitHub jako read-only/archiwum.
+10. **Rotacja/odwołanie tokenów** — stary token mirrora GH→GL odwołać; **utworzyć GitHub PAT dla lustra
+    odwrotnego GitLab→GitHub**; zrotować pozostałe.
 11. **Dokumentacja i komunikacja** — zaktualizować runbooki (`RB-migracja-gitlab.md`: metoda/rollback),
     README (linki do tanuki), powiadomić zespół i interesariuszy (IC20-804).
 
