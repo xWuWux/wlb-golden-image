@@ -248,6 +248,27 @@ def http_error(code):
     return urllib.error.HTTPError("https://otel:4318/v1/traces", code, "błąd", {}, None)
 
 
+def test_export_otlp_pomija_404_dla_traces_i_metrics():
+    sent = []
+
+    def post(url, *a):
+        sent.append(url)
+        if not url.endswith("/v1/logs"):
+            raise http_error(404)
+
+    problems = ct.export_otlp("https://otel:4318", "", {"traces": {}, "metrics": {}, "logs": {}}, post, lambda s: None)
+    assert sent == ["https://otel:4318/v1/traces", "https://otel:4318/v1/metrics", "https://otel:4318/v1/logs"]
+    assert problems == []
+
+
+def test_export_otlp_404_dla_logow_to_nadal_blad():
+    def post(url, *a):
+        raise http_error(404)
+
+    problems = ct.export_otlp("https://otel:4318", "", {"logs": {}}, post, lambda s: None)
+    assert problems == ["logs: HTTP Error 404: błąd"]
+
+
 @pytest.mark.parametrize(
     ("errors", "calls", "problems"),
     [
@@ -317,6 +338,7 @@ def test_main_zapisuje_artefakty(tmp_path, monkeypatch, capsys):
 def test_main_eksport_i_bez_historii(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel:4318")
+    monkeypatch.setenv("WLB_OTEL_LOGS_ONLY", "0")
     sent = []
     gh = FakeGitHub()
     ct.main(
@@ -326,6 +348,32 @@ def test_main_eksport_i_bez_historii(tmp_path, monkeypatch, capsys):
     )
     assert len(sent) == 3 and "Eksport OTLP do http://otel:4318: OK" in capsys.readouterr().out
     assert gh.calls == [("jobs", 42, 2)]  # --history 0: bez zapytań o historię
+
+
+def test_main_eksport_domyslnie_tylko_logi(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("WLB_OTEL_LOGS_ONLY", raising=False)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel:4318")
+    sent = []
+    ct.main(
+        ["--repo", "r", "--run-id", "42", "--history", "0", "--out", str(tmp_path)],
+        gh=FakeGitHub(),
+        post=lambda url, *a: sent.append(url),
+    )
+    assert sent == ["http://otel:4318/v1/logs"]
+    assert "Eksport OTLP do http://otel:4318: OK" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, True), ("1", True), ("true", True), ("0", False), ("false", False), ("no", False), ("off", False)],
+)
+def test_otel_logs_only_flag(monkeypatch, value, expected):
+    if value is None:
+        monkeypatch.delenv("WLB_OTEL_LOGS_ONLY", raising=False)
+    else:
+        monkeypatch.setenv("WLB_OTEL_LOGS_ONLY", value)
+    assert ct.otel_logs_only() is expected
 
 
 def test_github_klient_stronicowanie():
