@@ -1,5 +1,6 @@
 """Diagnoza nieudanych przebiegów CI i decyzja o automatycznym ponowieniu (bez sieci)."""
 
+import ci_gitlab as gl
 import pytest
 
 import ci_failures as cf
@@ -200,3 +201,115 @@ def test_non_numeric_pipeline_id_is_parser_error(monkeypatch):
     monkeypatch.setenv("WLB_CI_RUN_ID", "abc")
     with pytest.raises(SystemExit):
         cf.main(["diagnose", "--repo", "o/r"], gh=FakeGitHub([TEST]))
+
+
+def _make_gitlab_for_retry(parent_jobs, child_jobs, bridges, guard_logs=None, retried_parent=None, retried_child=None):
+    posted = []
+    guard_logs = guard_logs or {}
+    retried_parent = retried_parent if retried_parent is not None else parent_jobs
+    retried_child = retried_child if retried_child is not None else child_jobs
+
+    def fetch(url, token, data=None, headers=None):
+        if data is not None and url.endswith("/retry"):
+            posted.append(url)
+            return {}
+        if url.endswith("/pipelines/10017"):
+            return {"id": 10017, "iid": 5, "ref": "main", "sha": "abc", "status": "failed", "web_url": "u"}
+        if "repository/commits?ref_name=main" in url:
+            return [{"id": "abc"}]
+        if "pipelines/10017/jobs?include_retried=true" in url:
+            return retried_parent
+        if "pipelines/10018/jobs?include_retried=true" in url:
+            return retried_child
+        if "pipelines/10017/jobs?per_page=100" in url:
+            return parent_jobs
+        if "pipelines/10018/jobs?per_page=100" in url:
+            return child_jobs
+        if "pipelines/10017/bridges" in url:
+            return bridges
+        if "pipelines/10018/bridges" in url:
+            return []
+        raise AssertionError(url)
+
+    def fetch_text(url, token, headers=None):
+        for jid, content in guard_logs.items():
+            if f"/jobs/{jid}/artifacts/build/ci-logs/guard.jsonl" in url:
+                return content
+        return None
+
+    provider = gl.GitLab("https://tanuki/api/v4", "62", "tok", fetch=fetch, fetch_text=fetch_text)
+    return provider, posted
+
+
+def test_gitlab_bridges_retry_once_then_stops_on_duplicate_name(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    parent = [{"id": 1, "name": "lint", "status": "success"}]
+    child = [{"id": 20, "name": "build-base", "status": "failed", "failure_reason": "runner_system_failure"}]
+    bridges = [{"id": 2, "name": "etap-5", "status": "failed", "downstream_pipeline": {"id": 10018}}]
+
+    # 1. próba: brak duplikatów (brak też klucza retried) -> ponawia child 10018
+    provider, posted = _make_gitlab_for_retry(parent, child, bridges)
+    monkeypatch.setattr(cf, "GitLab", lambda *a, **k: provider)
+    assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"]) == 0
+    assert posted == ["https://tanuki/api/v4/projects/62/pipelines/10018/retry"]
+
+    # 2. próba: duplikat nazwy build-base w ?include_retried=true -> STOP
+    retried_child = [
+        {"id": 20, "name": "build-base", "status": "failed", "failure_reason": "runner_system_failure"},
+        {"id": 21, "name": "build-base", "status": "failed", "failure_reason": "runner_system_failure"},
+    ]
+    provider2, posted2 = _make_gitlab_for_retry(parent, child, bridges, retried_child=retried_child)
+    monkeypatch.setattr(cf, "GitLab", lambda *a, **k: provider2)
+    assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"]) == 0
+    assert posted2 == []
+    assert "przebieg był już ponawiany" in capsys.readouterr().out
+
+
+def test_gitlab_mixed_pipeline_infra_and_test_never_retries(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    parent = [{"id": 1, "name": "lint", "status": "success"}]
+    child = [
+        {"id": 20, "name": "build-base", "status": "failed", "failure_reason": "runner_system_failure"},
+        {"id": 21, "name": "integration:memory", "status": "failed", "failure_reason": "script_failure"},
+    ]
+    bridges = [{"id": 2, "name": "etap-5", "status": "failed", "downstream_pipeline": {"id": 10018}}]
+    guard_logs = {
+        21: (
+            '{"name": "5. Integracja (memory)", "category": "FAIL", "optional": false,'
+            ' "exit_code": 1, "infra": false}\n'
+        )
+    }
+    provider, posted = _make_gitlab_for_retry(parent, child, bridges, guard_logs=guard_logs)
+    monkeypatch.setattr(cf, "GitLab", lambda *a, **k: provider)
+    assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"]) == 0
+    assert posted == []
+    assert "Automatyczne ponowienie: NIE" in capsys.readouterr().out
+
+
+def test_gitlab_guard_jsonl_infra_retries_while_oom_and_timeout_never_retry(monkeypatch):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    parent = [{"id": 1, "name": "security", "status": "failed", "failure_reason": "script_failure"}]
+
+    infra_log = '{"name": "3. Security", "category": "INFRA", "optional": false, "exit_code": 0, "infra": true}\n'
+    provider_infra, posted_infra = _make_gitlab_for_retry(
+        parent,
+        [],
+        [],
+        guard_logs={1: infra_log},
+    )
+    monkeypatch.setattr(cf, "GitLab", lambda *a, **k: provider_infra)
+    assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"]) == 0
+    assert posted_infra == ["https://tanuki/api/v4/projects/62/pipelines/10017/retry"]
+
+    for bad_cat, code in (("OOM", 137), ("TIMEOUT", 124)):
+        provider_bad, posted_bad = _make_gitlab_for_retry(
+            parent,
+            [],
+            [],
+            guard_logs={
+                1: f'{{"name": "3. Security", "category": "{bad_cat}", "optional": false, "exit_code": {code}}}\n'
+            },
+        )
+        monkeypatch.setattr(cf, "GitLab", lambda *a, _p=provider_bad, **k: _p)
+        assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"]) == 0
+        assert posted_bad == []
