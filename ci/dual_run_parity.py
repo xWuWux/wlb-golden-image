@@ -8,7 +8,12 @@ Do czasu uruchomienia GitLab CI na ``tanuki.gumed.edu.pl`` działa w trybie stub
 
 Przykłady:
     python3 ci/dual_run_parity.py --repo xWuWux/wlb-golden-image --gh-run-id 12345 --gitlab-stub
+    python3 ci/dual_run_parity.py --gh-run-id 12345 --gh-extra-run-id 12346 --gl-pipeline-id 67890
     python3 ci/dual_run_parity.py --gh-json gh.json --gl-json gl.json --out build/parity.md
+
+Uwaga dla ``main`` (refy chronione): w GitLabie job ``telemetry`` działa w stage ``.post`` każdego
+chronionego pipeline'u, a w GitHub Actions to osobny workflow ``ci-observability.yml`` (``workflow_run``).
+Bez ``--gh-extra-run-id <run_id_ci-observability>`` porównanie ``main`` zgłosi ``telemetry=FAIL``.
 """
 
 from __future__ import annotations
@@ -178,11 +183,11 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         "ci-observability.yml",
         "Telemetria przebiegu CI",
         "telemetry",
+        True,
         False,
         True,
         False,
-        False,
-        "GitHub-only (workflow_run); w GitLabie wymaga zamiennika (.post + API)",
+        "WP5 (.post + API; refy chronione; GH wymaga --gh-extra-run-id dla ci-observability.yml)",
     ),
     JobSpec(
         "retry",
@@ -222,6 +227,7 @@ GITLAB_RUNNER_PLAN = {
     "flaky-detect": "ipcmc-cortex-builder (tags: [image-build], rules: opt-in)",
     "build-base": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane])",
     "integration": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane])",
+    "telemetry": "ipcmc-cortex-builder (tags: [image-build], .post, refy chronione)",
 }
 
 
@@ -789,12 +795,12 @@ def _classify_parity(
         if spec.gl_rules_gated:
             notes.append("pominięty na GH; w GL nieutworzony przez rules:")
             return "SKIP", "; ".join(n for n in notes if n)
+        if spec.gl_protected_only:
+            notes.append("pominięty na GH; w GL działa tylko na refach chronionych")
+            return "SKIP", "; ".join(n for n in notes if n)
         if spec.wp3_implemented:
             notes.append("job WP3 powinien istnieć jako skipped w GitLab")
             return "MISSING", "; ".join(notes)
-        if spec.gl_protected_only:
-            notes.append("pominięty na GH; w GL etap 5 działa tylko na refach chronionych (ci/gitlab_stage5.py)")
-            return "SKIP", "; ".join(n for n in notes if n)
         return "SKIP", "; ".join([*notes, "pominięty na GH; brak jeszcze w GL"])
     if gl_job is None:
         if spec.github_only:
@@ -807,6 +813,8 @@ def _classify_parity(
         return "MISSING", "; ".join(notes)
     if gh_job is None:
         notes.append("uruchomiony w GL mimo braku w tym runie GH")
+        if spec.workflow != "ci.yml":
+            notes.append(f"dla `{spec.workflow}` podaj `--gh-extra-run-id <run_id>`")
         return "FAIL", "; ".join(notes)
     if gh_status == "skipped" and gl_status != "skipped":
         notes.append(f"GH skipped vs GL {gl_status}")
@@ -1218,15 +1226,18 @@ def render_markdown(report: ParityReport) -> str:
             lines.append(f"- **{d.canonical_id}** (`{d.parity}`): {d.note or 'wymaga analizy'}")
         lines.append("")
 
+    gh_only_note = (
+        "> Status `GH_ONLY` dotyczy wyłącznie etapów GitHub-only obecnych w porównywanym runie GH; "
+        "etapy nieuruchomione w tym runie (np. `retry` bez `--gh-extra-run-id`) mają status `SKIP`. "
+        "Dla `telemetry` na refach chronionych (`main`) podaj `--gh-extra-run-id` z `ci-observability.yml`."
+    )
     gh_only_rows = [r for r in report.rows if r.parity == "GH_ONLY"]
     if gh_only_rows:
         lines.extend(
             [
                 "## Etapy GitHub-only (bez odpowiednika 1:1 w GitLab)",
                 "",
-                "> Status `GH_ONLY` dotyczy wyłącznie etapów GitHub-only obecnych w porównywanym runie GH; "
-                "etapy nieuruchomione w tym runie (np. `telemetry`/`retry` bez `--gh-extra-run-id`) "
-                "mają status `SKIP`.",
+                gh_only_note,
                 "",
             ]
         )
@@ -1234,14 +1245,7 @@ def render_markdown(report: ParityReport) -> str:
             lines.append(f"- **{g.canonical_id}** (`GH_ONLY`): {g.note}")
         lines.append("")
     else:
-        lines.extend(
-            [
-                "> Status `GH_ONLY` dotyczy wyłącznie etapów GitHub-only obecnych w porównywanym runie GH; "
-                "etapy nieuruchomione w tym runie (np. `telemetry`/`retry` bez `--gh-extra-run-id`) "
-                "mają status `SKIP`.",
-                "",
-            ]
-        )
+        lines.extend([gh_only_note, ""])
 
     return "\n".join(lines)
 
@@ -1259,7 +1263,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=int,
         action="append",
         default=[],
-        help="Dodatkowy run (release/telemetry/retry)",
+        help="Dodatkowy run GH (release / ci-observability.yml dla telemetry na main / retry)",
     )
     p.add_argument("--gh-json", type=Path, help="Lokalny plik JSON z jobami GitHub Actions (offline)")
     p.add_argument("--gl-project-id", default=DEFAULT_GL_PROJECT_ID, help="ID projektu GitLab (domyślnie 62)")

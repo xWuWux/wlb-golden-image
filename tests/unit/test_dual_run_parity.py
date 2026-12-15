@@ -268,6 +268,7 @@ def test_build_parity_matrix_and_divergences():
         _gl_job("observability", "success", duration=5.0),
         _gl_job("unit", "running", duration=3.0),
         _gl_job("mutation", "success", duration=40.0),
+        _gl_job("telemetry", "success", duration=8.0),
         _gl_job("integration: [general]", "success", duration=500.0),
         _gl_job("integration: [radiologia]", "failed", duration=700.0, exit_code=2),
     ]
@@ -293,7 +294,7 @@ def test_build_parity_matrix_and_divergences():
     assert by_id["retry"].parity == "SKIP"  # brak po obu stronach
     assert by_id["ready"].parity == "GH_ONLY"  # GitHub-only (NEEDS/ready.sh)
     assert by_id["security-report"].parity == "GH_ONLY"  # GitHub-only (Code scanning)
-    assert by_id["telemetry"].parity == "GH_ONLY"  # GitHub-only (workflow_run)
+    assert by_id["telemetry"].parity == "PASS"  # WP5 (.post + ci-observability.yml)
     assert by_id["integration"].parity == "FAIL"  # matrix radiologia rc=1 vs rc=2
 
     flavors = {r.flavor: r for r in report.flavor_rows}
@@ -813,3 +814,61 @@ def test_sha_mismatch_both_skipped_wp3_allow_failure_and_edge_cases(tmp_path):
     parsed = json.loads(out_json.read_text(encoding="utf-8"))
     assert parsed["stub_mode"] is False
     assert parsed["gl_child_pipeline_ids"] == [9355]
+
+
+def test_telemetry_flip_main_extra_run_vs_mr_skip(capsys):
+    """Telemetry (WP5): na MR SKIP, na main bez --gh-extra-run-id FAIL z podpowiedzią, z nim PASS."""
+    spec = drp.SPEC_BY_ID["telemetry"]
+    assert spec.wp3_implemented is True
+    assert spec.github_only is False
+    assert spec.gl_protected_only is True
+
+    # 1. MR / niechroniony ref: brak telemetry po obu stronach -> SKIP
+    mr_report = drp.build_parity_matrix({}, {})
+    assert next(r for r in mr_report.rows if r.canonical_id == "telemetry").parity == "SKIP"
+
+    # 2. GH skipped + GL brak przy gl_protected_only=True -> SKIP (nie MISSING mimo wp3_implemented=True)
+    gh_skip = drp.NormalizedJob("telemetry", "Telemetria przebiegu CI", "github", "skipped")
+    assert drp._classify_parity(spec, gh_skip, None, stub_mode=False)[0] == "SKIP"
+
+    # 3. GH uruchomił ci-observability.yml, ale w GL brak joba -> MISSING
+    gh_ok = drp.NormalizedJob("telemetry", "Telemetria przebiegu CI", "github", "success")
+    assert drp._classify_parity(spec, gh_ok, None, stub_mode=False)[0] == "MISSING"
+
+    # 4. Main w GL (.post telemetry) bez --gh-extra-run-id -> FAIL + podpowiedź o ci-observability.yml
+    def fake_cli_no_extra(argv):
+        if argv[:3] == ["gh", "api", "repos/o/r/actions/runs/100"]:
+            return {"id": 100, "head_sha": "abc", "head_branch": "main"}
+        if argv[:3] == ["gh", "api", "--paginate"] and "runs/100/jobs" in argv[3]:
+            return {"jobs": [_gh_job("1. Lint, format i sekrety", "success")]}
+        if argv[:2] == ["glab", "api"] and argv[2] == "projects/62/pipelines/500":
+            return {"id": 500, "sha": "abc", "ref": "main", "status": "success"}
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/500/jobs" in argv[3]:
+            return [_gl_job("lint", "success"), _gl_job("telemetry", "success", duration=9.0)]
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/500/bridges" in argv[3]:
+            return []
+        raise AssertionError(f"Nieoczekiwane CLI: {argv}")
+
+    rc_missing_extra = drp.main(
+        ["--repo", "o/r", "--gh-run-id", "100", "--gl-pipeline-id", "500"],
+        run_cli=fake_cli_no_extra,
+    )
+    assert rc_missing_extra == 1
+    out_missing = capsys.readouterr().out
+    assert "`telemetry`" in out_missing
+    assert "--gh-extra-run-id" in out_missing and "ci-observability.yml" in out_missing
+
+    # 5. Main z --gh-extra-run-id (ci-observability.yml) -> PASS i rc=0
+    def fake_cli_with_extra(argv):
+        if argv[:3] == ["gh", "api", "--paginate"] and "runs/101/jobs" in argv[3]:
+            return {"jobs": [_gh_job("Telemetria przebiegu CI", "success")]}
+        return fake_cli_no_extra(argv)
+
+    rc_with_extra = drp.main(
+        ["--repo", "o/r", "--gh-run-id", "100", "--gh-extra-run-id", "101", "--gl-pipeline-id", "500"],
+        run_cli=fake_cli_with_extra,
+    )
+    assert rc_with_extra == 0
+    out_ok = capsys.readouterr().out
+    telemetry_line = next(line for line in out_ok.splitlines() if line.startswith("| `telemetry` |"))
+    assert "**PASS**" in telemetry_line
