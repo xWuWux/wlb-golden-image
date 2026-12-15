@@ -5,9 +5,10 @@
 #
 # ZAKRES: 0 Net-preflight, przygotowanie (changes) + 1 Lint, 2 Build test, 3 Security,
 #   3.5 Kontrakty obrazu, 4 Testy jednostkowe, 4b Mutacje, 4c Detekcja niestabilności,
-#   4d Modele formalne (Lean). POZA tym plikiem (osobne WP, wymaga runnera KVM):
+#   4d Modele formalne (Lean). Potok podrzędny `etap-5` (ci/gitlab_stage5.py, runner KVM):
 #   - 5 Integracja/migracja (KVM) i 5a Budowa bazy — WP4 (runner z /dev/kvm),
-#   - 6a/6b Benchmarki/efemeryczne — WP9/WP10,
+#   - release na tagach v* (`ci/release.sh` + `ci/gitlab_release.sh`) — WP5,
+#   - 6a Benchmarki (`perf`) / 6b (WP10),
 #   - bramka „ready” — tu zastępuje ją status całego pipeline'u (redesign ready.py: #428).
 # Walidacja: glab ci lint (składnia zweryfikowana wobec tanuki).
 
@@ -67,6 +68,8 @@ default:
       *) export EVENT=push ;;
     esac
   - export BASE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
+  # Tag vX.Y.Z zawsze buduje obraz bazowy + general (nawet przy przesunięciu tagu nad zmianą doc_only).
+  - '[ -n "${CI_COMMIT_TAG:-}" ] && export BASE="" || true'
   - export LABELS="$(python3 -c "import os,json;print(json.dumps([x for x in os.environ.get('CI_MERGE_REQUEST_LABELS','').split(',') if x]))")"
 
 # Które kosztowne etapy uruchomić — wypisuje klucz=wartość (formal/image/flavors/...).

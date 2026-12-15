@@ -102,6 +102,9 @@ def test_image_version_from_tag_and_release_job(env, monkeypatch):
     assert "libguestfs-test-tool" in script
     assert 'cp -a "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID/artifacts/." build/artifacts/' in script
     assert 'cp -a "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID/artifacts" build/artifacts' not in script
+    assert job["variables"]["WLB_RELEASE_UPLOAD_QCOW2"] == "0"
+    monkeypatch.setenv("WLB_RELEASE_UPLOAD_QCOW2", "1")
+    assert s5.pipeline()["release"]["variables"]["WLB_RELEASE_UPLOAD_QCOW2"] == "1"
 
 
 def test_image_version_fallback_without_tag(env, monkeypatch):
