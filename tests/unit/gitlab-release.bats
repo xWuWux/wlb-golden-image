@@ -96,7 +96,11 @@ if "/packages/generic/" in url and method == "GET":
 if "/packages?" in url and method == "GET":
     pkg_dir = package_root / "wlb-release" / "v1.2.3"
     if pkg_dir.is_dir():
-        respond(200, json.dumps([{"id": 1, "name": "wlb-release", "version": "v1.2.3"}]))
+        packages = [
+            {"id": 99, "name": "wlb-release-other", "version": "v1.2.3"},
+            {"id": 1, "name": "wlb-release", "version": "v1.2.3"},
+        ]
+        respond(200, json.dumps(packages))
     respond(200, "[]")
 
 if "/packages/1/package_files" in url and method == "GET":
@@ -308,4 +312,34 @@ PY
   [ "$status" -ne 0 ]
   [[ $output == *"suma bad.qcow2 nie zgadza się"* ]]
   [ ! -s "$CALLS" ]
+}
+
+@test "WLB_RELEASE_UPLOAD_QCOW2=1: odrzuca obraz niezgodny z image-release i ignoruje inne paczki o tej samej wersji" {
+  cat >"$RELEASE_DIR/image-release" <<'EOF'
+WLB_IMAGE_NAME=wlb-general
+WLB_IMAGE_VERSION=1.2.3
+WLB_IMAGE_DATE=20261215
+EOF
+  local img="$BATS_TEST_TMPDIR/wlb-general-1.2.3-20261215.qcow2"
+  local wrong="$BATS_TEST_TMPDIR/other-1.2.3-20261215.qcow2"
+  printf 'ok-qcow2\n' >"$img"
+  printf 'wrong-qcow2\n' >"$wrong"
+  (cd "$BATS_TEST_TMPDIR" && sha256sum "wlb-general-1.2.3-20261215.qcow2" >"$RELEASE_DIR/wlb-general-1.2.3-20261215.qcow2.sha256")
+  (cd "$BATS_TEST_TMPDIR" && sha256sum "other-1.2.3-20261215.qcow2" >"${wrong}.sha256")
+  (cd "$RELEASE_DIR" && sha256sum one.txt two.txt CHANGELOG.md image-release wlb-general-1.2.3-20261215.qcow2.sha256 >SHA256SUMS)
+
+  # F2: jawny obraz niezgodny z image-release -> fail przed API
+  run env WLB_RELEASE_UPLOAD_QCOW2=1 WLB_RELEASE_IMAGE="$wrong" "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -ne 0 ]
+  [[ $output == *"nie odpowiada image-release"* ]]
+  [ ! -s "$CALLS" ]
+
+  # F1: mock zwraca wlb-release-other (id=99) przed wlb-release (id=1); drugi przebieg musi sprawdzić id=1
+  run env WLB_RELEASE_UPLOAD_QCOW2=1 WLB_RELEASE_IMAGE="$img" "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -eq 0 ]
+  run env WLB_RELEASE_UPLOAD_QCOW2=1 WLB_RELEASE_IMAGE="$img" "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -eq 0 ]
+  [[ $output == *"pakiet istnieje i suma OK: wlb-general-1.2.3-20261215.qcow2"* ]]
+  grep -q '^GET .*/packages/1/package_files' "$CALLS"
+  refute grep -q '^GET .*/packages/99/package_files' "$CALLS"
 }

@@ -96,20 +96,27 @@ QCOW2_PATH=""
 QCOW2_NAME=""
 QCOW2_SUM=""
 if [[ $UPLOAD_QCOW2 == 1 ]]; then
-  if [[ -n $QCOW2_ARG ]]; then
-    QCOW2_PATH=$QCOW2_ARG
-  elif [[ -s $RELEASE_DIR/image-release ]]; then
+  expected_qcow2_name=""
+  if [[ -s $RELEASE_DIR/image-release ]]; then
     rel_name=$(sed -n 's/^WLB_IMAGE_NAME=//p' "$RELEASE_DIR/image-release")
     rel_version=$(sed -n 's/^WLB_IMAGE_VERSION=//p' "$RELEASE_DIR/image-release")
     rel_date=$(sed -n 's/^WLB_IMAGE_DATE=//p' "$RELEASE_DIR/image-release")
     [[ -n $rel_name && -n $rel_version && -n $rel_date ]] ||
       die "WLB_RELEASE_UPLOAD_QCOW2=1: niekompletny image-release w $RELEASE_DIR"
-    QCOW2_PATH="output/${rel_name}-${rel_version}-${rel_date}/${rel_name}-${rel_version}-${rel_date}.qcow2"
+    expected_qcow2_name="${rel_name}-${rel_version}-${rel_date}.qcow2"
+  fi
+  if [[ -n $QCOW2_ARG ]]; then
+    QCOW2_PATH=$QCOW2_ARG
+  elif [[ -n $expected_qcow2_name ]]; then
+    QCOW2_PATH="output/${rel_name}-${rel_version}-${rel_date}/${expected_qcow2_name}"
   else
     die "WLB_RELEASE_UPLOAD_QCOW2=1: podaj ścieżkę obrazu qcow2 (WLB_RELEASE_IMAGE) albo image-release w $RELEASE_DIR"
   fi
   [[ -f $QCOW2_PATH ]] || die "WLB_RELEASE_UPLOAD_QCOW2=1: brak obrazu $QCOW2_PATH"
   QCOW2_NAME=$(basename "$QCOW2_PATH")
+  if [[ -n $expected_qcow2_name && $QCOW2_NAME != "$expected_qcow2_name" ]]; then
+    die "WLB_RELEASE_UPLOAD_QCOW2=1: obraz '$QCOW2_NAME' nie odpowiada image-release ('$expected_qcow2_name')"
+  fi
   qcow2_sum_file=""
   if [[ -s $RELEASE_DIR/${QCOW2_NAME}.sha256 ]]; then
     qcow2_sum_file="$RELEASE_DIR/${QCOW2_NAME}.sha256"
@@ -176,7 +183,7 @@ if [[ $UPLOAD_QCOW2 == 1 ]]; then
   remote_qcow2_sum=""
   code=$(http_get "$API/projects/$PROJECT/packages?package_type=generic&package_name=wlb-release&package_version=$(urlencode "$TAG")" "$TMP/packages.json")
   [[ $code == 200 ]] || die_api "GET packages dla $TAG: HTTP $code" "$TMP/packages.json"
-  pkg_id=$(jq -r --arg ver "$TAG" 'map(select(.version == $ver)) | .[0].id // empty' "$TMP/packages.json")
+  pkg_id=$(jq -r --arg ver "$TAG" 'map(select(.name == "wlb-release" and .version == $ver)) | .[0].id // empty' "$TMP/packages.json")
   if [[ -n $pkg_id ]]; then
     code=$(http_get "$API/projects/$PROJECT/packages/$pkg_id/package_files?per_page=100" "$TMP/package-files.json")
     [[ $code == 200 ]] || die_api "GET package_files $pkg_id: HTTP $code" "$TMP/package-files.json"
