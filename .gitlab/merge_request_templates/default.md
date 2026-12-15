@@ -1,9 +1,9 @@
 <!-- WLB golden image — szablon MR (GitLab). Usługa regulowana (Tier 4): zob. CONTRIBUTING.md. -->
-<!-- Odpowiednik 1:1 szablonu PR z GitHuba: .github/pull_request_template.md. -->
+<!-- Bazuje na szablonie PR z GitHuba: .github/pull_request_template.md (wspólna treść; niżej dodatkowa uwaga o GitLab Free). -->
 
 ## Co i po co
 <!-- Zwięźle: jaki problem rozwiązuje ten MR. Podlinkuj zgłoszenie. -->
-Zamyka #
+Closes #
 
 ## Jak przetestowano
 <!-- Które testy to pilnują i jak je uruchomić. -->
@@ -22,5 +22,9 @@ Zamyka #
       i przykład `cloud-init/lab-user-data.example.yaml` (etap 3.5 i tak zablokuje rozjazd).
 - [ ] Zmiana wrażliwa (audyt, uwierzytelnianie, sieć, proces wydania, dane) — oznacz, bo wymaga
       przeglądu właściciela obszaru (CODEOWNERS, #59).
+
+> **Uwaga (GitLab Free):** `.gitlab/CODEOWNERS` ma dziś charakter wyłącznie doradczy — nie blokuje
+> scalenia MR (Code Owners to funkcja Premium/Ultimate). Przegląd właściciela obszaru jest wymagany
+> procesowo (#59).
 
 <!-- „Nie dotyczy” dla regresji — uzasadnienie (np. sama dokumentacja, zmiana pinu zależności): -->

@@ -18,15 +18,17 @@ po cutoverze; przełączenie źródła prawdy to osobna decyzja opisana w
   [`.gitlab/merge_request_templates/default.md`](.gitlab/merge_request_templates/default.md)
   (automatycznie dla nowych MR — projekt nie ma ustawionego własnego szablonu).
 - **Bramka scalenia:** włączone `only_allow_merge_if_pipeline_succeeds` — MR można scalić dopiero po
-  zielonym pipeline GitLaba dla ocenianego commitu. Rozwiązywanie wątków dyskusji nie jest wymagane
-  (`only_allow_merge_if_all_discussions_are_resolved=false`); `merge_method=merge`,
+  zielonym pipeline GitLaba dla ocenianego commitu. Rozwiązywanie wątków dyskusji nie jest obecnie
+  wymagane (`only_allow_merge_if_all_discussions_are_resolved=false` — stan przejściowy; docelowo
+  `docs/ochrona-galezi.md:16` wymaga rozwiązania wątków). `merge_method=merge`,
   `squash_option=default_off`, gałąź źródłowa usuwana po scaleniu.
 - **Ochrona `main` i tagów:** `main` to protected branch — push i merge tylko dla Maintainerów
   (access level 40), force-push wyłączony; tag `v*` może utworzyć tylko Maintainer (poziom 40).
-  Projekt 62 działa na licencji Free, więc Code Owners i approval rules GitLaba nie są aktywne
-  (wymagają Premium/Ultimate): `CODEOWNERS` w korzeniu ma dziś wyłącznie charakter doradczy (bez
-  egzekwowania) i jest placeholderem bez właścicieli — przydział obszarów i egzekwowanie recenzji
-  czeka na #59.
+  Projekt 62 działa na licencji Free: konfigurowalne Code Owners i approval rules (`approval_rules`)
+  są niedostępne (Premium/Ultimate), a `.gitlab/CODEOWNERS` ma dziś wyłącznie charakter doradczy (bez
+  egzekwowania) i jest placeholderem bez właścicieli. Endpoint per-MR
+  `GET /merge_requests/:iid/approvals` odpowiada na Free (200; `approved_by[]`, `user_can_approve`),
+  więc własną bramkę aprobat można zbudować w CI — decyzja i przydział obszarów czekają na #59.
 
 ## Reguła regresji (obowiązkowa)
 
