@@ -14,7 +14,7 @@ setup() {
   export CI_API_V4_URL="http://gitlab.test/api/v4"
   export CI_PROJECT_ID="62"
   export MOCK_DIR="$BATS_TEST_TMPDIR/api"
-  unset MOCK_REJECT_PATCH MOCK_RELEASE_HTTP WLB_RELEASE_DRY_RUN
+  unset MOCK_REJECT_PATCH MOCK_RELEASE_HTTP WLB_RELEASE_DRY_RUN WLB_RELEASE_UPLOAD_QCOW2 WLB_RELEASE_IMAGE
   mkdir -p "$MOCK_DIR"
   write_fake_curl
 
@@ -29,6 +29,7 @@ setup() {
 write_fake_curl() {
   cat >"$STUBS/curl" <<'PY'
 #!/usr/bin/env python3
+import hashlib
 import json
 import os
 import pathlib
@@ -89,8 +90,23 @@ if "/packages/generic/" in url and method == "GET":
     rel = url.split("/packages/generic/", 1)[1]
     p = package_root / rel
     if p.is_file():
-        respond(200, p.read_text(encoding="utf-8"))
+        respond(200, p.read_text(encoding="utf-8", errors="replace"))
     respond(404, '{"message":"404"}')
+
+if "/packages?" in url and method == "GET":
+    pkg_dir = package_root / "wlb-release" / "v1.2.3"
+    if pkg_dir.is_dir():
+        respond(200, json.dumps([{"id": 1, "name": "wlb-release", "version": "v1.2.3"}]))
+    respond(200, "[]")
+
+if "/packages/1/package_files" in url and method == "GET":
+    pkg_dir = package_root / "wlb-release" / "v1.2.3"
+    files = []
+    if pkg_dir.is_dir():
+        for p in sorted(pkg_dir.iterdir()):
+            if p.is_file():
+                files.append({"file_name": p.name, "file_sha256": hashlib.sha256(p.read_bytes()).hexdigest()})
+    respond(200, json.dumps(files))
 
 if "/packages/generic/" in url and method == "PUT" and upload:
     rel = url.split("/packages/generic/", 1)[1]
@@ -257,5 +273,39 @@ PY
   [ "$status" -eq 0 ]
   [[ $output == *"DRY-RUN"* ]]
   [ ! -f "$MOCK_DIR/release.json" ]
+  [ ! -s "$CALLS" ]
+}
+
+@test "WLB_RELEASE_UPLOAD_QCOW2=1: upload qcow2 i link w Release bez pobierania GET na plik" {
+  local img="$BATS_TEST_TMPDIR/wlb-general-1.2.3-20261215.qcow2"
+  printf 'fake-qcow2-payload\n' >"$img"
+  (cd "$BATS_TEST_TMPDIR" && sha256sum "wlb-general-1.2.3-20261215.qcow2" >"$RELEASE_DIR/wlb-general-1.2.3-20261215.qcow2.sha256")
+  (cd "$RELEASE_DIR" && sha256sum one.txt two.txt CHANGELOG.md wlb-general-1.2.3-20261215.qcow2.sha256 >SHA256SUMS)
+
+  run env WLB_RELEASE_UPLOAD_QCOW2=1 WLB_RELEASE_IMAGE="$img" "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -eq 0 ]
+  [ -f "$MOCK_DIR/packages/wlb-release/v1.2.3/wlb-general-1.2.3-20261215.qcow2" ]
+  jq -e '.assets.links | map(.name) | index("wlb-general-1.2.3-20261215.qcow2") != null' "$MOCK_DIR/release.json" >/dev/null
+  # Drugi przebieg: idempotentny — sprawdza package_files bez GET na duży plik i bez drugiego PUT
+  run env WLB_RELEASE_UPLOAD_QCOW2=1 WLB_RELEASE_IMAGE="$img" "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -eq 0 ]
+  [[ $output == *"pakiet istnieje i suma OK: wlb-general-1.2.3-20261215.qcow2"* ]]
+  [ "$(grep -c '^PUT .*wlb-general-1\.2\.3-20261215\.qcow2$' "$CALLS")" -eq 1 ]
+  refute grep -q '^GET .*packages/generic/.*\.qcow2$' "$CALLS"
+}
+
+@test "WLB_RELEASE_UPLOAD_QCOW2=1: brak qcow2 lub zła suma przerywa przed API" {
+  run env WLB_RELEASE_UPLOAD_QCOW2=1 WLB_RELEASE_IMAGE="$BATS_TEST_TMPDIR/missing.qcow2" \
+    "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -ne 0 ]
+  [[ $output == *"brak obrazu"* ]]
+  [ ! -s "$CALLS" ]
+
+  local img="$BATS_TEST_TMPDIR/bad.qcow2"
+  printf 'real\n' >"$img"
+  printf '0000000000000000000000000000000000000000000000000000000000000000  bad.qcow2\n' >"${img}.sha256"
+  run env WLB_RELEASE_UPLOAD_QCOW2=1 WLB_RELEASE_IMAGE="$img" "$RELEASE_SCRIPT" v1.2.3 "$RELEASE_DIR"
+  [ "$status" -ne 0 ]
+  [[ $output == *"suma bad.qcow2 nie zgadza się"* ]]
   [ ! -s "$CALLS" ]
 }
