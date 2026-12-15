@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ci"))
 import gitlab_stage5 as s5
 
-FLAGS = ("image", "radiologia", "memory", "histologia", "pediatria")
+FLAGS = ("image", "radiologia", "memory", "histologia", "pediatria", "perf")
 
 
 @pytest.fixture
@@ -42,7 +42,18 @@ def test_general_always_and_flavors_by_flags(env):
         "integration:memory",
         "integration:pediatria",
     ]
-    assert doc["stages"] == ["baza", "integracja", "release"]
+    assert doc["stages"] == ["baza", "integracja", "perf", "release"]
+    assert "perf" not in doc  # job perf tylko przy fladze perf (opt-in)
+
+
+def test_perf_job_opt_in(env):
+    env(image="true", perf="true")
+    job = s5.pipeline()["perf"]
+    assert job["stage"] == "perf" and job["needs"] == ["build-base"] and job["tags"] == ["kvm"]
+    assert job["variables"]["PERF_ENFORCE"] == "0" and job["variables"]["PERF_REPEAT"] == "3"
+    assert "ci/perf.sh" in job["script"]
+    assert 'cp -a "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID/output/." output/' in job["script"]
+    assert job["artifacts"]["when"] == "always" and job["artifacts"]["paths"] == ["build/perf/"]
 
 
 def test_integration_matches_github_contract(env):
@@ -76,7 +87,7 @@ def test_image_version_from_tag_and_release_job(env, monkeypatch):
     monkeypatch.setenv("CI_COMMIT_TAG", "v1.2.3")
     doc = s5.pipeline()
     assert doc["variables"]["IMAGE_VERSION"] == "1.2.3"
-    assert doc["stages"] == ["baza", "integracja", "release"]
+    assert doc["stages"] == ["baza", "integracja", "perf", "release"]
     job = doc["release"]
     assert job["stage"] == "release"
     assert job["needs"] == [{"job": "integration:general", "artifacts": True}]

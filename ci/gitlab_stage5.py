@@ -85,7 +85,7 @@ def pipeline() -> dict:
             },
         }
     build_flags = {f"WLB_BUILD_{f.upper()}": "1" if flag(f) else "0" for f in FLAVORS}
-    doc: dict = {"stages": ["baza", "integracja", "release"], "variables": variables}
+    doc: dict = {"stages": ["baza", "integracja", "perf", "release"], "variables": variables}
     doc["build-base"] = {
         **common(),
         "stage": "baza",
@@ -183,6 +183,29 @@ def pipeline() -> dict:
             "paths": ["build/release/", "build/ci-logs/"],
         },
     }
+    # Etap 6a (perf): opt-in przez flagę `perf` (etykieta/zmienna, jak 6a na GitHubie).
+    # Benchmark obrazu bazowego względem ci/perf-budget.env; report-only w CI (PERF_ENFORCE=0)
+    # do czasu kalibracji progów na runnerze GUMed (#10/#417). Błąd pomiaru nadal blokuje (rc 2).
+    if flag("perf"):
+        doc["perf"] = {
+            **common(),
+            "stage": "perf",
+            "needs": ["build-base"],
+            "timeout": "60m",
+            "variables": {
+                "PERF_REPEAT": os.environ.get("PERF_REPEAT", "3"),
+                "PERF_BOOT_REPEAT": "3",
+                "PERF_ENFORCE": "0",
+            },
+            "script": [
+                "ci/install-tools.sh lint security",
+                f'test -s "{HANDOFF}/image_date" || {{ echo "Brak obrazu z 5a w {HANDOFF}"; exit 1; }}',
+                "mkdir -p output",
+                f'cp -a "{HANDOFF}/output/." output/',
+                "ci/perf.sh",
+            ],
+            "artifacts": {"when": "always", "expire_in": "90 days", "paths": ["build/perf/"]},
+        }
     return doc
 
 
