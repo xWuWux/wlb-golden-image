@@ -163,7 +163,12 @@ def pipeline() -> dict:
         "needs": [{"job": "integration:general", "artifacts": True}],
         "timeout": "240m",
         "resource_group": "release-$CI_COMMIT_TAG",
-        "variables": {"GIT_DEPTH": "0", "LIBGUESTFS_BACKEND": "direct"},
+        "variables": {
+            "GIT_DEPTH": "0",
+            "LIBGUESTFS_BACKEND": "direct",
+            # Opcjonalna publikacja qcow2 (>4 GB) do Generic Package Registry (bramkowana do zamknięcia #12b/#15).
+            "WLB_RELEASE_UPLOAD_QCOW2": os.environ.get("WLB_RELEASE_UPLOAD_QCOW2", "0"),
+        },
         "script": [
             "ci/install-tools.sh lint security",
             "apt-get update -qq && apt-get install -yqq --no-install-recommends libguestfs-tools linux-image-virtual",
