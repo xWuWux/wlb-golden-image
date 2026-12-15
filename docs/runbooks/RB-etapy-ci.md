@@ -159,6 +159,7 @@ Stan `.gitlab-ci.yml` po #488 (zweryfikowany 2026-12-15): parent stages
 | 4d Modele formalne | job z `ci/install-lean.sh` + `rules:changes` z `ci/formal-paths.txt`; `needs:[changes,lint]`, `timeout: 15m` | jest (#458) |
 | 5a Budowa bazy | `build-base` w potoku podrzędnym `ci/gitlab_stage5.py`; `tags: [kvm]`; obraz → `/ci-images/wlb-golden-image/<id potoku>` (nie artefakt GitLaba) | **jest** (#451) |
 | 5 Integracja | `integration:<flavor>` w potoku podrzędnym; `needs: [build-base]`; obraz z `/ci-images/...` | **jest** (#451) |
+| 5 (pominięte) | `etap-5-pominiety` w child `ci/gitlab_stage5.py` — pojedynczy job informacyjny (bez budowy), gdy `ci/changes.sh` dał `image=false` | jest |
 | 6a Benchmarki | `perf` w child `ci/gitlab_stage5.py`, stage `perf`; `needs:[build-base]`, `tags:[kvm]`, opt-in `perf=true`, `PERF_ENFORCE=0` (report-only), `timeout:60m` | **jest** (#483); E2E na runnerze GUMed do potwierdzenia |
 | Release (tag) | `release` w child, stage `release`; tylko tag `vX.Y.Z`; `needs:[integration:general]` z artefaktami; `ci/release.sh` + `ci/gitlab_release.sh`; `WLB_RELEASE_UPLOAD_QCOW2=0` (qcow2 nie publikowany); `timeout:240m`; protected tag `v*` | **jest** (#481); pierwszy tag/release E2E pending; **ryzyko:** projekt 62 ma `build_timeout=3600` (60 min), więc 240m może zostać przerwane, jeśli Konrad nie podniesie limitu |
 | powiadom-infrastrukture | trigger `ip_cmc/infrastructure` (project 3) po push na main; `needs:[changes,etap-5]`; tylko `image=true`; token grupy `IPCMC_INFRA_TRIGGER_TOKEN`; `.gitlab-ci.yml:394-416` | jest |
