@@ -1,0 +1,27 @@
+# WLB golden image — CODEOWNERS GitLaba (placeholder; bez przydzielonych właścicieli).
+#
+# Status: brak decyzji o właścicielach obszarów — temat otwarty w #59
+# („Przegląd kodu i CODEOWNERS: wymagane review dla obszarów wrażliwych”).
+# Nie wpisuj tu domyślnych ani przykładowych właścicieli: przydział zespołów/osób
+# wymaga świadomej decyzji właściciela projektu (#59).
+#
+# Położenie: GitLab przeszukuje (pierwszy znaleziony wygrywa):
+#   ./CODEOWNERS  ->  ./docs/CODEOWNERS  ->  ./.gitlab/CODEOWNERS
+# Ten plik jest w .gitlab/CODEOWNERS — świadomie poza korzeniem, żeby nie kolidować
+# z GitHubem, gdy dojdą reguły z sekcjami `[Sekcja]` i grupami GitLaba. GitHub nie
+# czyta tej lokalizacji.
+#
+# Ograniczenie GitLaba (stan na 2026-12-15): projekt 62 działa na licencji Free.
+# Code Owners i projektowe reguły approval rules to funkcje Premium/Ultimate
+# (API approval_rules zwraca 404), a protected branch `main` nie ma włączonego
+# code_owner_approval_required. Ten plik ma dziś charakter wyłącznie doradczy —
+# nie blokuje scalenia MR.
+#
+# Uwaga: endpoint per-MR GET /merge_requests/:iid/approvals odpowiada na Free (200;
+# m.in. approved_by[], user_can_approve), więc własną bramkę aprobat można zbudować
+# w CI (#59). To osobna decyzja — CODEOWNERS jej nie zastępuje.
+#
+# TODO(#59): po decyzji o właścicielach obszarów i egzekwowaniu recenzji dopisz
+# reguły w składni:
+#   <wzorzec ścieżki>  @użytkownik_lub_@grupa
+# i zaktualizuj docs/ochrona-galezi.md oraz szablon MR.

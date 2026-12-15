@@ -2,7 +2,7 @@
 
 ## Co i po co
 <!-- Zwięźle: jaki problem rozwiązuje ten PR. Podlinkuj zgłoszenie. -->
-Zamyka #
+Closes #
 
 ## Jak przetestowano
 <!-- Które testy to pilnują i jak je uruchomić. -->
