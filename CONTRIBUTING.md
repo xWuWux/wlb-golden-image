@@ -24,8 +24,9 @@ po cutoverze; przełączenie źródła prawdy to osobna decyzja opisana w
 - **Ochrona `main` i tagów:** `main` to protected branch — push i merge tylko dla Maintainerów
   (access level 40), force-push wyłączony; tag `v*` może utworzyć tylko Maintainer (poziom 40).
   Projekt 62 działa na licencji Free, więc Code Owners i approval rules GitLaba nie są aktywne
-  (wymagają Premium/Ultimate); `CODEOWNERS` w korzeniu jest na razie placeholderem bez właścicieli
-  — przydział obszarów i egzekwowanie recenzji czeka na #59.
+  (wymagają Premium/Ultimate): `CODEOWNERS` w korzeniu ma dziś wyłącznie charakter doradczy (bez
+  egzekwowania) i jest placeholderem bez właścicieli — przydział obszarów i egzekwowanie recenzji
+  czeka na #59.
 
 ## Reguła regresji (obowiązkowa)
 
