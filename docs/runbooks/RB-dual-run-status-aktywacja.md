@@ -36,7 +36,7 @@ może wysłać `error` na zły commit.
 
 ### 0.1. Potwierdzona osiągalność tanuki z GitHub Actions
 
-Sonda `tanuki-reachability.yml` (PR #478, merge `3c1bc8a`) uruchomiona z **hostowanego** runnera
+Sonda `tanuki-reachability.yml` (PR #478, merge `9e00908`) uruchomiona z **hostowanego** runnera
 GitHub Actions potwierdziła, że tanuki jest osiągalne:
 
 | Element | Wynik |
@@ -62,7 +62,7 @@ chcesz monitorować osiągalność (wtedy osobna decyzja).
 | `.github/workflows/dual-run-status.yml` | ręczny workflow GitHub Actions: wejścia `sha` (wymagane) i `pipeline_id` (opcjonalne); `permissions: statuses: write`; uruchamia bridge | `.github/workflows/dual-run-status.yml:1-45` |
 | `ci/gitlab_status_bridge.py` | mapowanie statusu GitLaba → GitHub commit status; dry-run domyślnie; `--post` aktywuje zapis; dedupe po `context` | `ci/gitlab_status_bridge.py:1-214` |
 | `ci/dual-run-status.sh` | wrapper dla **strony GitLaba**: bierze `ci_run_id` z `ci/common.sh` i woła bridge; działa tylko na GitLabie | `ci/dual-run-status.sh:1-9` |
-| `ci/ci_gitlab.py` | klient GitLaba: `GITLAB_TOKEN` ma pierwszeństwo przed `CI_JOB_TOKEN`; domyślny projekt 62 i URL tanuki | `ci/ci_gitlab.py:20-21,90-110,133-141` |
+| `ci/ci_gitlab.py` | klient GitLaba: `GITLAB_TOKEN` ma pierwszeństwo przed `CI_JOB_TOKEN`; domyślny projekt 62 i URL tanuki | `ci/ci_gitlab.py:21-22,149-185,213-224` |
 | `RB-dual-run-status.md` | kontrakt: `context=dual-run/gitlab`, mapowanie fail-closed, tryby dry-run/offline/post | `RB-dual-run-status.md:13-42` |
 | `tests/unit/test_gitlab_status_bridge.py` | testy mapowania, SHA dla MR, dedupe i dry-run | `tests/unit/test_gitlab_status_bridge.py:18-53` |
 | GitHub ruleset 26372851 | wymaga tylko `Gotowe do code review`; `strict=false`; brak `dual-run/gitlab` | `docs/ochrona-galezi.md:3`; odczyt API 2026-12-14 |
@@ -184,7 +184,7 @@ Oczekiwane: `GITLAB_TOKEN` na liście sekretów; obie zmienne na liście. Warto�
 ### 3.3. Znajdź SHA i pipeline
 
 ```bash
-SHA=$(git rev-parse HEAD)          # commit, który jest też na GitHubie
+SHA=$(git rev-parse origin/main)   # SHA maina z GitHuba (nie lokalnego HEAD — możesz być na innej gałęzi)
 glab api "projects/62/repository/commits/${SHA}" | jq -r '.short_id'   # 404 = mirror jeszcze nie doszedł
 glab api "projects/62/pipelines?sha=${SHA}&per_page=5" \
   | jq -r '.[] | [.id,.status,.ref,.web_url] | @tsv'
@@ -231,7 +231,14 @@ Oczekiwane: ten sam `payload`, `"dry_run": true`. Jeśli `brak pipeline'u GitLab
 dry-run to §3.4 (CLI bez `--post`) — wykonaj go najpierw.
 
 ```bash
-PIPELINE_ID=<ID>   # opcjonalnie; bez niego bridge wybierze najnowszy pipeline dla SHA
+# Wariant 1: bez pipeline_id — bridge wybierze najnowszy pipeline dla SHA
+gh workflow run dual-run-status.yml \
+  --repo xWuWux/wlb-golden-image \
+  --ref main \
+  -f sha="${SHA}"
+
+# Wariant 2: ze znanym pipeline_id
+PIPELINE_ID="9232"
 gh workflow run dual-run-status.yml \
   --repo xWuWux/wlb-golden-image \
   --ref main \
@@ -239,11 +246,13 @@ gh workflow run dual-run-status.yml \
   -f pipeline_id="${PIPELINE_ID}"
 ```
 
-`pipeline_id` możesz pominąć, jeśli chcesz, żeby bridge wybrał najnowszy pipeline dla SHA.
+`pipeline_id` jest opcjonalny — wariant 1 wybiera najnowszy pipeline dla SHA.
 
-**Zawsze `--ref main`.** Workflow robi `actions/checkout` wybranego refa
-(`.github/workflows/dual-run-status.yml:27`); uruchomienie z cudzej gałęzi wykonałoby jej kod z
-sekretem `GITLAB_TOKEN`. To jest realne ryzyko, dopóki workflow nie przypina `ref` na sztywno — patrz §7.
+**Zawsze `--ref main`.** GitHub ładuje definicję workflow **z refa dispatchu** i wykonuje jej kroki
+`run:` (w tym ten z `GITLAB_TOKEN`) niezależnie od `actions/checkout`
+(`.github/workflows/dual-run-status.yml:27`) — checkout **nie** jest mechanizmem ochrony.
+Uruchomienie z cudzej gałęzi wykonałoby jej kod z sekretem; realna bramka to GitHub Environment
+albo organizacyjny zakaz dispatchu z innych refów — patrz §7.
 
 ### 3.6. Obserwuj i zweryfikuj
 
@@ -323,17 +332,33 @@ potrzebna do ręcznej aktywacji z §3.
 | Element | Wartość |
 |---|---|
 | Zmienna GitLab | `GITHUB_TOKEN` — masked + protected; fine-grained PAT z „Commit statuses: Read and write” na `xWuWux/wlb-golden-image` (klasyczny PAT: `repo:status`) |
-| Job | `.post` albo ręczny job w `.gitlab-ci.yml`, który woła `ci/dual-run-status.sh --repo xWuWux/wlb-golden-image --post` |
+| Job | `.post` **z zewnętrznym triggerem** (webhook po zakończeniu albo wyliczenie stanu z jobów — patrz niżej) albo ręczny job w `.gitlab-ci.yml`, który woła `ci/dual-run-status.sh --repo xWuWux/wlb-golden-image --post` |
 | Token do odczytu GitLaba | `GITLAB_TOKEN` (`read_api`) albo potwierdzony `CI_JOB_TOKEN` z `READ_PIPELINES`; dziś `ci_job_token_scope_enabled=false` (issue #5, sekcja 5) |
 | Zakres refów | tylko chronione refy / `main`; nie MR z fork/internal PR |
+
+> **Ograniczenie ścieżki B (potwierdzone w review):** `ci/dual-run-status.sh:9` przekazuje
+> `--pipeline-id "$(ci_run_id)"`, a `ci_run_id` w GitLabie to `CI_PIPELINE_ID` **bieżącego** pipeline'u
+> (`ci/common.sh:53-54`). Każdy job wewnątrz pipeline'u — także w stage `.post` — widzi pipeline
+> o statusie `running` (pipeline kończy się dopiero po wszystkich jobach). Bridge zmapuje to na
+> `pending` (`ci/gitlab_status_bridge.py:37-51`) i **nigdy** nie poprawi na `success`/`failure`, bo po
+> `.post` nie ma już żadnego joba. Sama zmiana stage'a na `.post` **nie wystarcza**.
+>
+> Ścieżka B wymaga jednego z:
+> 1. **zewnętrznego webhooka** GitLaba (`Pipeline events`) po zakończeniu pipeline'u — woła bridge
+>    z finalnym `pipeline_id`, gdy status jest już `success`/`failed`;
+> 2. **wyliczenia stanu z jobów** (`GET /projects/:id/pipelines/:id/jobs` + własne mapowanie) zamiast
+>    `pipeline.status` — wtedy job w `.post` może policzyć wynik z zakończonych jobów;
+> 3. **job poza pipeline'em** (scheduled retry-scan albo osobny projekt), który odczyta **zamknięty**
+>    pipeline.
 
 ### 4.2. Dlaczego odroczone
 
 - ścieżka A już działa bez zmian w GitLabie; B dodaje **write token do GitHuba** po stronie GitLaba;
 - `ci/dual-run-status.sh` nie jest podpięty w `.gitlab-ci.yml` (0 trafień), więc trzeba zaprojektować
   job, reguły i kolejność względem `telemetry`;
-- job musiałby czytać własny pipeline; przy `CI_JOB_TOKEN` bez `READ_PIPELINES` potrzebny jest PAT,
-  czyli kolejna zmienna i rotacja;
+- job wewnątrz pipeline'u nie zna finalnego statusu (patrz ograniczenie w §4.1): potrzebny webhook
+  po zakończeniu albo wyliczanie stanu z jobów; przy `CI_JOB_TOKEN` bez `READ_PIPELINES` i tak
+  potrzebny jest PAT, czyli kolejna zmienna i rotacja;
 - mostek nie może działać na MR z niezaufanego źródła (token write); trzeba ograniczyć do
   protected refs i `when: manual` albo `.post`.
 
@@ -406,10 +431,13 @@ tym samym `context` nadpisuje tylko „najnowszy” w UI. Nie zmieniaj rulesetu,
 
 - **Least privilege:** token GitLaba `read_api` (nie `api`); token GitHub (ścieżka B) tylko
   `statuses:write`/`repo:status`; żaden token nie może być w logach.
-- **Workflow dispatch z niezaufanego refa:** `actions/checkout` bez `ref` bierze ref wybrany w UI
-  (`.github/workflows/dual-run-status.yml:27`). Osoba z write może uruchomić workflow z gałęzi i
-  wyeksponować `GITLAB_TOKEN`. Ogranicz dispatch do `main`, dodaj `with: ref: ${{ github.event.repository.default_branch }}`
-  albo przenieś sekret do GitHub Environment z required reviewers (dziś environments=0).
+- **Workflow dispatch z niezaufanego refa:** GitHub uruchamia definicję workflow **z refa dispatchu**
+  i wykonuje jej kroki `run:` przed `actions/checkout` (`.github/workflows/dual-run-status.yml:27`),
+  więc `with: ref: ...` w checkoutcie **nie chroni** sekretu. Osoba z write może uruchomić workflow
+  z gałęzi i wyeksponować `GITLAB_TOKEN`. Realna ochrona: przenieś `GITLAB_TOKEN` do **GitHub
+  Environment** z regułą „deployment branches: main” (+ opcjonalnie required reviewers) i usuń sekret
+  repo; alternatywnie organizacyjny zakaz dispatchu z innych refów. Dziś environments=0 — do
+  zrobienia przed szerszym udostępnieniem.
 - **Token GitLaba w GitHubie:** repo jest publiczne, ale sekrety są dostępne tylko dla workflowów
   repo; nie używaj `pull_request_target` z tym sekretem. Nie loguj `env`.
 - **MR-y:** bridge czyta `diff_refs.head_sha` tylko, gdy nie ma jawnego `--sha`; workflow zawsze
@@ -442,7 +470,7 @@ Po zaliczeniu G3 (`RB-cutover-gitlab.md:122-145`) i przełączeniu źródła pra
 - `.github/workflows/dual-run-status.yml:1-45`
 - `ci/gitlab_status_bridge.py:1-214` (mapowanie `:35-51`, SHA MR `:81-102`, dedupe `:105-111`, `main` `:151-206`)
 - `ci/dual-run-status.sh:1-9`
-- `ci/ci_gitlab.py:20-21,90-110,133-141`
+- `ci/ci_gitlab.py:21-22,149-185,213-224`
 - `docs/runbooks/RB-dual-run-status.md:13-42`
 - `docs/runbooks/RB-runnery-testy.md:104-105`
 - `docs/runbooks/RB-cutover-gitlab.md:79,122-145`
