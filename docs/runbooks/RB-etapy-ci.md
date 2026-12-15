@@ -135,8 +135,9 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 
 ## Mapowanie na GitLab CI (odpowiednik 1:1 dla migracji)
 
-Stan `.gitlab-ci.yml` po #483 (zweryfikowany 2026-12-15): parent stages
-`przygotowanie`, `lint`, `build`, `security`, `test`, `mutacje`, `integracja`; child
+Stan `.gitlab-ci.yml` po #488 (zweryfikowany 2026-12-15): parent stages
+`przygotowanie`, `lint`, `build`, `security`, `test`, `mutacje`, `integracja` + wbudowany
+`.post` (`telemetry`); child
 `ci/gitlab_stage5.py` ma stages `baza`, `integracja`, `perf`, `release`. Joby parent:
 `changes`, `net-preflight`, `lint`, `build-check`, `security`, `observability`
 (+ `observability-wazuh`/`observability-vnc`), `unit`, `mutation`, `formal-logic`,
@@ -159,7 +160,8 @@ Stan `.gitlab-ci.yml` po #483 (zweryfikowany 2026-12-15): parent stages
 | 5a Budowa bazy | `build-base` w potoku podrzędnym `ci/gitlab_stage5.py`; `tags: [kvm]`; obraz → `/ci-images/wlb-golden-image/<id potoku>` (nie artefakt GitLaba) | **jest** (#451) |
 | 5 Integracja | `integration:<flavor>` w potoku podrzędnym; `needs: [build-base]`; obraz z `/ci-images/...` | **jest** (#451) |
 | 6a Benchmarki | `perf` w child `ci/gitlab_stage5.py`, stage `perf`; `needs:[build-base]`, `tags:[kvm]`, opt-in `perf=true`, `PERF_ENFORCE=0` (report-only), `timeout:60m` | **jest** (#483); E2E na runnerze GUMed do potwierdzenia |
-| Release (tag) | `release` w child, stage `release`; tylko tag `vX.Y.Z`; `needs:[integration:general]` z artefaktami; `ci/gitlab_release.sh`; protected tag `v*` | **jest** (#481); pierwszy tag/release E2E pending |
+| Release (tag) | `release` w child, stage `release`; tylko tag `vX.Y.Z`; `needs:[integration:general]` z artefaktami; `ci/release.sh` + `ci/gitlab_release.sh`; `WLB_RELEASE_UPLOAD_QCOW2=0` (qcow2 nie publikowany); `timeout:240m`; protected tag `v*` | **jest** (#481); pierwszy tag/release E2E pending; **ryzyko:** projekt 62 ma `build_timeout=3600` (60 min), więc 240m może zostać przerwane, jeśli Konrad nie podniesie limitu |
+| powiadom-infrastrukture | trigger `ip_cmc/infrastructure` (project 3) po push na main; `needs:[changes,etap-5]`; tylko `image=true`; token grupy `IPCMC_INFRA_TRIGGER_TOKEN`; `.gitlab-ci.yml:394-416` | jest |
 | 6b Proxmox | wdrożenie tymczasowe na Proxmoxie (WP10, P4); GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` | **poza sprintem** |
 | Retry (GitLab) | natywne `retry:` w child dla `build-base`/`integration:*`/`wazuh-siem:*`; parent `retry-scan` i `GITLAB_RETRY_TOKEN` — pending | częściowo: child jest, skaner pending |
 | Gotowe do review | **brak odpowiednika `needs(results)`** — zastępuje go status całego pipeline'u | redesign (#428/#436) |
@@ -173,6 +175,10 @@ Stan `.gitlab-ci.yml` po #483 (zweryfikowany 2026-12-15): parent stages
   (kategorie, `should_retry`, bridges, `include_retried`), ale **job `retry-scan` i użycie
   `GITLAB_RETRY_TOKEN` są pending** — nie ma ich w `.gitlab-ci.yml`. Token `api`/Developer jest
   w projekcie 62; obecny kod czyta `GITLAB_TOKEN`/`CI_JOB_TOKEN`, nie `GITLAB_RETRY_TOKEN`.
+- **Pułapka tokenów:** `ci_gitlab.py` preferuje `GITLAB_TOKEN` przed `CI_JOB_TOKEN`; w projekcie 62
+  `GITLAB_TOKEN` ma `read_api`, a `POST /pipelines/:id/retry` wymaga `api`. Bez podmiany
+  `GITLAB_TOKEN=$GITLAB_RETRY_TOKEN` w jobie retry (albo nowego `--token-env` w `ci_failures.py`)
+  retry dostanie 403. Obecny `ci_failures.py` nie ma `--token-env`.
 - **Telemetria:** `telemetry` `.post` wymaga `GITLAB_TOKEN` (`read_api`); bez niego jest zielonym
   no-op. Eksport OTLP domyślnie wysyła tylko logi (`WLB_OTEL_LOGS_ONLY=1`, Loki ma tylko
   `/v1/logs`); `=0` włącza traces/metrics, a ich 404 jest pomijane. Szczegóły:

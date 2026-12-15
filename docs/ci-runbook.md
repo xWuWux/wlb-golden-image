@@ -11,7 +11,7 @@ Ten runbook opisuje przede wszystkim GitHub Actions, bo do cutoveru GitHub pozos
 - mostek statusów GitLab→GitHub: [`RB-dual-run-status.md`](runbooks/RB-dual-run-status.md),
 - wydanie z tagu: [`RB-wydanie-gitlab.md`](runbooks/RB-wydanie-gitlab.md).
 
-GitLab parent stages: `przygotowanie → lint → build → security → test → mutacje → integracja`; child `ci/gitlab_stage5.py`: `baza → integracja → perf → release`. `ci/ci_failures.py` obsługuje GitLaba przez `--platform gitlab`, ale job `retry-scan` w `.gitlab-ci.yml` **jeszcze nie istnieje**; natywne `retry:` jest tylko w child stage5. GitHub Actions pozostaje jedynym wymaganym statusem.
+GitLab parent stages: `przygotowanie → lint → build → security → test → mutacje → integracja` + wbudowany `.post` (`telemetry`); child `ci/gitlab_stage5.py`: `baza → integracja → perf → release`. `ci/ci_failures.py` obsługuje GitLaba przez `--platform gitlab`, ale job `retry-scan` w `.gitlab-ci.yml` **jeszcze nie istnieje**; natywne `retry:` jest tylko w child stage5. GitHub Actions pozostaje jedynym wymaganym statusem.
 
 Kiedy PR nie przechodzi, job **„Gotowe do code review”** dołącza sekcję **„Diagnoza przebiegu”**.
 Każdy nieudany job ma tam jedną z kategorii opisanych niżej i link do właściwej sekcji tego dokumentu.
@@ -153,6 +153,8 @@ czy zabrakło pamięci w całym węźle. Zestaw wynik z logami runnera i przyczy
 
 Na GitLabie limit pamięci joba egzekwuje Docker (np. runner KVM: 14 GiB na job). Przekroczenie kończy się OOM-killem **kontenera** i kodem **137**; runner żyje dalej, ale job i jego artefakty mogą zniknąć. Guard w GitLabie zwykle nie ma `systemd-run` (`cgroup=false`), więc jeśli krok dostał `--memory` (w `.gitlab-ci.yml` jest `--memory auto`), próbkuje `/sys/fs/cgroup/.../memory.events` przed i po poleceniu. Licznik `oom_kill` jest czytelny bez `privileged`; jego wzrost daje `status=OOM` i `oom_evidence=memory.events`. Sam kod 137 bez wzrostu licznika to `FAIL` z `oom_evidence=exit_137_only` — nie zakładaj OOM. `guard.jsonl` zawiera `category`, `cgroup`, `infra`, `oom_evidence` i `guard_exit_code`; przy obowiązkowym OOM `guard_exit_code` jest niezerowy nawet gdy polecenie zwróciło 0. `--require-cgroup` nie jest włączony w `.gitlab-ci.yml` — brak `systemd-run` nie jest tam kategorią INFRA.
 
+Guard czyta wyłącznie cgroup v2: `cgroup_dir()` w `ci/guard.sh` bierze `0::` z `/proc/self/cgroup`; nie ma fallbacku do v1, więc bez mapowania v2 `oom_evidence=unavailable`. Nie wszystkie joby GitLaba są pod guardem i mają artefakt `guard.jsonl`: `net-preflight`, `kvm-probe`, `observability-wazuh`, `observability-vnc` i `telemetry` nie używają guarda/`guard_failure` — dla nich oceń logi joba/runnera, nie oczekuj `guard.jsonl`.
+
 1. Porównaj `exit_code` (integer, kod polecenia pod timeoutem lub systemd) z `guard_exit_code`
    (integer, kod zwracany do CI). Przy OOM w kroku obowiązkowym surowe 0 daje 1, pozostałe
    kody niezerowe są zachowane. OOM ma pierwszeństwo przed `--ok-codes`. Krok `--optional`
@@ -244,6 +246,7 @@ który sam ponawia pobieranie (`curl --retry-all-errors`) i sprawdza sumy SHA-25
 - `ci/ci_failures.py` (`diagnose`/`retry`) klasyfikuje joby GitLaba przez `--platform gitlab`; `should_retry` dopuszcza **tylko** kategorię `infra`, tylko dla najnowszego SHA i maksymalnie raz. `ci/ci_gitlab.py` czyta `failure_reason`, `guard.jsonl` (dla `script_failure`), bridges child pipeline i wykrywa wcześniejszy retry po duplikacie nazwy joba w `jobs?include_retried=true` (tanuki 19.6.1 nie zwraca pola `retried`).
 - Natywne `retry: {max: 1, when: [runner_system_failure, api_failure, scheduler_failure]}` jest w child `ci/gitlab_stage5.py` dla `build-base`, `integration:*` i `wazuh-siem:*`; **nigdy** dla `script_failure`, timeoutu ani OOM.
 - W parent `.gitlab-ci.yml` **nie ma jeszcze joba `retry-scan`** ani wpięcia `GITLAB_RETRY_TOKEN`; to osobny, pending PR. Token `api`/Developer jest już w projekcie 62 (protected+masked), ale obecny kod `ci_failures.py` go nie czyta — używa `GITLAB_TOKEN` albo `CI_JOB_TOKEN`. Nie opisuj tego jako działającej automatyzacji.
+- **Pułapka tokenów:** `ci_gitlab.py` preferuje `GITLAB_TOKEN` przed `CI_JOB_TOKEN`; w projekcie 62 `GITLAB_TOKEN` ma `read_api`, a `POST /pipelines/:id/retry` wymaga `api`. Bez podmiany `GITLAB_TOKEN=$GITLAB_RETRY_TOKEN` w jobie retry (albo nowego `--token-env` w `ci_failures.py`) retry dostanie 403. Obecny `ci_failures.py` nie ma `--token-env`.
 
 > **Uwaga o nazwie „INFRA-75”:** to **nie** ticket Jira i **nie** nazwa kodu — skrót z planu WP4
 > oznaczający właśnie kategorię `infra` („INFRA” w `ci/ci_failures.py`, ponowienie w

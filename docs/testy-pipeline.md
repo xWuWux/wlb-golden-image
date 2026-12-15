@@ -7,7 +7,8 @@
 > `ci/*.sh` — ten dokument je opisuje, nie zastępuje. Gdy coś się rozjedzie, wierz plikom, nie tekstowi.
 >
 > **GitLab CI w dual-run:** ten sam pipeline jest mapowany w `.gitlab-ci.yml` na 7 parent stages
-> (`przygotowanie`, `lint`, `build`, `security`, `test`, `mutacje`, `integracja`); 5a/5/6a/release
+> (`przygotowanie`, `lint`, `build`, `security`, `test`, `mutacje`, `integracja`) + wbudowany `.post`
+> (`telemetry`); 5a/5/6a/release
 > są w child `ci/gitlab_stage5.py` (stages `baza`, `integracja`, `perf`, `release`). Ten dokument
 > opisuje logikę GitHub Actions; przy diagnozie GitLaba użyj
 > [`RB-etapy-ci.md`](runbooks/RB-etapy-ci.md) i [`RB-runnery-testy.md`](runbooks/RB-runnery-testy.md).
@@ -557,7 +558,9 @@ Umożliwia zielony mimo przekroczenia budżetu. *Problem:* użyta nieświadomie 
 
 | Element | Plik |
 |---|---|
-| Definicja etapów i zależności | `.github/workflows/ci.yml` |
+| Definicja etapów i zależności (GitHub) | `.github/workflows/ci.yml` |
+| Orkiestracja GitLab (parent + child stage5) | `.gitlab-ci.yml`, `ci/gitlab_stage5.py` |
+| Wydanie/release | `ci/release.sh`, `ci/gitlab_release.sh` |
 | Bramkowanie (image/perf/ephemeral/flavors) | `ci/changes.sh` |
 | Integracja / akceptacja | `ci/integration.sh`, `tests/acceptance-remote.sh`, `tests/acceptance.d/*.sh` |
 | Testy jednostkowe | `tests/unit/*.bats`, `tests/unit/test_*.py` |

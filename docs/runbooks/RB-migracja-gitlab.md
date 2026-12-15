@@ -96,10 +96,10 @@ Sekrety (masked + protected):
 Zmienne zwykłe: `OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`,
 `WLB_LYNIS_GATING`.
 
-> **Stan po !5 (2026-12-15):** projekt 62 ma też `GITLAB_TOKEN` (`read_api`, masked+protected)
+> **Stan po issue #5 (2026-12-15):** projekt 62 ma też `GITLAB_TOKEN` (`read_api`, masked+protected)
 > i `GITLAB_RETRY_TOKEN` (`api`, masked+protected) oraz protected tag `v*`; merge gate
 > (`only_allow_merge_if_pipeline_succeeds=true`, `allow_merge_on_skipped_pipeline=false`) jest
-> włączony. Szczegóły i otwarte punkty: GitLab issue !5.
+> włączony. Szczegóły i otwarte punkty: `ip_cmc/wlb/golden-image#5`.
 
 > **Bez OpenStacka:** GUMed nie ma OpenStacka, więc `OPENSTACK_CLOUDS_YAML`, `OPENSTACK_*` i `OS_*`
 > nie są potrzebne. Etap 6b to **Proxmox** (WP10, P4, poza sprintem).
