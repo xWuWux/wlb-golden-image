@@ -5,6 +5,12 @@
 > zatrzymuje* i *gdzie szukać wyników*. Nie zakłada wcześniejszej wiedzy o projekcie; terminy
 > wyjaśnia [słowniczek](#słowniczek). Źródłem prawdy jest `.github/workflows/ci.yml` oraz skrypty
 > `ci/*.sh` — ten dokument je opisuje, nie zastępuje. Gdy coś się rozjedzie, wierz plikom, nie tekstowi.
+>
+> **GitLab CI w dual-run:** ten sam pipeline jest mapowany w `.gitlab-ci.yml` na 7 parent stages
+> (`przygotowanie`, `lint`, `build`, `security`, `test`, `mutacje`, `integracja`); 5a/5/6a/release
+> są w child `ci/gitlab_stage5.py` (stages `baza`, `integracja`, `perf`, `release`). Ten dokument
+> opisuje logikę GitHub Actions; przy diagnozie GitLaba użyj
+> [`RB-etapy-ci.md`](runbooks/RB-etapy-ci.md) i [`RB-runnery-testy.md`](runbooks/RB-runnery-testy.md).
 
 ## Po co w ogóle ten pipeline
 
@@ -351,6 +357,8 @@ jest w `ci/*.sh`, więc `make ci` odtwarza przebieg lokalnie.
 ### Etap 6b — Wdrożenie tymczasowe (`ci/ephemeral-openstack.sh`) — **warunkowy**
 - **Uruchamia:** (`ephemeral==true` i `OPENSTACK_EPHEMERAL`) wdraża obraz do testowej chmury OpenStack.
 - **Testy:** brak policzalnych przypadków. **Wyniki:** brak zadeklarowanych.
+- **GUMed:** 6b jest planowany na **Proxmox** (WP10, P4), poza sprintem; wariant OpenStack w repo
+  pozostaje nieużywany. Nie konfiguruj `OPENSTACK_*`/`OS_*` dla GUMed.
 
 ### Brama końcowa — Gotowe do code review (`ci/ready.sh`)
 - **Uruchamia:** agreguje `toJSON(needs)` wszystkich jobów (poza `flaky-detect`). **Wymagane zawsze:**
@@ -522,7 +530,7 @@ asercje akceptacji liczone statycznie różnią się od wykonanych w runtime (ad
 **wykonanych** asercji akceptacji per flavor (JUnit już to umożliwia).
 
 **6. Zależność od zasobów i rozliczeń — czerwone ≠ kod.**
-Etapy 5/5a/6a wymagają KVM; 6b — OpenStacka; całość — minut GitHub Actions (konto bywało na limicie —
+Etapy 5/5a/6a wymagają KVM; 6b w GUMed — Proxmoxa (wariant OpenStack w repo jest nieużywany); całość — minut GitHub Actions (konto bywało na limicie —
 ciężkie joby odrzucane). Zagnieżdżona wirtualizacja z nadsubskrypcją **zaburza** pomiary 6a (stąd
 `perf_vm_resources` czyta limity cgroup). *Problem:* czerwień infrastrukturalną łatwo pomylić z regresją
 kodu. *Rekomendacja:* `ci/ci_failures.py diagnose` powinien wyraźnie etykietować przyczyny

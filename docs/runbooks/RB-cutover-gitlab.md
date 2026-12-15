@@ -26,8 +26,8 @@
   **Zrobione na main:** `unit`/`mutation` `image: ubuntu:26.04`; `before_script` z `openssh-client`/`jq`/`openssl`/`psmisc`;
   guard `sudo` (#441). **Etap 5: ✅ wdrożony (#451)** — `etap-5-plan` success; potok podrzędny `#9534`
   (`build-base` 5a + `integration:general` + `wazuh-siem:general`) **success**; obraz 5a→5 przez `/ci-images`
-  na runnerze, **nie przez artefakty GitLaba**; tylko chronione refy. **6a/6b:** poza pierwszym cutoverem;
-  6b = **Proxmox** (WP10, P4, poza sprintem).
+  na runnerze, **nie przez artefakty GitLaba**; tylko chronione refy. **6a/6b:** 6a jest już w child
+  `gitlab_stage5.py` (job `perf`, #483; E2E na GUMed pending); 6b = **Proxmox** (WP10, P4, poza sprintem).
 - **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): `tags:[kvm]`, `/dev/kvm`, **24 vCPU / 64 GiB / 500 GB**,
   **3 joby naraz po 14 GiB / 7 CPU**, tylko chronione refy (bez MR); bez `privileged`. Etap 5 (#451);
   **`kvm-probe` #445 potwierdzony** (job `#28072`, pipeline `#9533`, `/dev/kvm` r/w).
@@ -64,16 +64,18 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 - **ready:** brak odpowiednika `needs(results)` → zastępuje status całego pipeline'u.
 - **6a/6b:** 6b = **Proxmox** (WP10, P4) — **poza sprintem** i poza pierwszym cutoverem; GUMed
   **nie ma OpenStacka**, więc wariant OpenStack i zmienne `OPENSTACK_*`/`OS_*` nie są potrzebne.
-  6a (WP9) opcjonalnie po cutoverze.
+  6a (WP9) — job `perf` w child `gitlab_stage5.py` (#483), E2E na GUMed pending; 6b = Proxmox.
 - **Gate G2:** 5 (general) zielony na `main` (po #451); 4c/4d/3r obecne i zielone w swoim trybie.
 
 ### WP-C — Infrastruktura i sekrety  *(bramka G2a)*
-- **Zmienne CI/CD (GitLab → Settings → CI/CD → Variables):** 1 masked (`OTEL_EXPORTER_OTLP_HEADERS`)
-  + 4 zwykłe (`OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`,
-  `WLB_LYNIS_GATING`). **Bez OpenStacka:** GUMed nie ma OpenStacka, więc `OPENSTACK_CLOUDS_YAML`,
-  `OPENSTACK_*` i `OS_*` nie są potrzebne — nie tworzyć ich.
-- **Protected branches/tags:** `main` protected; reguły tagów (kto wyzwala 5 — tylko chronione refy;
-  6a/6b poza sprintem); rola OpenBao dla tagów `[Niezweryfikowane]`.
+- **Zmienne CI/CD (stan po !5, 2026-12-15):** `GITLAB_TOKEN` (`read_api`) i `GITLAB_RETRY_TOKEN`
+  (`api`) — protected+masked; `IPCMC_LOKI_WLB_CI_TOKEN` — masked+protected; `OTEL_EXPORTER_OTLP_ENDPOINT`
+  i `OTEL_EXPORTER_OTLP_HEADERS` — protected (headers nie jest masked, ale nie zawiera sekretu;
+  sekretem jest `IPCMC_LOKI_WLB_CI_TOKEN`); `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`,
+  `WLB_LYNIS_GATING` — zwykłe. **Bez OpenStacka:** GUMed nie ma OpenStacka, więc
+  `OPENSTACK_CLOUDS_YAML`, `OPENSTACK_*` i `OS_*` nie są potrzebne — nie tworzyć ich.
+- **Protected branches/tags:** `main` protected; protected tag `v*` (create: Maintainer 40) ustawiony;
+  6a/6b poza pierwszym cutoverem; rola OpenBao dla tagów `[Niezweryfikowane]`.
 - **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB; 3 joby po 14 GiB / 7 CPU;
   `tags:[kvm]`, `/dev/kvm` r/w, tylko chronione refy; bez `privileged`.
 - **Mostek statusów SHA mirror↔GitHub (WP5):** ✅ #455 scalony; workflow manualny, fail-closed (`skipped`/`manual`/`canceled` → `error`); opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).

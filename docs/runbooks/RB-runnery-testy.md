@@ -4,7 +4,8 @@
 **Odniesienia:** Jira IC20-804; zgłoszenie #25 (migracja CI/CD), #428 (warstwa platformy, WP2)
 **Powiązane:** `RB-migracja-gitlab.md`, `.gitlab-ci.yml`, `ci/install-tools.sh`, `ci/guard.sh`
 
-> **Właściciel:** Administrator Platformy / Operator DevOps. **Ostatnia weryfikacja:** 2026-12-09.
+> **Właściciel:** Administrator Platformy / Operator DevOps. **Ostatnia weryfikacja:** 2026-12-15
+> (etapy 0–5, 6a/release/retry na podstawie `.gitlab-ci.yml` + `ci/gitlab_stage5.py`).
 > **Aktualizacja wymagana po:** każdym merge do `.gitlab-ci.yml`, zmianie obrazu runnera lub nowym runnerze.
 > **Źródło dowodowe:** pipeline `#9089` — `https://tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image/-/pipelines/9089`
 > (jeden przebieg `source=schedule`; nie dowodzi stabilności jobów 1–4b). Służy pi (#428) i agy (WP7).
@@ -81,7 +82,10 @@ co default `ubuntu:24.04`; `observability` wymaga Dockera i **nie** jest odtwarz
 | 1–4b (lint/build/security/test/mutacje) | `ipcmc-cortex-builder` (`tags: [image-build]`) | #449; shared runnery tanuki wyłączone dla projektu |
 | 5 (integracja / budowa obrazu, KVM) | `ipcmc-cortex-kvm` (`tags: [kvm]`, tylko chronione refy) | VM 250: 24 vCPU / 64 GiB / 500 GB, 3 joby po 14 GiB / 7 CPU, bez `privileged`; obraz 5a→5 przez `/ci-images` (bez artefaktów GitLaba) — #451 |
 | 5a (budowa bazy) | `ipcmc-cortex-kvm` (`build-base` w potoku podrzędnym #451) | obraz + `build/artifacts` + `image_date` do `/ci-images/wlb-golden-image/<id potoku>`; sprzątanie po 2 dniach |
-| 6a/6b (benchmarki / efemeryczne) | 6a: KVM (WP9); 6b: **Proxmox** (WP10, P4) | 6b **poza sprintem**; GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` |
+| 6a (benchmarki) | `ipcmc-cortex-kvm` — `perf` w child `ci/gitlab_stage5.py`, stage `perf` | **jest** (#483); opt-in `perf=true`, `needs:[build-base]`, `PERF_ENFORCE=0` (report-only); E2E na GUMed do potwierdzenia |
+| release (tag) | `ipcmc-cortex-kvm` — `release` w child, stage `release` | **jest** (#481); tylko tag `vX.Y.Z`, `needs:[integration:general]`; pierwszy E2E pending |
+| retry (child) | bez osobnego runnera — natywne `retry:` w child stage5 | max 1 dla `runner_system_failure`/`api_failure`/`scheduler_failure`; parent `retry-scan` pending |
+| 6b (efemeryczne) | **Proxmox** (WP10, P4) | **poza sprintem**; GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` |
 
 ## 6. Luki parytetu do zamknięcia (actionable)
 

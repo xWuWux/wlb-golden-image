@@ -2,6 +2,16 @@
 
 Etap 4d `make formal-logic` sprawdza dowody w Lean i porównuje decyzję modelu wydania z Pythonem. Zakres twierdzeń, wyzwalacze CI, wymagania do uruchomienia i pomiary opisuje [kontrakt weryfikacji formalnej](../formal/README.md).
 
+## GitHub i GitLab w dual-run
+
+Ten runbook opisuje przede wszystkim GitHub Actions, bo do cutoveru GitHub pozostaje wymaganą bramką. Ten sam kod jest równolegle uruchamiany na GitLabie GUMed; przy awarii GitLaba diagnozę zaczynaj od:
+
+- etapy i child pipeline: [`RB-etapy-ci.md`](runbooks/RB-etapy-ci.md),
+- runnery, tagi i KVM: [`RB-runnery-testy.md`](runbooks/RB-runnery-testy.md),
+- mostek statusów GitLab→GitHub: [`RB-dual-run-status.md`](runbooks/RB-dual-run-status.md),
+- wydanie z tagu: [`RB-wydanie-gitlab.md`](runbooks/RB-wydanie-gitlab.md).
+
+GitLab parent stages: `przygotowanie → lint → build → security → test → mutacje → integracja`; child `ci/gitlab_stage5.py`: `baza → integracja → perf → release`. `ci/ci_failures.py` obsługuje GitLaba przez `--platform gitlab`, ale job `retry-scan` w `.gitlab-ci.yml` **jeszcze nie istnieje**; natywne `retry:` jest tylko w child stage5. GitHub Actions pozostaje jedynym wymaganym statusem.
 
 Kiedy PR nie przechodzi, job **„Gotowe do code review”** dołącza sekcję **„Diagnoza przebiegu”**.
 Każdy nieudany job ma tam jedną z kategorii opisanych niżej i link do właściwej sekcji tego dokumentu.
@@ -139,6 +149,10 @@ zabitych procesów w obserwowanej grupie podczas kroku. Wspólna grupa obejmuje 
 procesy i potomków. Sam przyrost nie wskazuje ofiary ani tego, czy zadziałał limit kontenera,
 czy zabrakło pamięci w całym węźle. Zestaw wynik z logami runnera i przyczyną zatrzymania kontenera.
 
+### GitLab: OOM kontenera, nie runnera
+
+Na GitLabie limit pamięci joba egzekwuje Docker (np. runner KVM: 14 GiB na job). Przekroczenie kończy się OOM-killem **kontenera** i kodem **137**; runner żyje dalej, ale job i jego artefakty mogą zniknąć. Guard w GitLabie zwykle nie ma `systemd-run` (`cgroup=false`), więc jeśli krok dostał `--memory` (w `.gitlab-ci.yml` jest `--memory auto`), próbkuje `/sys/fs/cgroup/.../memory.events` przed i po poleceniu. Licznik `oom_kill` jest czytelny bez `privileged`; jego wzrost daje `status=OOM` i `oom_evidence=memory.events`. Sam kod 137 bez wzrostu licznika to `FAIL` z `oom_evidence=exit_137_only` — nie zakładaj OOM. `guard.jsonl` zawiera `category`, `cgroup`, `infra`, `oom_evidence` i `guard_exit_code`; przy obowiązkowym OOM `guard_exit_code` jest niezerowy nawet gdy polecenie zwróciło 0. `--require-cgroup` nie jest włączony w `.gitlab-ci.yml` — brak `systemd-run` nie jest tam kategorią INFRA.
+
 1. Porównaj `exit_code` (integer, kod polecenia pod timeoutem lub systemd) z `guard_exit_code`
    (integer, kod zwracany do CI). Przy OOM w kroku obowiązkowym surowe 0 daje 1, pozostałe
    kody niezerowe są zachowane. OOM ma pierwszeństwo przed `--ok-codes`. Krok `--optional`
@@ -198,6 +212,16 @@ aktualizacją jądra w każdej wersji obrazu.
 3. Podnoś limit tylko wtedy, gdy krok naprawdę potrzebuje więcej czasu. Uzasadnienie wpisz w PR.
    Telemetria CI (`ci-telemetry`, p90 czasu jobów) pokazuje, czy czas rośnie stopniowo.
 
+### Eksport OTLP (Loki)
+
+`ci/ci_telemetry.py` zawsze zapisuje artefakt `build/ci-telemetry/`. Gdy `OTEL_EXPORTER_OTLP_ENDPOINT` jest ustawiony:
+
+- `WLB_OTEL_LOGS_ONLY=1` (domyślnie) wysyła tylko `/v1/logs` — Loki `:3100` ma tylko ten odbiornik;
+- `WLB_OTEL_LOGS_ONLY=0` wysyła także `/v1/traces` i `/v1/metrics`; ich 404 jest traktowane jako brak odbiornika i nie daje `::warning::`;
+- 404 dla `/v1/logs` nadal jest błędem i warningiem.
+
+Bez `OTEL_EXPORTER_OTLP_ENDPOINT` telemetria zostaje tylko w artefakcie. `GITLAB_TOKEN` (`read_api`) jest potrzebny do odczytu pipeline'u GitLaba; bez niego job `telemetry` jest zielonym no-op.
+
 ## infra
 
 **Awaria infrastruktury.** Runner przerwał job bez błędu testu: „The operation was canceled”,
@@ -214,6 +238,12 @@ który sam ponawia pobieranie (`curl --retry-all-errors`) i sprawdza sumy SHA-25
    - ręczne ponowienie: `gh run rerun <ID> --failed`.
 3. Jeśli awaria dotyczy ciągle tego samego kroku, oznacz go jako problem do zbadania (issue)
    i dopisz obejście do przewodnika.
+
+### Retry na GitLabie (stan)
+
+- `ci/ci_failures.py` (`diagnose`/`retry`) klasyfikuje joby GitLaba przez `--platform gitlab`; `should_retry` dopuszcza **tylko** kategorię `infra`, tylko dla najnowszego SHA i maksymalnie raz. `ci/ci_gitlab.py` czyta `failure_reason`, `guard.jsonl` (dla `script_failure`), bridges child pipeline i wykrywa wcześniejszy retry po duplikacie nazwy joba w `jobs?include_retried=true` (tanuki 19.6.1 nie zwraca pola `retried`).
+- Natywne `retry: {max: 1, when: [runner_system_failure, api_failure, scheduler_failure]}` jest w child `ci/gitlab_stage5.py` dla `build-base`, `integration:*` i `wazuh-siem:*`; **nigdy** dla `script_failure`, timeoutu ani OOM.
+- W parent `.gitlab-ci.yml` **nie ma jeszcze joba `retry-scan`** ani wpięcia `GITLAB_RETRY_TOKEN`; to osobny, pending PR. Token `api`/Developer jest już w projekcie 62 (protected+masked), ale obecny kod `ci_failures.py` go nie czyta — używa `GITLAB_TOKEN` albo `CI_JOB_TOKEN`. Nie opisuj tego jako działającej automatyzacji.
 
 > **Uwaga o nazwie „INFRA-75”:** to **nie** ticket Jira i **nie** nazwa kodu — skrót z planu WP4
 > oznaczający właśnie kategorię `infra` („INFRA” w `ci/ci_failures.py`, ponowienie w
