@@ -3,6 +3,30 @@
 Obraz WLB to usługa **regulowana (Tier 4)** — dane medyczne/osobowe, RODO, Regulamin.
 Wszystkie zmiany idą przez PR z zielonym CI; `main` jest chroniony.
 
+## Merge requesty (MR) w GitLabie
+
+**Stan na 2026-12-15 (dual-run):** źródłem prawdy i ścieżką scalania pozostaje GitHub
+(`xWuWux/wlb-golden-image`), a repozytorium GitLaba
+[`ip_cmc/wlb/golden-image`](https://tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image) (projekt 62) jest
+lustrem jednokierunkowym (force-push GitHub→GitLab co 30 min). Scalony MR na GitLabie przed
+cutoverem nie jest więc drogą zmiany — zostałby nadpisany przez mirror. Poniższy workflow obowiązuje
+po cutoverze; przełączenie źródła prawdy to osobna decyzja opisana w
+[`docs/runbooks/RB-cutover-gitlab.md`](docs/runbooks/RB-cutover-gitlab.md).
+
+- **Gdzie powstaje MR:** w projekcie GitLaba `ip_cmc/wlb/golden-image` (projekt 62) — bezpośrednio
+  po pushu gałęzi (link proponowany przez GitLaba) lub przez `glab mr create`. Opis wypełnia szablon
+  [`.gitlab/merge_request_templates/default.md`](.gitlab/merge_request_templates/default.md)
+  (automatycznie dla nowych MR — projekt nie ma ustawionego własnego szablonu).
+- **Bramka scalenia:** włączone `only_allow_merge_if_pipeline_succeeds` — MR można scalić dopiero po
+  zielonym pipeline GitLaba dla ocenianego commitu. Rozwiązywanie wątków dyskusji nie jest wymagane
+  (`only_allow_merge_if_all_discussions_are_resolved=false`); `merge_method=merge`,
+  `squash_option=default_off`, gałąź źródłowa usuwana po scaleniu.
+- **Ochrona `main` i tagów:** `main` to protected branch — push i merge tylko dla Maintainerów
+  (access level 40), force-push wyłączony; tag `v*` może utworzyć tylko Maintainer (poziom 40).
+  Projekt 62 działa na licencji Free, więc Code Owners i approval rules GitLaba nie są aktywne
+  (wymagają Premium/Ultimate); `CODEOWNERS` w korzeniu jest na razie placeholderem bez właścicieli
+  — przydział obszarów i egzekwowanie recenzji czeka na #59.
+
 ## Reguła regresji (obowiązkowa)
 
 **Każda poprawka błędu i każda nowa funkcjonalność dodaje test, który _pada przed_ zmianą
