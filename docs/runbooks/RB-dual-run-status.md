@@ -1,7 +1,8 @@
 # RB-dual-run-status: mostek statusów GitLab → GitHub
 
 **Rola:** operator CI/CD · **Zakres:** WP5 (#25a) · **Status:** kod gotowy, **aktywacja później**.
-**Powiązania:** `ci/gitlab_status_bridge.py`, `ci/ci_gitlab.py`, `ci/ci_context.py`, `ci/common.sh`.
+**Powiązania:** `ci/gitlab_status_bridge.py`, `ci/ci_gitlab.py`, `ci/ci_context.py`, `ci/common.sh`;
+aktywacja krok po kroku: [`RB-dual-run-status-aktywacja.md`](RB-dual-run-status-aktywacja.md).
 
 ## Cel
 
