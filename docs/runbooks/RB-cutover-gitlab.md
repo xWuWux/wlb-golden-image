@@ -24,15 +24,16 @@
 > (fast-follow) — nie blokują cutoveru.
 >
 > **Jedyna realna akcja administratora GitLab dla cutoveru: odwrócenie mirrora** — zatrzymać
-> `mirror-control` (GH→GL, projekt 63) i postawić push-mirror GitLab→GitHub (wymaga GitHub PAT z scope
-> `repo`). Fast-follow (nie blokują): `RENOVATE_TOKEN`, `pipeline_schedules`, podniesienie `build_timeout`
-> (~3h, dziś 60 min).
+> `mirror-control` (GH→GL, projekt 63) i postawić push-mirror GitLab→GitHub (wymaga GitHub PAT ze scope
+> `repo`+`workflow` — mirror dotyka `.github/workflows/*`; fine-grained: Contents + Workflows R/W). Fast-follow
+> (nie blokują): `RENOVATE_TOKEN`, `pipeline_schedules`, podniesienie `build_timeout` (~3h, dziś 60 min).
 >
 > **Egzekwowanie przeglądu na GitLab Free.** Natywne `approval_rules`/Code Owners = Premium
 > (`GET /projects/62/approval_rules` → **404**), **ale** `GET /projects/62/merge_requests/:iid/approvals`
 > **działa na Free** (→ 200, zwraca `approved_by[]`, zweryfikowane 2026-12-15), więc przegląd właściciela
 > ścieżek wrażliwych można **egzekwować własną bramką CI** (#59) — Premium nie jest konieczne. `CODEOWNERS`
-> na Free jest doradczy.
+> na Free jest doradczy. *(Uwaga wdrożeniowa #59: kliknięcie „Approve" nie wyzwala pipeline'u — bramka
+> potrzebuje webhooka MR-approval albo rerunu joba, a `allow_author_approval=false` wyklucza samo-akceptację.)*
 >
 > **Ryzyko przyspieszenia (uczciwie).** Pominięcie soaku WP-D oznacza mniejszą pewność parytetu —
 > rozbieżność GitLab-only może wyjść po cutoverze bez fallbacku na GitHub. **Ale rollback (§7) jest
@@ -67,10 +68,10 @@
   `ci_failures.py`/`ci_gitlab.py`), #482 (guard: Docker-OOM = exit 137, licznik `oom_kill` w cgroup v2
   `memory.events`), #483 (6a perf w potoku podrzędnym `gitlab_stage5`, `PERF_ENFORCE=0` = tylko raport),
   #484 (runbook aktywacji mostka statusów), #485 (telemetria logs-only `WLB_OTEL_LOGS_ONLY`), #486 (flip
-  parytetu telemetrii), #487 (izolacja `changes.bats` od `IN_*` — odblokowanie 6a). **W toku:** #488 (job
-  `release` + Generic Package Registry, qcow2 zabramkowany `WLB_RELEASE_UPLOAD_QCOW2=0`), #489 (ergonomia MR:
-  szablon, `CODEOWNERS`, `CONTRIBUTING`). Dokumentacja CI/CD odświeżana osobno (`ci-runbook.md` /
-  `RB-etapy-ci.md`).
+  parytetu telemetrii), #487 (izolacja `changes.bats` od `IN_*` — odblokowanie 6a), **#488** (job `release`
+  + Generic Package Registry, qcow2 zabramkowany `WLB_RELEASE_UPLOAD_QCOW2=0`) i **#489** (ergonomia MR:
+  szablon, `CODEOWNERS`, `CONTRIBUTING`) — **scalone**. Dokumentacja operacyjna CI/CD odświeżana w #491
+  (`ci-runbook.md` / `RB-etapy-ci.md` / `RB-runnery-testy.md`); ten runbook (`RB-cutover`) należy do #490.
 
 ---
 
@@ -96,8 +97,10 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
   `needs:[changes,lint]`, `timeout:15m`.
 - **4c (flaky): ✅ #458.** `rules` web/api/etykieta + `schedule` tylko z `WLB_FLAKY_DETECT=1` (wt.) +
   `allow_failure:true`, `timeout:35m`. Bez `WLB_FLAKY_DETECT=1` nocny 4c nie biegnie (parytet WP7).
-- **3r (Code scanning):** `artifacts:reports:sast` (semgrep/checkov). `[Niezweryfikowane]` zakres na GitLab **Free**
-  (Vulnerability Report/Security Dashboard = Ultimate; artefakt powstaje).
+- **3r (Code scanning): ✅ zsanityzowany SARIF.** Job `security` publikuje `build/code-scanning/*.sarif` +
+  manifest (`ci/sarif_report.py prepare`). Na GitLab Free **nie** używamy `artifacts:reports:sast`
+  (`gl-sast-report.json` ≠ SARIF; Vulnerability Report/Security Dashboard = Ultimate). Upload do Code
+  scanning UI pozostaje tylko na GitHubie (brak odpowiednika na Free — zaakceptowana luka).
 - **ready:** brak odpowiednika `needs(results)` → zastępuje status całego pipeline'u.
 - **6a/6b:** 6b = **Proxmox** (WP10, P4) — **poza sprintem** i poza pierwszym cutoverem; GUMed
   **nie ma OpenStacka**, więc wariant OpenStack i zmienne `OPENSTACK_*`/`OS_*` nie są potrzebne.
@@ -105,18 +108,18 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 - **Gate G2:** 5 (general) zielony na `main` (po #451); 4c/4d/3r obecne i zielone w swoim trybie.
 
 ### WP-C — Infrastruktura i sekrety  *(bramka G2a)*
-- **Zmienne CI/CD (GitLab → Settings → CI/CD → Variables):** 1 masked (`OTEL_EXPORTER_OTLP_HEADERS`)
-  + 4 zwykłe (`OTEL_EXPORTER_OTLP_ENDPOINT`, `WLB_CHANNEL_GATING`, `WLB_LYNIS_BASELINE`,
-  `WLB_LYNIS_GATING`). **Bez OpenStacka:** GUMed nie ma OpenStacka, więc `OPENSTACK_CLOUDS_YAML`,
-  `OPENSTACK_*` i `OS_*` nie są potrzebne — nie tworzyć ich.
-- **Protected branches/tags:** `main` protected; reguły tagów (kto wyzwala 5 — tylko chronione refy;
-  6a/6b poza sprintem); rola OpenBao dla tagów `[Niezweryfikowane]`.
+- **Zmienne CI/CD (zweryfikowane 2026-12-15, 8 szt.):** 3 masked+protected — `GITLAB_TOKEN` (read_api),
+  `GITLAB_RETRY_TOKEN` (api), `IPCMC_LOKI_WLB_CI_TOKEN`; 2 protected — `OTEL_EXPORTER_OTLP_ENDPOINT`,
+  `OTEL_EXPORTER_OTLP_HEADERS` (odwołuje się do tokena Loki); 3 zwykłe — `WLB_CHANNEL_GATING`,
+  `WLB_LYNIS_BASELINE`, `WLB_LYNIS_GATING`. **Bez OpenStacka** (GUMed nie ma) — `OPENSTACK_*`/`OS_*` nie tworzyć.
+- **Protected branches/tags (zweryfikowane 2026-12-15):** `main` protected (merge+push = Maintainers,
+  force-push off); **protected tag `v*` = Maintainers** (release). Etap 5 tylko na chronionych refach; 6a/6b poza sprintem.
 - **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB; 3 joby po 14 GiB / 7 CPU;
   `tags:[kvm]`, `/dev/kvm` r/w, tylko chronione refy; bez `privileged`.
 - **Mostek statusów SHA mirror↔GitHub (WP5):** ✅ #455 scalony; workflow manualny, fail-closed (`skipped`/`manual`/`canceled` → `error`); opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).
 
 ### WP-D — Walidacja dual-run  *(bramka G3 = go/no-go)*
-- **Macierz parytetu 18 wpisów** (WP7, `ci/dual_run_parity.py`): 15 jobów `ci.yml` + 3 workflowy pomocnicze (`release`, `telemetry`/`ci-observability`, `retry`/`ci-retry`); wyniki GitLab == GitHub Actions dla tych samych MR. Harness #457 scalony; pierwszy raport na `main` — do uruchomienia po potwierdzeniu parytetu 4c/4d.
+- **Macierz parytetu** (WP7, `ci/dual_run_parity.py`): joby `ci.yml` + workflowy pomocnicze (`release`, `telemetry`/`ci-observability`, `retry`/`ci-retry`); wyniki GitLab **zgodne z kontraktem `PARITY_JOBS`** wobec GitHub Actions dla tych samych MR — kontrakt **dopuszcza asymetrie platform** (`gl_rules_gated`, `github_only` dla 3r/ready, agregacja 3 jobów `observability`↔1), nie 1:1 każdego statusu. Harness #457; `telemetry` sflipowany na implemented (#486).
 - **Okres dual-run:** kryterium z planu v0.1 — **4 tygodnie / 20 MR** bez rozjazdu (zgodne przebiegi,
   odsetek INFRA, czasy). Raport parytetu.
 - **Gate G3:** owner sign-off na podstawie raportu parytetu.
@@ -150,7 +153,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 | D1 | Gdzie code review po cutoverze | ✅ **MR w GitLabie** — deweloperzy przełączają `origin` na tanuki; GitHub tylko archiwum/read-only. |
 | D2 | Zakres migracji danych | ✅ **tylko issues + labele/milestone**; MR/historia dyskusji i Projects/Board zostają w archiwum GitHub. |
 | D3 | 6a/6b w cutoverze | ✅ **6a opcjonalnie po cutoverze; 6b = Proxmox poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`/`OS_*` nie dotyczą cutoveru. |
-| D4 | Los GitHuba po cutoverze | 🔄 **ZMIENIONE 2026-12-15:** archiwum/read-only **z lustrem odwrotnym GitLab→GitHub** (push-mirror z GitHub PAT) — wcześniej zakładano brak lustra; właściciel decyduje się utrzymać read-only odbicie na GitHubie. |
+| D4 | Los GitHuba po cutoverze | 🔄 **ZMIENIONE 2026-12-15:** aktywne **lustro odwrotne GitLab→GitHub** (push-mirror, PAT `repo`+`workflow`) + GitHub read-only dla zespołu przez **branch protection** (blokada push/PR). **NIE** włączać GitHub „Archive" dopóki mirror żyje — archiwum odrzuca każdy `git push` z mirrora; bypass push zostawić wyłącznie dla konta/PAT mirrora. |
 | D5 | Point of no return | ✅ **§5.7 przełączenie bramki** = moment nieodwracalny; wymagany owner sign-off bezpośrednio przed nim. |
 | D-U / D-O | jak w §3 | ✅ zamknięte przez #449: `unit` na `ipcmc-cortex-builder` (ptrace), `observability` split bez Dockera; bez `docker:dind`. |
 
@@ -178,8 +181,11 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
    - przegląd zmian wrażliwych na Free: własna bramka CI czytająca `/merge_requests/:iid/approvals` (#59);
    - **akcja:** wyłączyć wymóg „GitHub Actions / Gotowe do code review" jako bramki po stronie GitHuba.
 8. **Praca na GitLab** — deweloperzy przełączają `origin` na `tanuki` (`git remote set-url`); push/MR bezpośrednio.
-9. **GitHub → read-only / archiwum** (D4): skonfigurować **lustro odwrotne GitLab→GitHub** (push-mirror,
-   GitHub PAT) i ustawić repo GitHub jako read-only/archiwum.
+9. **GitHub → read-only dla zespołu (lustro odwrotne, D4):** skonfigurować push-mirror GitLab→GitHub (PAT
+   `repo`+`workflow`, bo mirror dotyka `.github/workflows/*`; rozważyć *Only mirror protected branches*);
+   w GitHub branch protection / rulesets zablokować push/PR dla użytkowników i wyłączyć Actions, zostawiając
+   bypass tylko dla konta/PAT mirrora. **Nie** klikać „Archive this repository" — archiwum odrzuca push
+   mirrora; trwała archiwizacja dopiero po ewentualnym wygaszeniu mirrora.
 10. **Rotacja/odwołanie tokenów** — stary token mirrora GH→GL odwołać; **utworzyć GitHub PAT dla lustra
     odwrotnego GitLab→GitHub**; zrotować pozostałe.
 11. **Dokumentacja i komunikacja** — zaktualizować runbooki (`RB-migracja-gitlab.md`: metoda/rollback),
@@ -201,7 +207,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 ## 8. Ryzyka
 - **Runner KVM współdzielony** — pojemność (24 vCPU / 64 GiB; 3 joby) wpływa na inne buildy GUMed;
   etap 5 działa tylko na chronionych refach.
-- **GitLab Free** — brak Security Dashboard (SAST), `workflow_run`, Code Scanning 1:1 (3r/WP5 wymagają zamienników).
+- **GitLab Free** — brak Security Dashboard (SAST), `workflow_run`, Code Scanning UI 1:1. **Zamienniki już wdrożone:** 3r = zsanityzowany artefakt SARIF (`ci/sarif_report.py`), WP5 = `telemetry` w `.post`. Approval rules/Code Owners = Premium → egzekwowanie przez własną bramkę CI (#59).
 - **Rozjazd** — praca na GitHub po freeze nadpisałaby się do kroku §5.4; po nim już nie dociera do GitLaba.
 - **Cross-ref issues** — `#N`→`!IID`; narzędzie obsługuje (markery), ale snapshot trzeba odświeżyć w §5.5.
 - **Token mirrora** — wygasa 2027-11-04; przy cutoverze i tak odwoływany.
@@ -211,7 +217,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 [ ] G1  1–4b zielone i stabilne (unit/security/observability rozwiązane — §3)
 [ ] G2  5 (general, KVM) zielony po #451; 4c/4d/3r obecne; kvm-probe #445 zielony
 [ ] G2a Variables (1+4, bez OpenStacka), protected main/refy, runner KVM (24 vCPU/64 GiB/3 joby)
-[ ] G3  macierz parytetu 18 wpisów (ci/dual_run_parity.py) == Actions; dual-run 4 tyg / 20 MR; owner sign-off
+[ ] G3  macierz parytetu (ci/dual_run_parity.py) zgodna z kontraktem wobec Actions + raport; WAIVER 2026-12-15: soak 4 tyg/20 MR POMINIETY; wymagany raport parytetu + owner sign-off tuz przed X.7
 [ ] D1–D5, D-U, D-O zamknięte
 [ ] X.1 freeze GitHub ogłoszony
 [ ] X.3 SHA main GH==GL po ostatnim syncu
@@ -219,7 +225,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 [ ] X.5 issues zmigrowane: verify FAIL=0 + 2. dry-run 0 zapisów
 [ ] X.7 bramka przełączona na GitLab (point of no return)
 [ ] X.8 remoty zespołu na tanuki
-[ ] X.9 GitHub read-only/archiwum (lub lustro odwrotne)
+[ ] X.9 lustro odwrotne GitLab->GitHub (push-mirror, PAT repo+workflow) + GitHub read-only przez branch protection (NIE „Archive" dopoki mirror zyje)
 [ ] X.10 tokeny zrotowane/odwołane
 [ ] X.11 docs + komunikacja
 ```
