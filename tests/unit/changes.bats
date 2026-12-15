@@ -6,6 +6,11 @@ load helpers
 
 CHANGES="$REPO_ROOT/ci/changes.sh"
 
+# Izolacja: zmienne IN_* (workflow_dispatch) wyciekają z pipeline'u do procesu bats
+# (np. globalne IN_PERF=true przy ręcznym „Run pipeline" na GitLabie), co zmieniałoby wynik
+# ci/changes.sh. Każdy test ustala wejścia jawnie, więc czyścimy je przed każdym testem.
+setup() { unset IN_PERF IN_EPHEMERAL; }
+
 # has_line WZORZEC — czy wyjście skryptu zawiera dokładnie taką linię klucz=wartość
 has_line() { echo "$output" | grep -qxF "$1"; } # -F: linia klucz=wartość jest literałem (JSON z [ ] nie jest regexem)
 
