@@ -45,6 +45,15 @@ default:
   # Runner IP_CMC (ipcmc-cortex-builder, VM 209): przyjmuje też MR, bez sekretów infrastruktury,
   # kontenery bez privileged. Runnery instancji tanuki są dla projektu wyłączone.
   tags: [image-build]
+  # Natywne retry (#25a, docs/proposals/25a-retry-gitlab.md): ponawia wyłącznie awarie infrastruktury
+  # runnera/API/schedulera, nigdy błędy skryptu/testów, timeout ani OOM. Trigger `etap-5` ma inherit:false
+  # (joby child mają własny RETRY w ci/gitlab_stage5.py).
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - api_failure
+      - scheduler_failure
   cache:
     key:
       files:
@@ -77,6 +86,10 @@ default:
 changes:
   stage: przygotowanie
   needs: []
+  rules: &default_job_rules
+    - if: '$WLB_RETRY_SCAN == "1"'
+      when: never
+    - when: on_success
   script:
     - *changes_env
     - ci/changes.sh | tee changes.env
@@ -92,6 +105,7 @@ changes:
 net-preflight:
   stage: przygotowanie
   needs: []
+  rules: *default_job_rules
   timeout: 5m
   allow_failure:
     exit_codes: [1]
@@ -112,6 +126,7 @@ lint:
     paths: [build/ci-logs/guard.jsonl]
   stage: lint
   needs: ["changes"]
+  rules: *default_job_rules
   script:
     - ci/install-tools.sh lint
     - ci/guard.sh --name "1. Lint" --timeout 10m --memory auto -- ci/lint.sh
@@ -120,6 +135,7 @@ build-check:
   artifacts: *guard_failure
   stage: build
   needs: ["lint"]
+  rules: *default_job_rules
   script:
     - apt-get install -yqq --no-install-recommends cloud-init r-base-core nftables rsyslog
     - ci/install-tools.sh lint
@@ -128,6 +144,7 @@ build-check:
 security:
   stage: security
   needs: ["lint"]
+  rules: *default_job_rules
   cache:
     key:
       files:
@@ -161,6 +178,7 @@ observability:
   artifacts: *guard_failure
   stage: security
   needs: ["lint"]
+  rules: *default_job_rules
   variables:
     WLB_PROBES: jobs
   script:
@@ -172,6 +190,7 @@ observability:
 observability-wazuh:
   stage: security
   needs: []
+  rules: *default_job_rules
   image:
     name: wazuh/wazuh-manager:4.14.9@sha256:dbb337727a6b6b17e24b1ccfe4c6e95fd983286ba0ccbf29d568144aa9527c6b
     entrypoint: [""]
@@ -192,6 +211,7 @@ observability-wazuh:
 observability-vnc:
   stage: security
   needs: []
+  rules: *default_job_rules
   image: ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
   cache: []
   before_script: []
@@ -205,6 +225,7 @@ unit:
   image: ubuntu:26.04  # kcov jest w archiwum Ubuntu od 26.04 (.github/workflows/ci.yml)
   stage: test
   needs: ["lint"]
+  rules: *default_job_rules
   cache:
     key:
       files:
@@ -222,6 +243,7 @@ mutation:
   image: ubuntu:26.04
   stage: mutacje
   needs: ["unit"]
+  rules: *default_job_rules
   cache:
     key:
       files:
@@ -248,7 +270,9 @@ formal-logic:
   cache: []
   before_script: []
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"'
+    - if: '($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $WLB_RETRY_SCAN != "1"'
+    - if: '$WLB_RETRY_SCAN == "1"'
+      when: never
     - changes:
         paths:
           - formal/**/*
@@ -301,6 +325,8 @@ flaky-detect:
     paths:
       - .tools/
   rules:
+    - if: '$WLB_RETRY_SCAN == "1"'
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $WLB_FLAKY_DETECT == "1"'
     - if: '$CI_PIPELINE_SOURCE == "web"'
     - if: '$CI_PIPELINE_SOURCE == "api"'
@@ -334,6 +360,8 @@ kvm-probe:
   allow_failure: true
   cache: [] # sonda nie używa .tools/ (szybciej; P3 review #445)
   rules:
+    - if: '$WLB_RETRY_SCAN == "1"'
+      when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "web"'
   script:
@@ -352,7 +380,7 @@ kvm-probe:
 # (i ręcznie na chronionych gałęziach), nie w MR. Obraz 5a→5 przez /ci-images na runnerze.
 .etap5_rules:
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $WLB_RETRY_SCAN == "1"'
       when: never
     - if: '$CI_COMMIT_REF_PROTECTED == "true"'
 
@@ -431,7 +459,7 @@ telemetry:
   variables:
     GIT_DEPTH: "1" # job czyta tylko ci/ci_telemetry.py — pełna historia (globalne GIT_DEPTH:0) zbędna
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $WLB_RETRY_SCAN == "1"'
       when: never
     - if: '$CI_COMMIT_REF_PROTECTED == "true"'
       when: always
@@ -451,3 +479,25 @@ telemetry:
     paths:
       - build/ci-telemetry/
     expire_in: 90 days
+
+# Skaner retry (#25a, docs/proposals/25a-retry-gitlab.md): odpowiednik GitHub ci-retry.yml.
+# Uruchamiany cyklicznie (harmonogram z WLB_RETRY_SCAN=1 na chronionym main) lub ręcznie na refie
+# chronionym — skanuje ostatnie nieudane pipeline'y i ponawia WYŁĄCZNIE awarie `infra` (max 1).
+# WLB_RETRY_SCAN=1 wycisza pozostałe joby, żeby skan trwał <30s i nie wyzwalał buildów KVM.
+# Wymaga GITLAB_RETRY_TOKEN (PAT api, Developer, protected+masked) przez --token-env (bez kolizji
+# z GITLAB_TOKEN read_api). Nazwa `retry-scan` = parytet z ci/dual_run_parity.py (gl_name).
+retry-scan:
+  stage: przygotowanie
+  needs: []
+  image: python:3.12-alpine
+  timeout: 5m
+  cache: []
+  before_script: []
+  variables:
+    GIT_DEPTH: "1"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $WLB_RETRY_SCAN == "1"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_REF_PROTECTED == "true" && $WLB_RETRY_SCAN == "1"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_REF_PROTECTED == "true" && $WLB_RETRY_SCAN == "1"'
+  script:
+    - python3 ci/ci_failures.py scan --platform gitlab --token-env GITLAB_RETRY_TOKEN --limit 10

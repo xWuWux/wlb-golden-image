@@ -24,7 +24,7 @@ import re
 import sys
 
 from ci_context import context as ci_context
-from ci_gitlab import GitLab
+from ci_gitlab import GitLab, GitLabError
 
 from ci_telemetry import API, GitHub
 
@@ -141,35 +141,14 @@ def report(run: dict, rows: list[dict], decision: tuple[bool, str] | None) -> st
     return "\n".join(lines) + "\n"
 
 
-def main(argv=None, gh: GitHub | GitLab | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["diagnose", "retry"])
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
-    parser.add_argument("--run-id", type=int, help="alias zgodności; lepiej --pipeline-id")
-    parser.add_argument("--pipeline-id", type=int, help="neutralny identyfikator przebiegu")
-    parser.add_argument("--platform", choices=["github", "gitlab"], help="domyślnie wykrywana")
-    parser.add_argument("--project-id", default=os.environ.get("CI_PROJECT_ID", "62"))
-    parser.add_argument("--gitlab-url", default=os.environ.get("CI_API_V4_URL"))
-    args = parser.parse_args(argv)
-
-    ctx = ci_context()
-    platform = args.platform or ("github" if gh is not None else ctx.platform)
-    raw_id = args.pipeline_id or args.run_id or ctx.pipeline_id
-    if raw_id in ("", "local"):
-        parser.error("podaj --pipeline-id (albo ustaw WLB_CI_RUN_ID/CI_PIPELINE_ID)")
-    try:
-        run_id = int(raw_id)
-    except (TypeError, ValueError):
-        parser.error(f"pipeline-id nie jest liczbą: {raw_id}")
-    if platform == "gitlab":
-        provider = GitLab(args.gitlab_url, args.project_id)
-    elif gh is not None:
-        provider = gh
-    else:
-        if not args.repo:
-            parser.error("--repo jest wymagane dla GitHuba (albo GITHUB_REPOSITORY)")
-        provider = GitHub(args.repo, os.environ.get("GITHUB_TOKEN"))
-
+def _process_pipeline(
+    provider: GitHub | GitLab,
+    run_id: int,
+    platform: str,
+    repo: str | None,
+    do_retry: bool,
+) -> tuple[str, bool]:
+    """Diagnozuje pojedynczy przebieg/pipeline i opcjonalnie zleca ponowienie infra."""
     run = provider.run(run_id)
     attempt = run.get("run_attempt", 1)
     raw_jobs = (
@@ -178,12 +157,9 @@ def main(argv=None, gh: GitHub | GitLab | None = None) -> int:
         else provider.jobs(run_id, attempt)
     )
     rows = diagnose(provider, run, raw_jobs)
-    decision = should_retry(provider, run, rows) if args.command == "retry" else None
+    decision = should_retry(provider, run, rows) if do_retry else None
     text = report(run, rows, decision)
-    print(text)
-    if path := os.environ.get("GITHUB_STEP_SUMMARY"):  # pragma: no cover
-        with open(path, "a") as f:
-            f.write(text)
+    retried = False
     if decision and decision[0]:
         if platform == "gitlab":
             target_ids = list(dict.fromkeys(r.get("pipeline_id") or run_id for r in rows))
@@ -191,10 +167,86 @@ def main(argv=None, gh: GitHub | GitLab | None = None) -> int:
                 provider.retry_failed(pid)
         else:
             provider.fetch(
-                f"{API}/repos/{args.repo}/actions/runs/{run_id}/rerun-failed-jobs",
+                f"{API}/repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs",
                 provider.token,
                 b"{}",
             )
+        retried = True
+    return text, retried
+
+
+def main(argv=None, gh: GitHub | GitLab | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=["diagnose", "retry", "scan"])
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
+    parser.add_argument("--run-id", type=int, help="alias zgodności; lepiej --pipeline-id")
+    parser.add_argument("--pipeline-id", type=int, help="neutralny identyfikator przebiegu")
+    parser.add_argument("--platform", choices=["github", "gitlab"], help="domyślnie wykrywana")
+    parser.add_argument("--project-id", default=os.environ.get("CI_PROJECT_ID", "62"))
+    parser.add_argument("--gitlab-url", default=os.environ.get("CI_API_V4_URL"))
+    parser.add_argument(
+        "--token-env",
+        default=None,
+        help="nazwa zmiennej z tokenem GitLab (dla retry/scan domyślnie GITLAB_RETRY_TOKEN)",
+    )
+    parser.add_argument("--limit", type=int, default=10, help="liczba nieudanych pipeline'ów dla scan")
+    args = parser.parse_args(argv)
+
+    ctx = ci_context()
+    platform = args.platform or ("github" if gh is not None else ctx.platform)
+    if args.command == "scan" and platform != "gitlab":
+        parser.error("podkomenda scan obsługuje tylko --platform gitlab")
+    if args.limit < 1:
+        parser.error("--limit musi być >= 1")
+
+    token_env = args.token_env
+    if platform == "gitlab" and token_env is None and args.command in ("retry", "scan"):
+        token_env = "GITLAB_RETRY_TOKEN"  # noqa: S105
+
+    if platform == "gitlab":
+        provider = GitLab(args.gitlab_url, args.project_id, token_env=token_env)
+        if gh is None and args.command in ("retry", "scan") and not getattr(provider, "token", None):
+            parser.error(f"brak tokenu API w zmiennej {token_env} (wymagany scope api)")
+    elif gh is not None:
+        provider = gh
+    else:
+        if not args.repo:
+            parser.error("--repo jest wymagane dla GitHuba (albo GITHUB_REPOSITORY)")
+        provider = GitHub(args.repo, os.environ.get("GITHUB_TOKEN"))
+
+    if args.command == "scan":
+        candidates = provider.failed_pipelines(limit=args.limit)
+        if not candidates:
+            print("Brak nieudanych pipeline'ów do sprawdzenia.")
+            return 0
+        for item in candidates:
+            pid = item.get("id")
+            if not pid or str(pid) == str(ctx.pipeline_id):
+                continue
+            try:
+                text, retried = _process_pipeline(provider, int(pid), platform, args.repo, do_retry=True)
+            except GitLabError as exc:
+                print(f"Pomijam pipeline #{pid}: {exc}", file=sys.stderr)
+                continue
+            print(text)
+            if retried:
+                print(f"Zlecono ponowienie nieudanych jobów pipeline'u #{pid}.")
+        return 0
+
+    raw_id = args.pipeline_id or args.run_id or ctx.pipeline_id
+    if raw_id in ("", "local"):
+        parser.error("podaj --pipeline-id (albo ustaw WLB_CI_RUN_ID/CI_PIPELINE_ID)")
+    try:
+        run_id = int(raw_id)
+    except (TypeError, ValueError):
+        parser.error(f"pipeline-id nie jest liczbą: {raw_id}")
+
+    text, retried = _process_pipeline(provider, run_id, platform, args.repo, do_retry=(args.command == "retry"))
+    print(text)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):  # pragma: no cover
+        with open(path, "a") as f:
+            f.write(text)
+    if retried:
         print("Zlecono ponowienie nieudanych jobów.")
     return 0
 

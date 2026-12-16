@@ -11,7 +11,7 @@ Ten runbook opisuje przede wszystkim GitHub Actions, bo do cutoveru GitHub pozos
 - mostek statusów GitLab→GitHub: [`RB-dual-run-status.md`](runbooks/RB-dual-run-status.md),
 - wydanie z tagu: [`RB-wydanie-gitlab.md`](runbooks/RB-wydanie-gitlab.md).
 
-GitLab parent stages: `przygotowanie → lint → build → security → test → mutacje → integracja` + wbudowany `.post` (`telemetry`); child `ci/gitlab_stage5.py`: `baza → integracja → perf → release`. `ci/ci_failures.py` obsługuje GitLaba przez `--platform gitlab`, ale job `retry-scan` w `.gitlab-ci.yml` **jeszcze nie istnieje**; natywne `retry:` jest tylko w child stage5. GitHub Actions pozostaje jedynym wymaganym statusem.
+GitLab parent stages: `przygotowanie → lint → build → security → test → mutacje → integracja` + wbudowany `.post` (`telemetry`); child `ci/gitlab_stage5.py`: `baza → integracja → perf → release`. `ci/ci_failures.py` obsługuje GitLaba przez `--platform gitlab` (`diagnose`/`retry`/`scan`), a w `.gitlab-ci.yml` działają natywne `retry:` oraz job `retry-scan` (`WLB_RETRY_SCAN=1`). GitHub Actions pozostaje jedynym wymaganym statusem.
 
 Kiedy PR nie przechodzi, job **„Gotowe do code review”** dołącza sekcję **„Diagnoza przebiegu”**.
 Każdy nieudany job ma tam jedną z kategorii opisanych niżej i link do właściwej sekcji tego dokumentu.
@@ -243,10 +243,10 @@ który sam ponawia pobieranie (`curl --retry-all-errors`) i sprawdza sumy SHA-25
 
 ### Retry na GitLabie (stan)
 
-- `ci/ci_failures.py` (`diagnose`/`retry`) klasyfikuje joby GitLaba przez `--platform gitlab`; `should_retry` dopuszcza **tylko** kategorię `infra`, tylko dla najnowszego SHA i maksymalnie raz. `ci/ci_gitlab.py` czyta `failure_reason`, `guard.jsonl` (dla `script_failure`), bridges child pipeline i wykrywa wcześniejszy retry po duplikacie nazwy joba w `jobs?include_retried=true` (tanuki 19.6.1 nie zwraca pola `retried`).
-- Natywne `retry: {max: 1, when: [runner_system_failure, api_failure, scheduler_failure]}` jest w child `ci/gitlab_stage5.py` dla `build-base`, `integration:*` i `wazuh-siem:*`; **nigdy** dla `script_failure`, timeoutu ani OOM.
-- W parent `.gitlab-ci.yml` **nie ma jeszcze joba `retry-scan`** ani wpięcia `GITLAB_RETRY_TOKEN`; to osobny, pending PR. Token `api`/Developer jest już w projekcie 62 (protected+masked), ale obecny kod `ci_failures.py` go nie czyta — używa `GITLAB_TOKEN` albo `CI_JOB_TOKEN`. Nie opisuj tego jako działającej automatyzacji.
-- **Pułapka tokenów:** `ci_gitlab.py` preferuje `GITLAB_TOKEN` przed `CI_JOB_TOKEN`; w projekcie 62 `GITLAB_TOKEN` ma `read_api`, a `POST /pipelines/:id/retry` wymaga `api`. Bez podmiany `GITLAB_TOKEN=$GITLAB_RETRY_TOKEN` w jobie retry (albo nowego `--token-env` w `ci_failures.py`) retry dostanie 403. Obecny `ci_failures.py` nie ma `--token-env`.
+- `ci/ci_failures.py` (`diagnose`/`retry`/`scan`) klasyfikuje joby GitLaba przez `--platform gitlab`; `should_retry` dopuszcza **tylko** kategorię `infra`, tylko dla najnowszego SHA i maksymalnie raz. `ci/ci_gitlab.py` czyta `failure_reason`, `guard.jsonl` (dla `script_failure`), bridges child pipeline i wykrywa wcześniejszy retry po duplikacie nazwy joba w `jobs?include_retried=true` (tanuki 19.6.1 nie zwraca pola `retried`).
+- Natywne `retry: {max: 1, when: [runner_system_failure, api_failure, scheduler_failure]}` działa zarówno w `default:` w `.gitlab-ci.yml` (parent), jak i w child `ci/gitlab_stage5.py` dla `build-base`, `integration:*` i `wazuh-siem:*`; **nigdy** dla `script_failure`, timeoutu ani OOM.
+- Job `retry-scan` w `.gitlab-ci.yml` uruchamia się na chronionym `main` w harmonogramie lub ręcznie (`WLB_RETRY_SCAN=1`, wycisza pozostałe joby) i wywołuje `python3 ci/ci_failures.py scan --platform gitlab --token-env GITLAB_RETRY_TOKEN --limit 10`.
+- **Izolacja tokenów (`--token-env`):** w `ci_gitlab.py` jawny `token_env` (domyślnie `GITLAB_RETRY_TOKEN` dla `retry`/`scan`) nie spada do projektowego `GITLAB_TOKEN` (`read_api`), więc brak tokenu `api` kończy się czytelnym błędem zamiast `403 Forbidden`. Dla uruchomienia okresowego potrzebny jest harmonogram z `WLB_RETRY_SCAN=1` po stronie GitLaba.
 
 > **Uwaga o nazwie „INFRA-75”:** to **nie** ticket Jira i **nie** nazwa kodu — skrót z planu WP4
 > oznaczający właśnie kategorię `infra` („INFRA” w `ci/ci_failures.py`, ponowienie w
