@@ -836,6 +836,11 @@ if [[ ${1:-} == build-base || ${1:-} == build ]]; then
   step "Budowanie obrazu bazowego $FULL"
   build_image
   endstep
+  # #421: fail-fast po 5a — dryf locków zatrzymuje pipeline PRZED macierzą flavorów.
+  # Opt-in w CI (GitHub/GitLab ustawiają WLB_LOCK_DRIFT_IN_BASE=1); lokalnie domyślnie 0.
+  if [[ ${WLB_LOCK_DRIFT_IN_BASE:-0} == 1 ]]; then
+    run_check "Dryf zamrożonych wersji po 5a (fail-fast, #421)" lock_drift
+  fi
   finish
   exit 0
 fi

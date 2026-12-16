@@ -14,6 +14,39 @@
   delay: 30
   when: not tljh_bootstrap_stat.stat.exists
 
+- name: Katalog definicji środowiska Python dla ograniczeń pip (#421)
+  ansible.builtin.file:
+    path: /opt/wlb/envs/python
+    state: directory
+    mode: "0755"
+
+- name: Pusty plik ograniczeń pip (gdy brak locka) (#421)
+  ansible.builtin.copy:
+    content: ""
+    dest: /opt/wlb/envs/python/pip-constraints.txt
+    mode: "0644"
+    force: false
+
+- name: Skopiuj lock Pythona na czas bootstrapu TLJH (#421)
+  ansible.builtin.copy:
+    src: "{{ python_env_lock_file }}"
+    dest: /opt/wlb/envs/python/environment.lock.yml
+    mode: "0644"
+  when: python_env_lock_file is file
+
+- name: Ograniczenia pip z locka Pythona (#421)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    awk '
+      /^  - pip:/ { in_pip=1; next }
+      in_pip && /^  - / { in_pip=0 }
+      in_pip && /^      - / { sub(/^      - /, ""); print }
+    ' /opt/wlb/envs/python/environment.lock.yml > /opt/wlb/envs/python/pip-constraints.txt
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when: python_env_lock_file is file
+
 - name: Instalacja TLJH
   ansible.builtin.command: python3 /opt/wlb/tljh-bootstrap.py --version {{ tljh_version }}
   args:
@@ -23,6 +56,8 @@
     # nie wystarcza na kilkuminutową awarię PyPI
     PIP_DEFAULT_TIMEOUT: "60"
     PIP_RETRIES: "10"
+    # #421: bootstrap nie może wprowadzać wersji spoza locka Pythona.
+    PIP_CONSTRAINT: "/opt/wlb/envs/python/pip-constraints.txt"
   # instalator jest idempotentny — po przerwanym pobieraniu można go uruchomić ponownie
   register: tljh_install
   until: tljh_install is succeeded

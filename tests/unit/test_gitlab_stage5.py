@@ -78,6 +78,7 @@ def test_build_base_hands_off_image_and_date(env):
     assert "ci/integration.sh build-base" in script and "--timeout 70m" in script
     assert "/ci-images/wlb-golden-image/$PARENT_PIPELINE_ID" in script
     assert "image_date" in script
+    assert job["variables"]["WLB_LOCK_DRIFT_IN_BASE"] == "1"
     assert any("/dev/kvm" in line for line in job["before_script"])
     assert "qemu-system-x86" in " ".join(job["before_script"])
 
