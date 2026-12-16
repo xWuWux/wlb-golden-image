@@ -195,12 +195,13 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         "retry",
         "ci-retry.yml",
         "Ponowienie po awarii infrastruktury",
-        "retry",
-        False,
+        "retry-scan",
         True,
         False,
-        False,
-        "GitHub-only (workflow_run); w GitLabie wymaga zamiennika (retry/API)",
+        True,
+        True,
+        "WP5 (#25a: native retry + retry-scan schedule WLB_RETRY_SCAN=1; "
+        "GH --gh-extra-run-id ci-retry.yml, GL --gl-extra-pipeline-id)",
     ),
 )
 
@@ -231,6 +232,7 @@ GITLAB_RUNNER_PLAN = {
     "integration": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child [Niezweryfikowane])",
     "release": "ipcmc-cortex-kvm (tags: [kvm], gitlab_stage5 child, tagi v*)",
     "telemetry": "ipcmc-cortex-builder (tags: [image-build], .post, refy chronione)",
+    "retry": "ipcmc-cortex-builder (tags: [image-build], schedule WLB_RETRY_SCAN=1, refy chronione)",
 }
 
 
@@ -704,10 +706,12 @@ def fetch_gitlab_pipeline(
     child_pipeline_ids: Iterable[int] = (),
     include_bridges: bool = True,
     run_cli: Callable[[list[str]], object] = _run_cli_json,
+    extra_pipeline_ids: Iterable[int] = (),
 ) -> tuple[dict[str, list[NormalizedJob]], dict, list[str]]:
     """Pobiera pipeline, mostki (child pipelines etap 5) i joby przez ``glab api`` albo zwraca stub."""
     explicit_children = list(child_pipeline_ids)
-    if stub or (pipeline_id is None and not explicit_children):
+    explicit_extras = [int(pid) for pid in extra_pipeline_ids if pid != pipeline_id]
+    if stub or (pipeline_id is None and not explicit_children and not explicit_extras):
         grouped, meta = build_gitlab_stub(project_id)
         return grouped, meta, []
     meta: dict = {"project_id": project_id}
@@ -727,6 +731,20 @@ def fetch_gitlab_pipeline(
         if include_bridges:
             bridges_payload = run_cli(
                 ["glab", "api", "--paginate", f"projects/{project_id}/pipelines/{pipeline_id}/bridges"]
+            )
+            for cid in _extract_gl_bridges(bridges_payload):
+                if cid not in resolved_children:
+                    resolved_children.append(cid)
+
+    for extra_pid in explicit_extras:
+        parent_jobs.extend(
+            _extract_gl_job_list(
+                run_cli(["glab", "api", "--paginate", f"projects/{project_id}/pipelines/{extra_pid}/jobs"])
+            )
+        )
+        if include_bridges:
+            bridges_payload = run_cli(
+                ["glab", "api", "--paginate", f"projects/{project_id}/pipelines/{extra_pid}/bridges"]
             )
             for cid in _extract_gl_bridges(bridges_payload):
                 if cid not in resolved_children:
@@ -810,7 +828,10 @@ def _classify_parity(
             notes.append(spec.note)
             return "GH_ONLY", "; ".join(n for n in notes if n)
         if spec.gl_rules_gated:
-            notes.append(f"uruchomiony na GH ({gh_status}), brak joba w GL (sprawdź rules:)")
+            hint = f"uruchomiony na GH ({gh_status}), brak joba w GL (sprawdź rules:)"
+            if spec.workflow == "ci-retry.yml":
+                hint = f"{hint}; dla `retry-scan` podaj `--gl-extra-pipeline-id <pipeline_id>`"
+            notes.append(hint)
             return "MISSING", "; ".join(notes)
         notes.append(spec.note or "brak joba w GitLab CI")
         return "MISSING", "; ".join(notes)
@@ -1232,8 +1253,9 @@ def render_markdown(report: ParityReport) -> str:
     gh_only_note = (
         "> Status `GH_ONLY` dotyczy wyłącznie etapów GitHub-only obecnych w porównywanym runie GH; "
         "etapy nieuruchomione w tym runie (np. `retry` bez `--gh-extra-run-id`) mają status `SKIP`. "
-        "Dla `telemetry` (`main`, `ci-observability.yml`) oraz `release` (tagi `v*`, `release.yml`) "
-        "podaj `--gh-extra-run-id`."
+        "Dla `telemetry` (`main`, `ci-observability.yml`), `release` (tagi `v*`, `release.yml`) i "
+        "`retry` (`ci-retry.yml`) podaj `--gh-extra-run-id` (dla skanu `retry-scan` w GL także "
+        "`--gl-extra-pipeline-id`)."
     )
     gh_only_rows = [r for r in report.rows if r.parity == "GH_ONLY"]
     if gh_only_rows:
@@ -1273,6 +1295,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--gl-project-id", default=DEFAULT_GL_PROJECT_ID, help="ID projektu GitLab (domyślnie 62)")
     p.add_argument("--gl-pipeline-id", type=int, help="ID pipeline'u GitLab")
     p.add_argument(
+        "--gl-extra-pipeline-id",
+        type=int,
+        action="append",
+        default=[],
+        help="Dodatkowy ID pipeline'u GitLab (np. cykliczny skan retry-scan z WLB_RETRY_SCAN=1)",
+    )
+    p.add_argument(
         "--gl-child-pipeline-id",
         type=int,
         action="append",
@@ -1307,6 +1336,7 @@ def main(
         args.gitlab_stub
         or (
             args.gl_pipeline_id is None
+            and not args.gl_extra_pipeline_id
             and not args.gl_json
             and not args.gl_runbook
             and not args.gl_child_json
@@ -1362,6 +1392,7 @@ def main(
                 args.gl_pipeline_id,
                 stub=stub_mode,
                 child_pipeline_ids=args.gl_child_pipeline_id,
+                extra_pipeline_ids=args.gl_extra_pipeline_id,
                 run_cli=run_cli,
             )
     except (ParityCliError, ValueError, OSError) as exc:

@@ -934,3 +934,68 @@ def test_release_parity_flip_tag_extra_run_vs_non_tag_skip(capsys):
     out_ok = capsys.readouterr().out
     release_line = next(line for line in out_ok.splitlines() if line.startswith("| `release` |"))
     assert "**PASS**" in release_line
+
+
+def test_retry_parity_flip_schedule_extra_pipeline_vs_normal_skip(capsys):
+    """Retry (WP5 #25a): normalnie SKIP, GH bez --gl-extra-pipeline-id -> MISSING, z oboma -> PASS."""
+    spec = drp.SPEC_BY_ID["retry"]
+    assert spec.wp3_implemented is True
+    assert spec.github_only is False
+    assert spec.gl_protected_only is True
+    assert spec.gl_rules_gated is True
+    assert spec.gl_name == "retry-scan"
+    assert "retry" in drp.GITLAB_RUNNER_PLAN
+
+    # 1. Normalny przebieg bez retry po obu stronach -> SKIP
+    normal = drp.build_parity_matrix({}, {})
+    assert next(r for r in normal.rows if r.canonical_id == "retry").parity == "SKIP"
+
+    # 2. GH skipped + GL brak -> SKIP (gl_rules_gated + gl_protected_only chronią przed MISSING)
+    gh_skip = drp.NormalizedJob("retry", "Ponowienie po awarii infrastruktury", "github", "skipped")
+    assert drp._classify_parity(spec, gh_skip, None, stub_mode=False)[0] == "SKIP"
+
+    # 3. GH ci-retry.yml success, ale brak joba retry-scan w GL -> MISSING + podpowiedź --gl-extra-pipeline-id
+    gh_ok = drp.NormalizedJob("retry", "Ponowienie po awarii infrastruktury", "github", "success")
+    parity, note = drp._classify_parity(spec, gh_ok, None, stub_mode=False)
+    assert parity == "MISSING"
+    assert "--gl-extra-pipeline-id" in note
+
+    # 4. Z --gh-extra-run-id (ci-retry.yml) oraz --gl-extra-pipeline-id (retry-scan) -> PASS i rc=0
+    def fake_cli(argv):
+        if argv[:3] == ["gh", "api", "repos/o/r/actions/runs/300"]:
+            return {"id": 300, "head_sha": "sha1", "head_branch": "main"}
+        if argv[:3] == ["gh", "api", "--paginate"] and "runs/300/jobs" in argv[3]:
+            return {"jobs": [_gh_job("1. Lint, format i sekrety", "success")]}
+        if argv[:3] == ["gh", "api", "--paginate"] and "runs/301/jobs" in argv[3]:
+            return {"jobs": [_gh_job("Ponowienie po awarii infrastruktury", "success")]}
+        if argv[:2] == ["glab", "api"] and argv[2] == "projects/62/pipelines/700":
+            return {"id": 700, "sha": "sha1", "ref": "main", "status": "success"}
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/700/jobs" in argv[3]:
+            return [_gl_job("lint", "success")]
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/700/bridges" in argv[3]:
+            return []
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/701/jobs" in argv[3]:
+            return [_gl_job("retry-scan", "success", duration=8.0, runner_name="ipcmc-cortex-builder")]
+        if argv[:3] == ["glab", "api", "--paginate"] and "pipelines/701/bridges" in argv[3]:
+            return []
+        raise AssertionError(f"Nieoczekiwane CLI: {argv}")
+
+    rc = drp.main(
+        [
+            "--repo",
+            "o/r",
+            "--gh-run-id",
+            "300",
+            "--gh-extra-run-id",
+            "301",
+            "--gl-pipeline-id",
+            "700",
+            "--gl-extra-pipeline-id",
+            "701",
+        ],
+        run_cli=fake_cli,
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    retry_line = next(line for line in out.splitlines() if line.startswith("| `retry` |"))
+    assert "**PASS**" in retry_line
