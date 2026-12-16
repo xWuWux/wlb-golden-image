@@ -313,3 +313,60 @@ def test_gitlab_guard_jsonl_infra_retries_while_oom_and_timeout_never_retry(monk
         monkeypatch.setattr(cf, "GitLab", lambda *a, _p=provider_bad, **k: _p)
         assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"]) == 0
         assert posted_bad == []
+
+
+def test_gitlab_retry_defaults_to_retry_token_env_and_fails_closed(monkeypatch):
+    monkeypatch.setenv("GITLAB_TOKEN", "read-only-pat")
+    monkeypatch.delenv("GITLAB_RETRY_TOKEN", raising=False)
+    monkeypatch.delenv("CI_JOB_TOKEN", raising=False)
+    # Brak GITLAB_RETRY_TOKEN -> błąd parsera (exit 2), bez cichego użycia read_api GITLAB_TOKEN.
+    with pytest.raises(SystemExit) as exc:
+        cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"])
+    assert exc.value.code == 2
+
+    captured = {}
+
+    def fake_gitlab_cls(url, pid, token_env=None):
+        captured["token_env"] = token_env
+        provider, _ = _make_gitlab_for_retry([{"id": 1, "name": "lint", "status": "success"}], [], [])
+        return provider
+
+    monkeypatch.setattr(cf, "GitLab", fake_gitlab_cls)
+    assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017"]) == 0
+    assert captured["token_env"] == "GITLAB_RETRY_TOKEN"
+
+    assert cf.main(["retry", "--platform", "gitlab", "--pipeline-id", "10017", "--token-env", "CUSTOM_TOK"]) == 0
+    assert captured["token_env"] == "CUSTOM_TOK"
+
+
+def test_gitlab_scan_retries_only_infra_pipelines_once(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setenv("CI_PIPELINE_ID", "99999")
+    posted = []
+
+    def fetch(url, token, data=None, headers=None):
+        if data is not None and url.endswith("/retry"):
+            posted.append(url)
+            return {}
+        if "pipelines?status=failed" in url:
+            return [{"id": 10017}, {"id": 10019}, {"id": 99999}]
+        if url.endswith("/pipelines/10017"):
+            return {"id": 10017, "iid": 5, "ref": "main", "sha": "abc", "status": "failed", "web_url": "u1"}
+        if url.endswith("/pipelines/10019"):
+            return {"id": 10019, "iid": 6, "ref": "main", "sha": "abc", "status": "failed", "web_url": "u2"}
+        if "repository/commits?ref_name=main" in url:
+            return [{"id": "abc"}]
+        if "pipelines/10017/jobs" in url:
+            return [{"id": 1, "name": "lint", "status": "failed", "failure_reason": "runner_system_failure"}]
+        if "pipelines/10019/jobs" in url:
+            return [{"id": 2, "name": "unit", "status": "failed", "failure_reason": "script_failure"}]
+        if "bridges" in url:
+            return []
+        raise AssertionError(url)
+
+    provider = gl.GitLab("https://tanuki/api/v4", "62", "retry-tok", fetch=fetch, fetch_text=lambda *a, **k: None)
+    monkeypatch.setattr(cf, "GitLab", lambda *a, **k: provider)
+    assert cf.main(["scan", "--platform", "gitlab", "--limit", "5"]) == 0
+    assert posted == ["https://tanuki/api/v4/projects/62/pipelines/10017/retry"]
+    out = capsys.readouterr().out
+    assert "Zlecono ponowienie nieudanych jobów pipeline'u #10017." in out

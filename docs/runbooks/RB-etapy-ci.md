@@ -141,7 +141,7 @@ Stan `.gitlab-ci.yml` po #488 (zweryfikowany 2026-12-15): parent stages
 `ci/gitlab_stage5.py` ma stages `baza`, `integracja`, `perf`, `release`. Joby parent:
 `changes`, `net-preflight`, `lint`, `build-check`, `security`, `observability`
 (+ `observability-wazuh`/`observability-vnc`), `unit`, `mutation`, `formal-logic`,
-`flaky-detect`, `kvm-probe`, `etap-5-plan`/`etap-5`, `powiadom-infrastrukture`, `telemetry`;
+`flaky-detect`, `kvm-probe`, `etap-5-plan`/`etap-5`, `powiadom-infrastrukture`, `retry-scan`, `telemetry`;
 `image: ubuntu:24.04` (unit/mutation/flaky: `ubuntu:26.04`); outputy przez
 `artifacts:reports:dotenv` (job `changes`).
 
@@ -164,22 +164,16 @@ Stan `.gitlab-ci.yml` po #488 (zweryfikowany 2026-12-15): parent stages
 | Release (tag) | `release` w child, stage `release`; tylko tag `vX.Y.Z`; `needs:[integration:general]` z artefaktami; `ci/release.sh` + `ci/gitlab_release.sh`; `WLB_RELEASE_UPLOAD_QCOW2=0` (qcow2 nie publikowany); `timeout:240m`; protected tag `v*` | **jest** (#481); pierwszy tag/release E2E pending; **ryzyko:** projekt 62 ma `build_timeout=3600` (60 min), więc 240m może zostać przerwane, jeśli Konrad nie podniesie limitu |
 | powiadom-infrastrukture | trigger `ip_cmc/infrastructure` (project 3) po push na main; `needs:[changes,etap-5]`; tylko `image=true`; token grupy `IPCMC_INFRA_TRIGGER_TOKEN`; `.gitlab-ci.yml:394-416` | jest |
 | 6b Proxmox | wdrożenie tymczasowe na Proxmoxie (WP10, P4); GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` | **poza sprintem** |
-| Retry (GitLab) | natywne `retry:` w child dla `build-base`/`integration:*`/`wazuh-siem:*`; parent `retry-scan` i `GITLAB_RETRY_TOKEN` — pending | częściowo: child jest, skaner pending |
+| Retry (GitLab) | natywne `retry:` w `default:` (parent `.gitlab-ci.yml`) i child (`build-base`/`integration:*`/`wazuh-siem:*`) + cykliczny job `retry-scan` (`WLB_RETRY_SCAN=1`, `ci/ci_failures.py scan --token-env GITLAB_RETRY_TOKEN`) | **jest** (wymaga harmonogramu `WLB_RETRY_SCAN=1` po stronie instancji) |
 | Gotowe do review | **brak odpowiednika `needs(results)`** — zastępuje go status całego pipeline'u | redesign (#428/#436) |
 
 ### Retry i telemetria (stan)
 
-- **Natywne retry:** child `build-base`, `integration:*` i `wazuh-siem:*` mają
+- **Natywne retry:** `default:` w `.gitlab-ci.yml` (parent) oraz child `build-base`, `integration:*` i `wazuh-siem:*` mają
   `retry: {max:1, when:[runner_system_failure, api_failure, scheduler_failure]}`. Nie dotyczy
-  `script_failure`, timeoutu ani OOM. Parent `.gitlab-ci.yml` nie ma retry.
-- **Skaner retry:** `ci/ci_failures.py` + `ci/ci_gitlab.py` są gotowe do diagnozy GitLaba
-  (kategorie, `should_retry`, bridges, `include_retried`), ale **job `retry-scan` i użycie
-  `GITLAB_RETRY_TOKEN` są pending** — nie ma ich w `.gitlab-ci.yml`. Token `api`/Developer jest
-  w projekcie 62; obecny kod czyta `GITLAB_TOKEN`/`CI_JOB_TOKEN`, nie `GITLAB_RETRY_TOKEN`.
-- **Pułapka tokenów:** `ci_gitlab.py` preferuje `GITLAB_TOKEN` przed `CI_JOB_TOKEN`; w projekcie 62
-  `GITLAB_TOKEN` ma `read_api`, a `POST /pipelines/:id/retry` wymaga `api`. Bez podmiany
-  `GITLAB_TOKEN=$GITLAB_RETRY_TOKEN` w jobie retry (albo nowego `--token-env` w `ci_failures.py`)
-  retry dostanie 403. Obecny `ci_failures.py` nie ma `--token-env`.
+  `script_failure`, timeoutu ani OOM (`etap-5` ma `inherit: default: false`, bo child definiuje własne `retry:`).
+- **Skaner retry:** job `retry-scan` w `.gitlab-ci.yml` (stage `przygotowanie`, `rules: WLB_RETRY_SCAN=1` dla harmonogramu `main` lub chronionych `web`/`api`, wyciszający pozostałe joby) uruchamia `python3 ci/ci_failures.py scan --platform gitlab --token-env GITLAB_RETRY_TOKEN --limit 10`.
+- **Izolacja tokenów (`--token-env`):** `ci_gitlab.py` domyślnie preferuje `GITLAB_TOKEN` (`read_api`) przed `CI_JOB_TOKEN`; dla `retry`/`scan` w `ci_failures.py` parametr `--token-env` domyślnie wskazuje `GITLAB_RETRY_TOKEN` (`api`, Developer, protected+masked) i nie spada do `GITLAB_TOKEN`, chroniąc przed błędem 403. Do pełnej automatyzacji wymagany jest harmonogram w GitLab (`WLB_RETRY_SCAN=1`).
 - **Telemetria:** `telemetry` `.post` wymaga `GITLAB_TOKEN` (`read_api`); bez niego jest zielonym
   no-op. Eksport OTLP domyślnie wysyła tylko logi (`WLB_OTEL_LOGS_ONLY=1`, Loki ma tylko
   `/v1/logs`); `=0` włącza traces/metrics, a ich 404 jest pomijane. Szczegóły:
