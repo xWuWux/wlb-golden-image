@@ -84,7 +84,7 @@ co default `ubuntu:24.04`; `observability` wymaga Dockera i **nie** jest odtwarz
 | 5a (budowa bazy) | `ipcmc-cortex-kvm` (`build-base` w potoku podrzędnym #451) | obraz + `build/artifacts` + `image_date` do `/ci-images/wlb-golden-image/<id potoku>`; sprzątanie po 2 dniach |
 | 6a (benchmarki) | `ipcmc-cortex-kvm` — `perf` w child `ci/gitlab_stage5.py`, stage `perf` | **jest** (#483); opt-in `perf=true`, `needs:[build-base]`, `PERF_ENFORCE=0` (report-only); E2E na GUMed do potwierdzenia |
 | release (tag) | `ipcmc-cortex-kvm` — `release` w child, stage `release` | **jest** (#481); tylko tag `vX.Y.Z`, `needs:[integration:general]`; pierwszy E2E pending |
-| retry (child) | bez osobnego runnera — natywne `retry:` w child stage5 | max 1 dla `runner_system_failure`/`api_failure`/`scheduler_failure`; parent `retry-scan` pending |
+| retry (parent + child) | `ipcmc-cortex-builder` (`retry-scan`, `WLB_RETRY_SCAN=1`) + natywne `retry:` | natywne `max: 1` w `default:` + child stage5; skaner `retry-scan` używa `--token-env GITLAB_RETRY_TOKEN` |
 | 6b (efemeryczne) | **Proxmox** (WP10, P4) | **poza sprintem**; GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` |
 
 ## 6. Luki parytetu do zamknięcia (actionable)

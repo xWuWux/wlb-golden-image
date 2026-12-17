@@ -154,6 +154,7 @@ class GitLab:
         fetch=http_json,
         token_header: str | None = None,
         fetch_text=None,
+        token_env: str | None = None,
     ):
         self.base_url = (base_url or os.environ.get("CI_API_V4_URL") or DEFAULT_GITLAB_API).rstrip("/")
         self.project_id = str(project_id or os.environ.get("CI_PROJECT_ID") or DEFAULT_PROJECT_ID)
@@ -162,6 +163,15 @@ class GitLab:
             if token_header:
                 self.token_header = token_header
             elif token == os.environ.get("CI_JOB_TOKEN"):
+                self.token_header = "JOB-TOKEN"  # noqa: S105
+            else:
+                self.token_header = "PRIVATE-TOKEN"  # noqa: S105
+        elif token_env is not None:
+            # Dedykowana zmienna (np. GITLAB_RETRY_TOKEN) — nie spadamy do GITLAB_TOKEN (read_api).
+            self.token = os.environ.get(token_env) or None
+            if token_header:
+                self.token_header = token_header
+            elif token_env == "CI_JOB_TOKEN":  # noqa: S105
                 self.token_header = "JOB-TOKEN"  # noqa: S105
             else:
                 self.token_header = "PRIVATE-TOKEN"  # noqa: S105
@@ -367,6 +377,11 @@ class GitLab:
             return []
         raw_text = self.get_text(f"jobs/{job['id']}/artifacts/build/ci-logs/guard.jsonl")
         return guard_jsonl_to_annotations(raw_text)
+
+    def failed_pipelines(self, limit: int = 10) -> list[dict]:
+        """Zwraca ostatnie nieudane pipeline'y projektu (do cyklicznego skanu retry)."""
+        data = self.get(f"pipelines?status=failed&order_by=id&sort=desc&per_page={int(limit)}")
+        return data if isinstance(data, list) else data.get("pipelines", [])
 
     def retry_failed(self, pipeline_id: int | str) -> None:
         """Ponawia nieudane joby pipeline'u (API GitLaba; tylko w trusted kontekście)."""

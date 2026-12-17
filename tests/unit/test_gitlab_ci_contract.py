@@ -154,3 +154,29 @@ def test_changes_tag_forces_empty_base_so_image_is_true() -> None:
     changes_script = "\n".join(str(step) for step in CI["changes"]["script"])
     assert "CI_COMMIT_TAG" in changes_script
     assert 'export BASE=""' in changes_script
+
+
+def test_default_retry_and_retry_scan_job_contract() -> None:
+    """Natywne retry w default dotyczy tylko infra; retry-scan jest wyizolowany przez WLB_RETRY_SCAN=1."""
+    assert CI["default"]["retry"] == {
+        "max": 1,
+        "when": ["runner_system_failure", "api_failure", "scheduler_failure"],
+    }
+    job = CI["retry-scan"]
+    assert job["stage"] == "przygotowanie"
+    assert job["before_script"] == []
+    assert job["cache"] == []
+    assert job["timeout"] == "5m"
+    assert job["variables"]["GIT_DEPTH"] == "1"
+    script = "\n".join(job["script"])
+    assert "ci/ci_failures.py scan" in script
+    assert "--token-env GITLAB_RETRY_TOKEN" in script
+    rules = job["rules"]
+    assert all('WLB_RETRY_SCAN == "1"' in r.get("if", "") for r in rules)
+    sched = next(r["if"] for r in rules if "schedule" in r.get("if", ""))
+    assert "CI_DEFAULT_BRANCH" in sched
+    # Normalne joby muszą wyciszać się podczas skanu WLB_RETRY_SCAN=1, aby nie odpalać buildów co 15m.
+    for name in ("changes", "lint", "unit", "formal-logic", "flaky-detect", "etap-5", "telemetry"):
+        job_cfg = CI[name]
+        job_rules = CI[job_cfg["extends"]]["rules"] if "extends" in job_cfg else job_cfg["rules"]
+        assert any("WLB_RETRY_SCAN" in r.get("if", "") for r in job_rules), f"{name} nie izoluje WLB_RETRY_SCAN"

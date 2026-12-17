@@ -416,3 +416,25 @@ def test_guard_jsonl_and_bridge_cycle_edge_cases():
     gitlab = gl.GitLab("https://tanuki/api/v4", "62", "tok", fetch)
     assert len(gitlab.jobs_with_bridges(10)) == 1
     assert gitlab.is_retried(10) is False
+
+
+def test_token_env_isolates_retry_token_from_read_api_pat(monkeypatch):
+    monkeypatch.setenv("GITLAB_TOKEN", "read-only-pat")
+    monkeypatch.setenv("CI_JOB_TOKEN", "job-tok")
+    monkeypatch.setenv("GITLAB_RETRY_TOKEN", "retry-api-pat")
+    seen = {}
+
+    def fetch(url, token, data=None, headers=None):
+        seen.update(url=url, token=token, headers=headers)
+        return [{"id": 501, "status": "failed"}]
+
+    client = gl.GitLab("https://tanuki/api/v4", "62", fetch=fetch, token_env="GITLAB_RETRY_TOKEN")
+    assert client.failed_pipelines(limit=5) == [{"id": 501, "status": "failed"}]
+    assert "pipelines?status=failed&order_by=id&sort=desc&per_page=5" in seen["url"]
+    assert seen["token"] == "retry-api-pat"
+    assert seen["headers"] == {"PRIVATE-TOKEN": "retry-api-pat"}
+
+    # Gdy dedykowany token nie jest ustawiony, nie spadamy do GITLAB_TOKEN (read_api).
+    monkeypatch.delenv("GITLAB_RETRY_TOKEN")
+    empty_client = gl.GitLab("https://tanuki/api/v4", "62", fetch=fetch, token_env="GITLAB_RETRY_TOKEN")
+    assert empty_client.token is None
