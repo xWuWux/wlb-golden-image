@@ -58,12 +58,19 @@ def test_tljh_bootstrap_uses_pip_constraints_from_lock():
     assert "/opt/wlb/tljh" in removed
 
 
-def test_pip_constraints_include_conda_and_pip_entries():
+def test_pip_constraints_are_narrow_allowlist_from_real_lock():
     script = REPO / "ansible/roles/tljh/files/pip_constraints.py"
     spec = importlib.util.spec_from_file_location("pip_constraints", script)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     lines = set(module.constraints((REPO / "envs/python/environment.lock.yml").read_text(encoding="utf-8")))
-    assert {"httpcore2==2.18.1", "httpx2==2.18.1", "idna==3.22", "truststore==0.10.5"} <= lines
-    assert any(line.startswith("pandas==") for line in lines)  # pakiet z sekcji conda
+    assert lines == {
+        "httpcore==1.0.9",
+        "httpcore2==2.18.1",
+        "httpx==0.29.0",
+        "httpx2==2.18.1",
+        "idna==3.22",
+        "truststore==0.10.5",
+    }
+    assert not any(line.startswith(("_", "python", "pip", "pandas")) for line in lines)

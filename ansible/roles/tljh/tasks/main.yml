@@ -48,7 +48,7 @@
         dest: /opt/wlb/tljh/pip_constraints.py
         mode: "0755"
 
-    - name: Ograniczenia pip z locka Pythona — conda + pip (#421)
+    - name: Ograniczenia pip z locka Pythona — allowlista dryfów (#421)
       ansible.builtin.command:
         argv:
           - python3
@@ -68,7 +68,8 @@
         PIP_DEFAULT_TIMEOUT: "60"
         PIP_RETRIES: "10"
         # #421: bootstrap nie może wprowadzać wersji spoza locka Pythona.
-        # PIP_CONSTRAINT dziedziczą pip-y huba i usera — oba dostają te same piny.
+        # Wąska allowlista (idna/truststore/httpcore*/httpx*) nie zawiera pakietów
+        # conda-only; PIP_CONSTRAINT dziedziczą pip-y huba i usera.
         PIP_CONSTRAINT: "/opt/wlb/tljh/pip-constraints.txt"
       # instalator jest idempotentny — po przerwanym pobieraniu można go uruchomić ponownie
       register: tljh_install
