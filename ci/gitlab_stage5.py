@@ -91,6 +91,8 @@ def pipeline() -> dict:
         "stage": "baza",
         "timeout": "90m",
         "retry": RETRY,
+        # #421: fail-fast po 5a — dryf locków zatrzymuje child przed integracją flavorów.
+        "variables": {"WLB_LOCK_DRIFT_IN_BASE": "1"},
         "script": [
             "ci/install-tools.sh lint security",
             "export IMAGE_DATE=$(date +%Y%m%d)",
