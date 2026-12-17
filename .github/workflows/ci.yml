@@ -577,6 +577,7 @@ jobs:
         env:
           IMAGE_VERSION: 0.0.0-ci.${{ github.run_number }}
           IMAGE_DATE: ${{ steps.imgdate.outputs.date }}
+          WLB_LOCK_DRIFT_IN_BASE: "1" # #421: fail-fast przed macierzą flavorów
       # obraz bazowy dla matrixa integracji i etapów 6a/6b (#288 klasa 4).
       # Artefakt zamiast cache: 5+ GB obraz przekraczał eksmisyjny cache Actions (repo-cap 10 GB),
       # więc matrix dostawał fałszywy cache-miss MIMO udanego 'Cache saved' w 5a (#317). Artefakt
