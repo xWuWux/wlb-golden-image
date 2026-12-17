@@ -1,5 +1,6 @@
 """Fail-fast lock_drift po 5a (#421) i ograniczenia pip dla bootstrapu TLJH."""
 
+import importlib.util
 from pathlib import Path
 
 import yaml
@@ -43,12 +44,26 @@ def test_tljh_bootstrap_uses_pip_constraints_from_lock():
 
     copies = [task["ansible.builtin.copy"]["dest"] for task in tasks if "ansible.builtin.copy" in task]
     assert "/opt/wlb/tljh/environment.lock.yml" in copies
+    assert "/opt/wlb/tljh/pip_constraints.py" in copies
     assert "/opt/wlb/envs/python/environment.lock.yml" not in copies  # nie koliduje z lockiem obrazu
+
+    commands = [task["ansible.builtin.command"] for task in tasks if "ansible.builtin.command" in task]
+    assert any("/opt/wlb/tljh/pip_constraints.py" in str(command) for command in commands)
 
     removed = [
         task["ansible.builtin.file"]["path"]
         for task in tasks
         if task.get("ansible.builtin.file", {}).get("state") == "absent"
     ]
-    assert "/opt/wlb/tljh/environment.lock.yml" in removed
-    assert "/opt/wlb/tljh/pip-constraints.txt" in removed
+    assert "/opt/wlb/tljh" in removed
+
+
+def test_pip_constraints_include_conda_and_pip_entries():
+    script = REPO / "ansible/roles/tljh/files/pip_constraints.py"
+    spec = importlib.util.spec_from_file_location("pip_constraints", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lines = set(module.constraints((REPO / "envs/python/environment.lock.yml").read_text(encoding="utf-8")))
+    assert {"httpcore2==2.18.1", "httpx2==2.18.1", "idna==3.22", "truststore==0.10.5"} <= lines
+    assert any(line.startswith("pandas==") for line in lines)  # pakiet z sekcji conda
