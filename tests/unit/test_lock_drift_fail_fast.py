@@ -38,6 +38,9 @@ def test_tljh_bootstrap_uses_pip_constraints_from_lock():
     install = next(task for task in tasks if task.get("name") == "Instalacja TLJH")
     assert install["environment"]["PIP_CONSTRAINT"] == "/opt/wlb/tljh/pip-constraints.txt"
 
+    block = next(task for task in tasks if task.get("name") == "Ograniczenia pip i bootstrap TLJH (#421)")
+    assert block["rescue"][0]["ansible.builtin.fail"]["msg"].startswith("Bootstrap TLJH nie powiódł się")
+
     copies = [task["ansible.builtin.copy"]["dest"] for task in tasks if "ansible.builtin.copy" in task]
     assert "/opt/wlb/tljh/environment.lock.yml" in copies
     assert "/opt/wlb/envs/python/environment.lock.yml" not in copies  # nie koliduje z lockiem obrazu

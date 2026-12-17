@@ -71,6 +71,12 @@
       until: tljh_install is succeeded
       retries: 3
       delay: 30
+  rescue:
+    - name: Przerwij build po błędzie bootstrapu TLJH (#421)
+      ansible.builtin.fail:
+        msg: >-
+          Bootstrap TLJH nie powiódł się. Sprawdź log instalatora TLJH i dostępność
+          PyPI; ograniczenia pip pochodzą z envs/python/environment.lock.yml.
   always:
     - name: Usuń tymczasowy lock TLJH (#421)
       ansible.builtin.file:
