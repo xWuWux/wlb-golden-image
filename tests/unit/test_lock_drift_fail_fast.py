@@ -22,8 +22,30 @@ def test_github_build_base_sets_lock_drift_flag():
     assert step["env"]["WLB_LOCK_DRIFT_IN_BASE"] == "1"
 
 
+def _flatten_tasks(tasks):
+    for task in tasks:
+        yield task
+        if "block" in task:
+            yield from _flatten_tasks(task["block"])
+        if "always" in task:
+            yield from _flatten_tasks(task["always"])
+
+
 def test_tljh_bootstrap_uses_pip_constraints_from_lock():
-    tasks = yaml.safe_load((REPO / "ansible/roles/tljh/tasks/main.yml").read_text(encoding="utf-8"))
+    tasks = list(
+        _flatten_tasks(yaml.safe_load((REPO / "ansible/roles/tljh/tasks/main.yml").read_text(encoding="utf-8")))
+    )
     install = next(task for task in tasks if task.get("name") == "Instalacja TLJH")
-    assert install["environment"]["PIP_CONSTRAINT"] == "/opt/wlb/envs/python/pip-constraints.txt"
-    assert any("pip-constraints.txt" in str(task.get("ansible.builtin.shell", "")) for task in tasks)
+    assert install["environment"]["PIP_CONSTRAINT"] == "/opt/wlb/tljh/pip-constraints.txt"
+
+    copies = [task["ansible.builtin.copy"]["dest"] for task in tasks if "ansible.builtin.copy" in task]
+    assert "/opt/wlb/tljh/environment.lock.yml" in copies
+    assert "/opt/wlb/envs/python/environment.lock.yml" not in copies  # nie koliduje z lockiem obrazu
+
+    removed = [
+        task["ansible.builtin.file"]["path"]
+        for task in tasks
+        if task.get("ansible.builtin.file", {}).get("state") == "absent"
+    ]
+    assert "/opt/wlb/tljh/environment.lock.yml" in removed
+    assert "/opt/wlb/tljh/pip-constraints.txt" in removed

@@ -14,55 +14,72 @@
   delay: 30
   when: not tljh_bootstrap_stat.stat.exists
 
-- name: Katalog definicji środowiska Python dla ograniczeń pip (#421)
-  ansible.builtin.file:
-    path: /opt/wlb/envs/python
-    state: directory
-    mode: "0755"
+- name: Sprawdź, czy TLJH jest już zainstalowany (#421)
+  ansible.builtin.stat:
+    path: /opt/tljh/hub/bin/jupyterhub
+  register: tljh_hub_stat
 
-- name: Pusty plik ograniczeń pip (gdy brak locka) (#421)
-  ansible.builtin.copy:
-    content: ""
-    dest: /opt/wlb/envs/python/pip-constraints.txt
-    mode: "0644"
-    force: false
+- name: Ograniczenia pip i bootstrap TLJH (#421)
+  when: not tljh_hub_stat.stat.exists
+  block:
+    - name: Katalog tymczasowy ograniczeń pip (#421)
+      ansible.builtin.file:
+        path: /opt/wlb/tljh
+        state: directory
+        mode: "0755"
 
-- name: Skopiuj lock Pythona na czas bootstrapu TLJH (#421)
-  ansible.builtin.copy:
-    src: "{{ python_env_lock_file }}"
-    dest: /opt/wlb/envs/python/environment.lock.yml
-    mode: "0644"
-  when: python_env_lock_file is file
+    - name: Pusty plik ograniczeń pip (gdy brak locka) (#421)
+      ansible.builtin.copy:
+        content: ""
+        dest: /opt/wlb/tljh/pip-constraints.txt
+        mode: "0644"
+        force: false
 
-- name: Ograniczenia pip z locka Pythona (#421)
-  ansible.builtin.shell: |
-    set -euo pipefail
-    awk '
-      /^  - pip:/ { in_pip=1; next }
-      in_pip && /^  - / { in_pip=0 }
-      in_pip && /^      - / { sub(/^      - /, ""); print }
-    ' /opt/wlb/envs/python/environment.lock.yml > /opt/wlb/envs/python/pip-constraints.txt
-  args:
-    executable: /bin/bash
-  changed_when: false
-  when: python_env_lock_file is file
+    - name: Skopiuj lock Pythona do katalogu tymczasowego TLJH (#421)
+      ansible.builtin.copy:
+        src: "{{ python_env_lock_file }}"
+        dest: /opt/wlb/tljh/environment.lock.yml
+        mode: "0644"
+      when: python_env_lock_file is file
 
-- name: Instalacja TLJH
-  ansible.builtin.command: python3 /opt/wlb/tljh-bootstrap.py --version {{ tljh_version }}
-  args:
-    creates: /opt/tljh/hub/bin/jupyterhub
-  environment:
-    # pip wywoływany przez instalator dziedziczy te ustawienia; domyślne 5 prób po 15 s
-    # nie wystarcza na kilkuminutową awarię PyPI
-    PIP_DEFAULT_TIMEOUT: "60"
-    PIP_RETRIES: "10"
-    # #421: bootstrap nie może wprowadzać wersji spoza locka Pythona.
-    PIP_CONSTRAINT: "/opt/wlb/envs/python/pip-constraints.txt"
-  # instalator jest idempotentny — po przerwanym pobieraniu można go uruchomić ponownie
-  register: tljh_install
-  until: tljh_install is succeeded
-  retries: 3
-  delay: 30
+    - name: Ograniczenia pip z locka Pythona (#421)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        awk '
+          /^  - pip:/ { in_pip=1; next }
+          in_pip && /^  - / { in_pip=0 }
+          in_pip && /^      - / { sub(/^      - /, ""); print }
+        ' /opt/wlb/tljh/environment.lock.yml > /opt/wlb/tljh/pip-constraints.txt
+      args:
+        executable: /bin/bash
+      changed_when: false
+      when: python_env_lock_file is file
+
+    - name: Instalacja TLJH
+      ansible.builtin.command: python3 /opt/wlb/tljh-bootstrap.py --version {{ tljh_version }}
+      args:
+        creates: /opt/tljh/hub/bin/jupyterhub
+      environment:
+        # pip wywoływany przez instalator dziedziczy te ustawienia; domyślne 5 prób po 15 s
+        # nie wystarcza na kilkuminutową awarię PyPI
+        PIP_DEFAULT_TIMEOUT: "60"
+        PIP_RETRIES: "10"
+        # #421: bootstrap nie może wprowadzać wersji spoza locka Pythona.
+        PIP_CONSTRAINT: "/opt/wlb/tljh/pip-constraints.txt"
+      # instalator jest idempotentny — po przerwanym pobieraniu można go uruchomić ponownie
+      register: tljh_install
+      until: tljh_install is succeeded
+      retries: 3
+      delay: 30
+  always:
+    - name: Usuń tymczasowy lock TLJH (#421)
+      ansible.builtin.file:
+        path: /opt/wlb/tljh/environment.lock.yml
+        state: absent
+    - name: Usuń tymczasowe ograniczenia pip TLJH (#421)
+      ansible.builtin.file:
+        path: /opt/wlb/tljh/pip-constraints.txt
+        state: absent
 
 - name: Katalog drop-inów usługi jupyterhub
   ansible.builtin.file:
