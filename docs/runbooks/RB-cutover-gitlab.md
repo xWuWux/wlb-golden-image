@@ -2,7 +2,7 @@
 
 **Rola:** Administrator Platformy / Operator DevOps + właściciel migracji (decyzje G/D)
 **Odniesienia:** Jira IC20-804 (epik IC20-575); zgłoszenie #25 (CI/CD)
-**Powiązane:** `RB-migracja-gitlab.md` (kod/issues), `RB-etapy-ci.md` + `RB-runnery-testy.md` (parytet), `migracja-issues/`
+**Powiązane:** `RB-migracja-gitlab.md` (kod/issues), [`RB-cutover-github.md`](RB-cutover-github.md) (checklista flipu GitHub read-only + lustro odwrotne), `RB-etapy-ci.md` + `RB-runnery-testy.md` (parytet), `migracja-issues/`
 **Ostatnia weryfikacja stanu:** 2026-12-15. **Aktualizować po:** każdym domkniętym WP lub decyzji D.
 
 > **Cel (stan docelowy):** `tanuki.gumed.edu.pl/ip_cmc/wlb/golden-image` staje się **źródłem prawdy** —
@@ -153,7 +153,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 | D1 | Gdzie code review po cutoverze | ✅ **MR w GitLabie** — deweloperzy przełączają `origin` na tanuki; GitHub tylko archiwum/read-only. |
 | D2 | Zakres migracji danych | ✅ **tylko issues + labele/milestone**; MR/historia dyskusji i Projects/Board zostają w archiwum GitHub. |
 | D3 | 6a/6b w cutoverze | ✅ **6a opcjonalnie po cutoverze; 6b = Proxmox poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`/`OS_*` nie dotyczą cutoveru. |
-| D4 | Los GitHuba po cutoverze | 🔄 **ZMIENIONE 2026-12-15:** aktywne **lustro odwrotne GitLab→GitHub** (push-mirror, PAT `repo`+`workflow`) + GitHub read-only dla zespołu przez **branch protection** (blokada push/PR). **NIE** włączać GitHub „Archive" dopóki mirror żyje — archiwum odrzuca każdy `git push` z mirrora; bypass push zostawić wyłącznie dla konta/PAT mirrora. |
+| D4 | Los GitHuba po cutoverze | 🔄 **ZMIENIONE 2026-12-15:** aktywne **lustro odwrotne GitLab→GitHub** (push-mirror; PAT: fine-grained Contents+Workflows R/W lub klasyczny `repo`+`workflow`, bo mirror dotyka `.github/workflows/*`) + GitHub read-only dla zespołu przez **ruleset** `26372851` (reguła `update` + bypass `User`/`always` tylko dla konta mirrora). **NIE** włączać GitHub „Archive" dopóki mirror żyje — archiwum odrzuca każdy `git push` z mirrora. Szczegóły: [`RB-cutover-github.md`](RB-cutover-github.md). |
 | D5 | Point of no return | ✅ **§5.7 przełączenie bramki** = moment nieodwracalny; wymagany owner sign-off bezpośrednio przed nim. |
 | D-U / D-O | jak w §3 | ✅ zamknięte przez #449: `unit` na `ipcmc-cortex-builder` (ptrace), `observability` split bez Dockera; bez `docker:dind`. |
 
@@ -179,13 +179,17 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
    - na GitLabie **już skonfigurowane (zweryfikowane 2026-12-15):** `main` protected (merge+push =
      Maintainers, force-push off), `only_allow_merge_if_pipeline_succeeds=true` — pipeline wymagany do merge;
    - przegląd zmian wrażliwych na Free: własna bramka CI czytająca `/merge_requests/:iid/approvals` (#59);
-   - **akcja:** wyłączyć wymóg „GitHub Actions / Gotowe do code review" jako bramki po stronie GitHuba.
+   - **akcja:** wyłączyć wymóg „GitHub Actions / Gotowe do code review" jako bramki po stronie GitHuba
+     (usunąć `required_status_checks` z rulesetu `26372851`; dokładny payload i weryfikacja:
+     [`RB-cutover-github.md`](RB-cutover-github.md) §4).
 8. **Praca na GitLab** — deweloperzy przełączają `origin` na `tanuki` (`git remote set-url`); push/MR bezpośrednio.
-9. **GitHub → read-only dla zespołu (lustro odwrotne, D4):** skonfigurować push-mirror GitLab→GitHub (PAT
-   `repo`+`workflow`, bo mirror dotyka `.github/workflows/*`; rozważyć *Only mirror protected branches*);
-   w GitHub branch protection / rulesets zablokować push/PR dla użytkowników i wyłączyć Actions, zostawiając
-   bypass tylko dla konta/PAT mirrora. **Nie** klikać „Archive this repository" — archiwum odrzuca push
-   mirrora; trwała archiwizacja dopiero po ewentualnym wygaszeniu mirrora.
+9. **GitHub → read-only dla zespołu (lustro odwrotne, D4):** skonfigurować push-mirror GitLab→GitHub (PAT:
+   fine-grained Contents+Workflows R/W lub klasyczny `repo`+`workflow`, bo mirror dotyka `.github/workflows/*`;
+   rozważyć *Only mirror protected branches*); w rulesecie `26372851` usunąć `required_status_checks`
+   (`Gotowe do code review`), dodać regułę `update` (`update_allows_fetch_and_merge=false`) i bypass `User`
+   `always` tylko dla konta mirrora; wyłączyć Actions (minimum `release.yml`/`ci.yml`).
+   **Nie** klikać „Archive this repository" — archiwum odrzuca push mirrora; trwała archiwizacja dopiero po
+   ewentualnym wygaszeniu mirrora. Dokładna checklista: [`RB-cutover-github.md`](RB-cutover-github.md).
 10. **Rotacja/odwołanie tokenów** — stary token mirrora GH→GL odwołać; **utworzyć GitHub PAT dla lustra
     odwrotnego GitLab→GitHub**; zrotować pozostałe.
 11. **Dokumentacja i komunikacja** — zaktualizować runbooki (`RB-migracja-gitlab.md`: metoda/rollback),
@@ -198,6 +202,9 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 - **Kod:** pierwszy MR na tanuki przechodzi **pełny** pipeline (wymagane etapy zielone); merge zablokowany przy czerwonym.
 - **Mirror:** brak nowych pushy z `mirror-control` (potwierdzić wyłączenie).
 - **Bramka:** próba merge przy czerwonym pipeline jest odrzucona (test negatywny).
+- **GitHub (lustro):** ruleset `26372851` ma `update` i brak `required_status_checks`, `bypass_actors` tylko
+  mirror (`User`/`always`), `archived=false`; push-mirror projektu 62 ma `update_status=finished`,
+  `last_error=null`, a SHA `main` GitHub == GitLab.
 
 ## 7. Rollback
 - **Do kroku §5.4 (włącznie):** włączyć mirror z powrotem; GitHub pozostaje bramką — **kod nietknięty**, zero strat.
@@ -225,7 +232,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 [ ] X.5 issues zmigrowane: verify FAIL=0 + 2. dry-run 0 zapisów
 [ ] X.7 bramka przełączona na GitLab (point of no return)
 [ ] X.8 remoty zespołu na tanuki
-[ ] X.9 lustro odwrotne GitLab->GitHub (push-mirror, PAT repo+workflow) + GitHub read-only przez branch protection (NIE „Archive" dopoki mirror zyje)
+[ ] X.9 lustro odwrotne GitLab->GitHub (push-mirror; PAT fine-grained Contents+Workflows R/W lub classic repo+workflow) + GitHub read-only przez ruleset (update + bypass User/always tylko mirror; bez required_status_checks; NIE „Archive" dopoki mirror zyje; szczegoly RB-cutover-github.md)
 [ ] X.10 tokeny zrotowane/odwołane
 [ ] X.11 docs + komunikacja
 ```
