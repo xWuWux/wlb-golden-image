@@ -54,8 +54,9 @@ def aws_emu() -> None:
     provider = aws.Provider(
         "emu",
         region="eu-central-1",
+        # atrapy wymagane przez SDK; emulator ich nie sprawdza, realne creds nigdy nie trafiają do 6c
         access_key="test",
-        secret_key="test",
+        secret_key="test",  # noqa: S106  # nosec B106
         skip_credentials_validation=True,
         skip_requesting_account_id=True,
         skip_metadata_api_check=True,
@@ -71,8 +72,10 @@ def aws_emu() -> None:
     ingress = [
         aws.ec2.SecurityGroupIngressArgs(protocol="tcp", from_port=22, to_port=22, cidr_blocks=[LAB["ADMIN_SSH_CIDR"]]),
         *[
-            aws.ec2.SecurityGroupIngressArgs(protocol="tcp", from_port=p, to_port=p, cidr_blocks=[LAB["HUB_ALLOWED_CIDR"]])
-            for p in (80, 443)
+            aws.ec2.SecurityGroupIngressArgs(
+                protocol="tcp", from_port=port, to_port=port, cidr_blocks=[LAB["HUB_ALLOWED_CIDR"]]
+            )
+            for port in (80, 443)
         ],
     ]
     egress = [
@@ -80,16 +83,19 @@ def aws_emu() -> None:
         for cidr, port in egress_rules(LAB.get("EGRESS_ALLOW", ""))
     ]
     group = aws.ec2.SecurityGroup(
-        "lab", vpc_id=vpc.id, ingress=ingress, egress=egress, tags=TAGS, opts=opts,
+        "lab",
+        vpc_id=vpc.id,
+        ingress=ingress,
+        egress=egress,
+        tags=TAGS,
+        opts=opts,
         description="WLB 6c: SSH z sieci admina, hub z portalu, wyjscie tylko EGRESS_ALLOW",
     )
 
     # Rejestracja obrazu: wolumen -> snapshot -> AMI. Na prawdziwym AWS snapshot pochodzi z importu
     # qcow2 (S3 + ImportSnapshot); emulator modeluje tylko metadane, bez danych dysku.
     root_gb = int(os.environ.get("WLB_CLOUD_ROOT_GB", "40"))
-    volume = aws.ebs.Volume(
-        "obraz", availability_zone=subnet.availability_zone, size=root_gb, tags=TAGS, opts=opts
-    )
+    volume = aws.ebs.Volume("obraz", availability_zone=subnet.availability_zone, size=root_gb, tags=TAGS, opts=opts)
     snapshot = aws.ebs.Snapshot("obraz", volume_id=volume.id, tags=TAGS, opts=opts)
     ami = aws.ec2.Ami(
         "obraz",

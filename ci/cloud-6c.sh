@@ -27,7 +27,7 @@ config_die() {
   echo "6c: $*" >&2
   exit 2
 }
-command -v pulumi >/dev/null && command -v uv >/dev/null || config_die "wymagane pulumi i uv (make tools)"
+for tool in pulumi uv; do command -v "$tool" >/dev/null || config_die "wymagane $tool (make tools)"; done
 PROJECT=pulumi/cloud
 uv sync -q --frozen --project "$PROJECT" || config_die "uv sync pulumi/cloud nie przeszedł"
 contract() { uv run -q --frozen --project "$PROJECT" python ci/cloud_stack.py "$@"; }
@@ -59,8 +59,9 @@ case $STACK in
     read -r HOST_IP CIDR < <(virsh -q -c "$URI" net-dumpxml "$NET" | python3 -c '
 import ipaddress, sys, xml.etree.ElementTree as ET
 ip = ET.fromstring(sys.stdin.read()).find("ip")
-net = ipaddress.ip_network(f"{ip.get(\"address\")}/{ip.get(\"netmask\") or ip.get(\"prefix\")}", strict=False)
-print(ip.get("address"), net)') || config_die "nie odczytano sieci libvirt $NET"
+addr, mask = ip.get("address"), ip.get("netmask") or ip.get("prefix")
+net = ipaddress.ip_network(addr + "/" + mask, strict=False)
+print(addr, net)') || config_die "nie odczytano sieci libvirt $NET"
     overrides+=(--set "ADMIN_SSH_CIDR=$CIDR" --set "HUB_ALLOWED_CIDR=$CIDR"
       --set "PROXY_URL=http://$HOST_IP:3128" --set "EGRESS_ALLOW=\"$HOST_IP:3128\""
       --set "NTP_SERVERS=$HOST_IP" --set "SIEM_HOST=$HOST_IP")
@@ -95,8 +96,12 @@ if [[ $STACK == aws-emu && -z ${WLB_CLOUD_AWS_ENDPOINT:-} ]]; then
   step "Emulator AWS (moto)"
   MOTO=$RUN_ID-moto
   docker run -d --rm --name "$MOTO" -p 127.0.0.1::5000 "$MOTO_IMAGE" >/dev/null || config_die "moto nie wystartował"
-  export WLB_CLOUD_AWS_ENDPOINT="http://$(docker port "$MOTO" 5000/tcp | head -1)"
-  for _ in $(seq 1 30); do curl -fs -o /dev/null "$WLB_CLOUD_AWS_ENDPOINT/moto-api/" && break || sleep 1; done
+  WLB_CLOUD_AWS_ENDPOINT="http://$(docker port "$MOTO" 5000/tcp | head -1)"
+  export WLB_CLOUD_AWS_ENDPOINT
+  for _ in $(seq 1 30); do
+    curl -fs -o /dev/null "$WLB_CLOUD_AWS_ENDPOINT/moto-api/" && break
+    sleep 1
+  done
   endstep
 fi
 if [[ $STACK == libvirt ]]; then
@@ -152,7 +157,10 @@ PY
       if [[ -z $HOST ]]; then
         fail "VM nie dostała adresu w sieci $NET"
       else
-        for _ in $(seq 1 90); do "${SSH[@]}" true 2>/dev/null && break || sleep 10; done
+        for _ in $(seq 1 90); do
+          "${SSH[@]}" true 2>/dev/null && break
+          sleep 10
+        done
         READY=${WLB_CLOUD_READY_CHECK:-'cloud-init status --wait >/dev/null; sudo cat /var/lib/wlb/firstboot.done'}
         "${SSH[@]}" "$READY" || fail "VM $HOST nie osiągnęła gotowości ($READY)"
         if [[ $rc == 0 && ${WLB_CLOUD_ACCEPTANCE:-0} == 1 ]]; then
