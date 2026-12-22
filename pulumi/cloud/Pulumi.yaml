@@ -1,0 +1,10 @@
+# Etap 6c (#497): wdrożenie golden image WLB przez Pulumi — placeholder „pod dowolną chmurę”.
+# Wzorzec: pulumi/proxmox w ip_cmc/infrastructure (Python + uv). Stacki: aws-emu (konfiguracja AWS na
+# emulatorze, bez bootu), libvirt (realny boot na własnym KVM). Uruchamiane przez ci/cloud-6c.sh;
+# backend stanu lokalny (file://) w katalogu roboczym przebiegu — placeholder, nie Postgres infry.
+name: wlb-cloud
+description: WLB golden image — warstwa wdrożeniowa etapu 6c (placeholder chmury)
+runtime:
+  name: python
+  options:
+    toolchain: uv

@@ -1,0 +1,4 @@
+# Pulumi.<stack>.yaml powstaje przy `pulumi stack init` w ci/cloud-6c.sh (sól passphrase przebiegu);
+# konfiguracja stacków idzie przez WLB_CLOUD_*, więc pliki stacków nie są wersjonowane.
+Pulumi.*.yaml
+!Pulumi.yaml

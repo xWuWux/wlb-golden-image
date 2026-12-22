@@ -1,0 +1,15 @@
+[project]
+name = "wlb-cloud"
+version = "0.1.0"
+description = "Etap 6c (#497): program Pulumi wdrażający golden image WLB (aws-emu, libvirt)"
+requires-python = ">=3.12,<3.13"
+# Wersje przypięte dokładnie; hashe w uv.lock (`uv sync --frozen` w ci/cloud-6c.sh).
+dependencies = [
+  "pulumi==3.282.0",
+  "pulumi-aws==7.58.0",
+  "pulumi-command==1.3.0",
+  "pyyaml==6.0.5",
+]
+
+[tool.uv]
+package = false
