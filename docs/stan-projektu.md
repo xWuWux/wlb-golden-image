@@ -15,13 +15,13 @@ Jednostronicowy obraz „gdzie jesteśmy” dla decydentów: co działa, co jest
 ## 2. Podsumowanie wykonawcze
 - `[Fakt]` WLB to **golden image Zaufanego Środowiska Badawczego (TRE)** budowany Packer+Ansible+TLJH (`README.md:21`).
 - `[Fakt]` **CI/CD działa dwuplatformowo (dual-run):** GitHub Actions = źródło prawdy i bramka; GitLab (tanuki) = cel migracji, zasilany mirrorem. Bieżący `main` na GitLabie jest zielony (pipeline 10641, 2026-12-18 — API).
-- `[Fakt]` **Mechanizm wydania istnieje, ale nie wycięto żadnego wydania** (0 tagów / 0 releases; `image_version=0.0.0-dev`).
+- `[Fakt]` **Mechanizm wydania istnieje, ale nie wycięto żadnego wydania** (0 tagów / 0 releases). `[Do ujednolicenia]` niespójność wersji do ujednolicenia przy pierwszym wydaniu: `CHANGELOG.md:9-10` podaje `image_version` domyślnie `0.0.0-dev`, a `Makefile:4` ma `IMAGE_VERSION ?= 0.1.0`; to nie rozstrzyga, która wartość obowiązuje.
 - `[Do potwierdzenia]` Praca produkcyjna / 3 udostępnione laboratoria — brak dowodu w repo (`CHANGELOG.md:9-10` mówi „przed pierwszym Laboratorium na klastrze”).
 - `[Fakt]` Trwa migracja CI/CD na self-hosted GitLab (IC20-804); otwarta decyzja o hypervisorze (#15) i nowa warstwa wdrożenia do chmury (#497).
 
 ## 3. Zakres odpowiedzialności (dwa repozytoria)
 - `[Fakt]` **`wlb-golden-image`** (GitHub + mirror tanuki `ip_cmc/wlb/golden-image`): zawartość obrazu, testy, CI 0–6.
-- `[Fakt]` **`ip_cmc/infrastructure`** (GitLab): wdrożenie na Proxmox (Pulumi/Python), mirror, runnery — tam żyje provisioning Laboratoriów.
+- `[Zależność zewnętrzna]` **`ip_cmc/infrastructure`** (GitLab, poza tym repo): wdrożenie na Proxmox (Pulumi/Python), mirror, runnery — tam żyje provisioning Laboratoriów. Źródło: przegląd tego repo opisany w [komentarzu do #15](https://github.com/xWuWux/wlb-golden-image/issues/15#issuecomment-7837697570); nie da się tego zweryfikować z `wlb-golden-image`.
 - `[Fakt]` Podział admina: Administrator Platformy vs Administrator Klienta (`README.md`, ADR `docs/adr/IMG-003-zakres-admina-klienta.md`).
 - `[Do potwierdzenia]` Formalna macierz RACI projektu — brak w repo.
 
@@ -30,7 +30,7 @@ Jednostronicowy obraz „gdzie jesteśmy” dla decydentów: co działa, co jest
 - `[Do potwierdzenia]` Faktyczny tryb uwierzytelniania w działających Laboratoriach (native vs Entra) i liczba użytkowników.
 
 ## 5. Komponenty i warianty (flavory)
-- `[Fakt]` Baza headless + warianty pulpitu: `general`, `radiologia` (FSL/3DSlicer), `histologia`/`pediatria` (Calc/jamovi), `memory` (pulpit GUI) — role w `README.md` (§Struktura), katalog wydania `image-catalog.json`.
+- `[Fakt]` Baza headless + warianty pulpitu: `general`, `radiologia` (FSL/3DSlicer), `histologia` (Calc/jamovi), `pediatria` (PostgreSQL 16, DBeaver CE, Calc/jamovi — `ansible/pediatria.yml:1-5`), `memory` (pulpit GUI) — role w `README.md` (§Struktura), katalog wydania `image-catalog.json`.
 - `[Do potwierdzenia]` Które warianty są wdrożone u badaczy.
 
 ## 6. Produkcja: laboratoria i środowiska — `[Do potwierdzenia PO / operatora IP_CMC]`
@@ -49,14 +49,16 @@ Jednostronicowy obraz „gdzie jesteśmy” dla decydentów: co działa, co jest
 ## 9. Wydania, CI/CD i migracja GitLab
 - `[Fakt]` Potok 0–6: lint/build/security(+SARIF)/kontrakty/unit/mutacje/formal-logic/etap-5(KVM)/6a perf; opis `docs/testy-pipeline.md`, `docs/cicd-koncepcja-build-test-deploy.md`.
 - `[Fakt]` **Wydanie z tagu `vX.Y.Z` jest operacyjne** na GitLabie: reguła tagu (`.gitlab-ci.yml:18`) + stage/job `release` w potoku podrzędnym (`ci/gitlab_stage5.py:161-190`), protected tag `v*`=Maintainers, merge gate włączony (API 2026-12-21). Kanał GitHub: `.github/workflows/release.yml`, `docs/wersjonowanie-wydan.md:71`.
-- `[Fakt]` **Brak pierwszego wydania** (0 tagów/releases) — `image_version=0.0.0-dev`.
+- `[Fakt]` **Brak pierwszego wydania** (0 tagów/releases).
+- `[Do ujednolicenia]` Niespójność wersji do ujednolicenia przy pierwszym wydaniu: `CHANGELOG.md:9-10` podaje `image_version` domyślnie `0.0.0-dev`, a `Makefile:4` ma `IMAGE_VERSION ?= 0.1.0`; to nie rozstrzyga, która wartość obowiązuje.
 - `[Fakt]` Migracja na GitLab (IC20-804): plan i sekwencja w `docs/runbooks/RB-cutover-gitlab.md`, `docs/runbooks/RB-cutover-github.md`; mirror GH→GL działa (proj 63 `mirror-control`, harmonogram co 30 min).
 - `[Do potwierdzenia]` Data cutoveru (zależy od ustawienia odwrotnego mirrora GL→GH po stronie admina GitLab).
 
 ## 10. Mapa runbooków i luki statusów
-- `[Fakt]` Runbooki operacyjne: `docs/runbooks/RB-05-aktualizacja-i-rollback.md`, `RB-07-odtworzenie-po-awarii.md`, `RB-08-zamkniecie-laboratorium.md`, `RB-09-incydenty.md`, oraz `RB-monitoring.md`/`RB-entra.md`/`RB-wlb-health.md`/`RB-sesja-48h.md`/`RB-eksport-kolejka.md`/`RB-build-wlb-radiologia.md`.
-- `[Fakt]` **Brak centralnego indeksu `docs/`** (częściowy w `README.md:81`); **brak właściciela dokumentacji**; część dokumentów oznaczona DRAFT.
-- `[Fakt]` Dokument o mirrorze/`mirror-control` (proj 63) nieobecny w repo obrazu.
+- `[Fakt]` Runbooki operacyjne: `docs/runbooks/RB-05-aktualizacja-i-rollback.md`, `RB-07-odtworzenie-po-awarii.md`, `RB-08-zamkniecie-laboratorium.md`, `RB-09-incydenty.md`, oraz `RB-monitoring.md`/`RB-entra.md`/`RB-wlb-health.md`/`RB-sesja-48h.md`/`RB-eksport-kolejka.md`/`RB-build-wlb-radiologia.md`/`RB-build-wlb-histologia.md`; wydanie i CI: `RB-wydanie-gitlab.md`, `RB-runnery-testy.md`, `RB-etapy-ci.md`; śluza: `RB-sluza-wydanie-tymczasowe.md`, `RB-sluza-zwrot-badaczowi.md`.
+- `[Fakt]` Ryzyka w runbookach: `docs/runbooks/RB-sluza-wydanie-tymczasowe.md:3` ma status **DRAFT** (wymaga zatwierdzenia IOD); `docs/runbooks/RB-05-aktualizacja-i-rollback.md:45` podaje złą ścieżkę `/opt/wlb/bin/wlb-hub-db-backup` — obraz instaluje `/usr/local/sbin/wlb-hub-db-backup` (`ansible/roles/tljh/tasks/main.yml:383`).
+- `[Fakt]` **Brak jednego centralnego indeksu `docs/`**; są indeksy częściowe (`README.md:81`, `docs/architektura/README.md` — częściowo nieaktualny); **brak właściciela dokumentacji**; część dokumentów oznaczona DRAFT.
+- `[Fakt]` Mirror GH→GL (`mirror-control`, proj 63) jest opisany w `docs/runbooks/RB-migracja-gitlab.md`, `docs/runbooks/RB-cutover-gitlab.md` i `docs/runbooks/RB-cutover-github.md`; poza repo jest tylko skrypt `sync.sh` projektu 63.
 
 ## 11. Otwarte decyzje i ryzyka (TOP)
 - `[Fakt]` #15 — hypervisor/IaC (Proxmox + Pulumi — patrz aktualizacja w #15); #497 — warstwa wdrożenia do chmury (Pulumi, placeholder).
