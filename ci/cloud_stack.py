@@ -153,7 +153,9 @@ def resolve_image(explicit: str | None, output_dir: Path) -> Path:
 
 
 def _read_substitutions(text_items: list[str], b64_items: list[str]) -> dict[str, str]:
-    subs = {name: Path(path).read_text(encoding="utf-8").strip() for name, path in parse_assignments(text_items).items()}
+    subs = {
+        name: Path(path).read_text(encoding="utf-8").strip() for name, path in parse_assignments(text_items).items()
+    }
     for name, path in parse_assignments(b64_items).items():
         subs[name] = base64.b64encode(Path(path).read_bytes()).decode("ascii")
     return subs
