@@ -107,8 +107,9 @@ sca_osv() {
   fi
   python3 ci/sca_requirements.py envs/python/environment.lock.yml build/sca/requirements.txt
   # --no-resolve: locki zawierają już pełny zestaw zależności
-  osv-scanner scan source --no-resolve --format markdown --output-file build/sca/osv.md \
-    -L envs/r/renv.lock -L build/sca/requirements.txt || {
+  # --config: czasowe wyjątki z uzasadnieniem i datą wygaśnięcia (ci/osv-scanner-source.toml, #501)
+  osv-scanner scan source --no-resolve --config ci/osv-scanner-source.toml --format markdown \
+    --output-file build/sca/osv.md -L envs/r/renv.lock -L build/sca/requirements.txt || {
     summary <build/sca/osv.md
     cat build/sca/osv.md
     return 1
