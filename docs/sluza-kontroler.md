@@ -101,11 +101,12 @@ Dopóki nie powstanie pełny mechanizm #20, wydanie realizowane jest według **p
    sudo wlb-export list
    ```
    Wypisuje listę oczekujących wniosków (ID, badacz, data, liczba plików, rozmiar).
-2. **Weryfikacja integralności technicznej:**
+2. **Weryfikacja integralności technicznej i porównanie sumy SHA-256:**
    ```bash
    sudo wlb-export verify <request_id>
+   sudo wlb-export show <request_id>
    ```
-   Sprawdza spójność kryptograficzną pakietu w kolejce (zwraca kod 0 przy zgodności sum).
+   `verify` sprawdza spójność kryptograficzną pakietu w kolejce (kod 0 przy zgodności spisu, rozmiarów i sum; [ansible/roles/storage/files/wlb-export:161-165](../ansible/roles/storage/files/wlb-export#L161-L165)), a `show` wypisuje zweryfikowany deskryptor z `payload_digest`, `digest_algorithm` i `manifest_sha256` ([ansible/roles/storage/files/wlb-export:142-158](../ansible/roles/storage/files/wlb-export#L142-L158)). **Skąd wziąć sumę i jak porównać ją z sumą badacza** opisuje podsekcja poniżej.
 3. **Kopia do obszaru stagingu (przygotowanie do inspekcji SDC):**
    ```bash
    sudo wlb-export stage <request_id>
@@ -120,6 +121,36 @@ Dopóki nie powstanie pełny mechanizm #20, wydanie realizowane jest według **p
    ```bash
    sudo wlb-export staged-clear <request_id>
    ```
+
+### Porównanie sumy SHA-256 z sumą podaną przez badacza (#33)
+
+> **Stan:** porównanie jest **procedurą ręczną** — brak automatu. Manifest v1 nie ma pola na sumę deklarowaną przez badacza (schemat pól: [ansible/roles/storage/files/wlb-export-snapshot:34-43](../ansible/roles/storage/files/wlb-export-snapshot#L34-L43), nieznane pola są odrzucane: [ansible/roles/storage/files/wlb-export-snapshot:98-99](../ansible/roles/storage/files/wlb-export-snapshot#L98-L99); format zamrożony w [IMG-008](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L46-L47)), a CLI `wlb-export` ma wyłącznie `list`/`show`/`verify`/`stage`/`staged-clear` — brak komendy porównującej lub odrzucającej ([ansible/roles/storage/files/wlb-export:233-259](../ansible/roles/storage/files/wlb-export#L233-L259)).
+
+**Skąd wziąć sumę payloadu (tę, którą porównujesz z sumą badacza):**
+
+| Źródło | Co dokładnie zwraca | Czy to suma payloadu? |
+|---|---|---|
+| `sudo wlb-export show <request_id>` | JSON z polami `request_id`, `payload_digest`, `digest_algorithm`, `manifest_sha256` ([ansible/roles/storage/files/wlb-export:142-158](../ansible/roles/storage/files/wlb-export#L142-L158); test [tests/unit/wlb-export.bats:47-56](../tests/unit/wlb-export.bats#L47-L56)) | **Tak**: `payload_digest` (wraz z `digest_algorithm`). `manifest_sha256` to skrót samego `manifest.json` — **nie porównuj** go z sumą badacza. |
+| log `export_request` (journald/SIEM) | `export_request user=… entry=… sha256=<hash> queued_as=…` ([ansible/roles/storage/files/wlb-sluza-out-mover:167](../ansible/roles/storage/files/wlb-sluza-out-mover#L167)) | **Tak**: `sha256` to wynik `wlb-export-snapshot create` ([ansible/roles/storage/files/wlb-sluza-out-mover:147](../ansible/roles/storage/files/wlb-sluza-out-mover#L147); CLI drukuje `manifest["sha256"]`: [ansible/roles/storage/files/wlb-export-snapshot:579](../ansible/roles/storage/files/wlb-export-snapshot#L579)), czyli `payload_digest` ([ansible/roles/storage/files/wlb-export-snapshot:536](../ansible/roles/storage/files/wlb-export-snapshot#L536)). |
+| `manifest.json` w kolejce | pole `sha256` ([docs/runbooks/RB-eksport-kolejka.md:45](./runbooks/RB-eksport-kolejka.md#L45)) | **Tak**: ten sam `payload_digest` ([ansible/roles/storage/files/wlb-export-snapshot:299](../ansible/roles/storage/files/wlb-export-snapshot#L299)). |
+| potwierdzenie badacza `/sluza-potwierdzenia` | `sha256-inventory: <hash>` ([ansible/roles/storage/files/wlb-sluza-out-mover:98](../ansible/roles/storage/files/wlb-sluza-out-mover#L98)) | **Tak**: ten sam `$sha` co w logu ([ansible/roles/storage/files/wlb-sluza-out-mover:175](../ansible/roles/storage/files/wlb-sluza-out-mover#L175); test [tests/unit/wlb-sluza-out-mover.bats:356-358](../tests/unit/wlb-sluza-out-mover.bats#L356-L358)). |
+| `sudo wlb-export verify <request_id>` | `OK: <request_id> zweryfikowany (sha256=<hash>)` ([ansible/roles/storage/files/wlb-export:161-165](../ansible/roles/storage/files/wlb-export#L161-L165)) | **Nie**: wypisywane `sha256=` to `manifest_sha256` (SHA-256 bajtów `manifest.json`, [ansible/roles/storage/files/wlb-export-snapshot:535](../ansible/roles/storage/files/wlb-export-snapshot#L535)), nie suma payloadu. Kod 0 potwierdza natomiast spójność pakietu (spis, rozmiary, suma, algorytm — [ansible/roles/storage/files/wlb-export-snapshot:333-348](../ansible/roles/storage/files/wlb-export-snapshot#L333-L348)). |
+| log `export_staged` (`wlb-export stage`) | `export_staged request_id=… sha256=<hash> …` ([ansible/roles/storage/files/wlb-export:183](../ansible/roles/storage/files/wlb-export#L183), [ansible/roles/storage/files/wlb-export:205](../ansible/roles/storage/files/wlb-export#L205)) | **Nie**: to `manifest_sha256` (`sha = bundle.manifest_sha256` w `stage`, [ansible/roles/storage/files/wlb-export:183](../ansible/roles/storage/files/wlb-export#L183)); nie porównuj z sumą badacza. |
+
+**Porównanie krok po kroku:**
+1. Ustal `request_id` wniosku (np. z potwierdzenia lub decyzji; decyzja musi być powiązana z `request_id`, nie z nazwą paczki — [docs/runbooks/RB-sluza-wydanie-tymczasowe.md:43,49](./runbooks/RB-sluza-wydanie-tymczasowe.md#L43-L49)).
+2. `sudo wlb-export verify <request_id>` — musi zwrócić kod 0. Błąd (np. `integrity_mismatch`) oznacza niespójny pakiet: **nie wydawać** ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:18-19,117](./runbooks/RB-sluza-wydanie-tymczasowe.md#L18-L19); CLI zwraca 1 i wypisuje `<komenda> NIEUDANE` — [ansible/roles/storage/files/wlb-export:250-256](../ansible/roles/storage/files/wlb-export#L250-L256)).
+3. `sudo wlb-export show <request_id>` — odczytaj `payload_digest` i `digest_algorithm`. `show`/`verify`/`list` nie modyfikują kolejki i nie ujawniają treści ani nazw plików ([tests/unit/wlb-export.bats:47-56](../tests/unit/wlb-export.bats#L47-L56), [tests/unit/wlb-export.bats:71-77](../tests/unit/wlb-export.bats#L71-L77)).
+4. **Porównaj `payload_digest` z sumą podaną przez badacza** — muszą być identyczne (64 małe znaki hex; [ansible/roles/storage/files/wlb-export-snapshot:148-150](../ansible/roles/storage/files/wlb-export-snapshot#L148-L150)). Sprawdź też, czy `digest_algorithm` pasuje do rodzaju wniosku ([ansible/roles/storage/files/wlb-export-snapshot:298](../ansible/roles/storage/files/wlb-export-snapshot#L298)):
+   - **plik / archiwum:** `sha256-file` — SHA-256 bajtów pliku, czyli `sha256sum` oryginału z `~` ([ansible/roles/storage/files/wlb-export-snapshot:270-273](../ansible/roles/storage/files/wlb-export-snapshot#L270-L273); test [tests/unit/wlb-sluza-out-mover.bats:122-139](../tests/unit/wlb-sluza-out-mover.bats#L122-L139));
+   - **katalog:** `sha256-inventory-v1` — SHA-256 kanonicznego JSON spisu v1, **nie** `sha256sum` plików ani dawny `find | sha256sum` ([docs/runbooks/RB-eksport-kolejka.md:82-88](./runbooks/RB-eksport-kolejka.md#L82-L88); [ansible/roles/storage/files/wlb-export-snapshot:153-155](../ansible/roles/storage/files/wlb-export-snapshot#L153-L155)).
+5. **Kontrola krzyżowa:** `sha256=` z logu `export_request` i pole `sha256` w `manifest.json` muszą być równe `payload_digest` (patrz tabela wyżej; test [tests/unit/wlb-sluza-out-mover.bats:356-358](../tests/unit/wlb-sluza-out-mover.bats#L356-L358)). Log `export_request` nie zawiera `request_id` — ma `entry`, `sha256` i `queued_as` ([ansible/roles/storage/files/wlb-sluza-out-mover:167](../ansible/roles/storage/files/wlb-sluza-out-mover#L167)), więc powiąż go z wnioskiem przez `queued_as`/nazwę oraz sumę. Sposób policzenia i podania sumy przez badacza: [docs/sluza-badacz.md](./sluza-badacz.md).
+
+**Gdy suma się nie zgadza (albo badacz jej nie podał):**
+- **Nie wydawać** wniosku: wydanie jest dozwolone wyłącznie, gdy paczka przeszła `verify`, a jej spis, rozmiar i sumy zgadzają się z decyzją ([docs/runbooks/RB-sluza-wydanie-tymczasowe.md:18-19,67,117](./runbooks/RB-sluza-wydanie-tymczasowe.md#L18-L19); runbook ma status **DRAFT** — [docs/runbooks/RB-sluza-wydanie-tymczasowe.md:3-7](./runbooks/RB-sluza-wydanie-tymczasowe.md#L3-L7)).
+- **Wrócić do Kontrolera** i nie modyfikować `manifest.json` ani payloadu; nie „naprawiać” wniosku ([docs/runbooks/RB-eksport-kolejka.md:113-114,128-132](./runbooks/RB-eksport-kolejka.md#L113-L114); [docs/runbooks/RB-sluza-wydanie-tymczasowe.md:120](./runbooks/RB-sluza-wydanie-tymczasowe.md#L120)).
+- **Incydent / odrzucenie — [Do potwierdzenia]:** ani RB-09, ani IMG-008 nie definiują wprost postępowania przy rozbieżności sumy (IMG-008 dotyczy limitów, fail-stop, informacji zwrotnej, rejestru i storage — [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md:24-47](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L24-L47), a format v1 jest zamrożony — [docs/adr/IMG-008-decyzje-operacyjne-eksportu.md:46-47](./adr/IMG-008-decyzje-operacyjne-eksportu.md#L46-L47)). RB-09 wymienia „ominięcie śluzy eksportu” jako incydent krytyczny ([docs/runbooks/RB-09-incydenty.md:24,48](./runbooks/RB-09-incydenty.md#L24-L48)) i nakazuje w razie wątpliwości traktować zdarzenie jak incydent do klasyfikacji ([docs/runbooks/RB-09-incydenty.md:27-28](./runbooks/RB-09-incydenty.md#L27-L28)); jeśli rozbieżność może wskazywać na ingerencję w kolejkę, naruszenie bezpieczeństwa lub dotyczy danych osobowych — zabezpiecz dowody i powstrzymaj eksport wg RB-09 ([docs/runbooks/RB-09-incydenty.md:30-42,55-67](./runbooks/RB-09-incydenty.md#L30-L42)).
+- **Odrzucenie wniosku** to decyzja pisemna poza systemem: nie ma komendy `reject`/`release`, a manifest dopuszcza wyłącznie `pending_review` ([ansible/roles/storage/files/wlb-export-snapshot:37,102-103](../ansible/roles/storage/files/wlb-export-snapshot#L37-L103)). Po decyzji operator sprząta staging: `sudo wlb-export staged-clear <request_id>` ([ansible/roles/storage/files/wlb-export:211-230](../ansible/roles/storage/files/wlb-export#L211-L230)). Techniczny krok/rejestr dla odrzuconego wniosku, który nie był stagingowany ani wydany — **[Do potwierdzenia]**.
 
 ---
 
