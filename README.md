@@ -332,8 +332,8 @@ i sprawdź, czy serwer zostanie zatrzymany po 5 minutach mimo aktywności.
   limity, awarie i migracja: [runbook kolejki eksportu](docs/runbooks/RB-eksport-kolejka.md).
 - **Reguły audytu** są ładowane po zamontowaniu udziałów i blokowane (`auditctl -e 2`).
   Zmiana reguł wymaga restartu VM.
-- **Brak automatycznych aktualizacji.** Poprawki wchodzą przez nową wersję obrazu. Szczegóły i uzasadnienie: [IMG-017](docs/adr/IMG-017-brak-automatycznych-aktualizacji.md).
 - **Baza huba na dysku roboczym** (`/workspace/.wlb-hub/`). Szczegóły i uzasadnienie: [IMG-016](docs/adr/IMG-016-baza-huba-na-dysku-roboczym.md).
+- **Brak automatycznych aktualizacji.** Poprawki wchodzą przez nową wersję obrazu. Szczegóły i uzasadnienie: [IMG-017](docs/adr/IMG-017-brak-automatycznych-aktualizacji.md).
 - **Override `linux` w `osv-scanner`** (`ci/osv-scanner-image.toml`, `#2`/`#3`). Szczegóły i uzasadnienie: [IMG-018](docs/adr/IMG-018-osv-scanner-override-linux.md).
 - **Spójna kopia bazy huba przed snapshotem storage (#8).** Snapshot działającej bazy SQLite bywa
   niespójny, więc timer `wlb-hub-db-backup.timer` robi migawkę online (`sqlite3 .backup`) do

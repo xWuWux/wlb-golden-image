@@ -3,7 +3,7 @@
 * **Status:** Przyjęta
 * **Data:** 2026-12-22 (wpis do rejestru; wdrożenie początkowe w kodzie: commit `4a69ff5`, 2026-09-25)
 * **Autorzy / decyduje:** `[Do potwierdzenia]`
-* **Powiązania:** Regulamin: §21, §24.c (z komentarzy w kodzie i `README.md`) · Zgłoszenia/PR: #14, #502 · ADR powiązane: [IMG-003](IMG-003-zakres-admina-klienta.md) · Pliki: ansible/group_vars/all.yml:73, ansible/roles/tljh/tasks/main.yml:342-346, ansible/roles/tljh/templates/10-wlb.py.j2:47
+* **Powiązania:** Regulamin: §21, §24.c (z komentarzy w kodzie i `README.md`) · Zgłoszenia/PR: #14, #502 · ADR powiązane: [IMG-003](IMG-003-zakres-admina-klienta.md) · Pliki: ansible/group_vars/all.yml:73, ansible/roles/tljh/tasks/main.yml:342-346, ansible/roles/tljh/templates/10-wlb.py.j2:47, README.md (@ `bb9aa62`, linie 323–324)
 
 ## Kontekst i problem
 

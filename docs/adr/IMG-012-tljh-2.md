@@ -27,5 +27,5 @@ Przypiąć instalator TLJH do wersji `2.0.0` (`tljh_version: "2.0.0"` w ansible/
 ## Konsekwencje
 
 * **Pozytywne:** powtarzalny wybór wydania przez przypięcie wersji `2.0.0` w `ansible/group_vars/all.yml:60`; kompatybilność z `oauthenticator` 17 używanym w `ansible/roles/tljh/files/wlb_entra_auth.py:3`.
-* **Negatywne / dług techniczny:** bootstrap TLJH wymaga dodatkowych ograniczeń `PIP_CONSTRAINT` dla wąskiej allowlisty pakietów, aby nie wprowadzał wersji spoza locka Pythona (`#421`, ansible/roles/tljh/tasks/main.yml:70-73). Aktualizacja do nowszych wersji głównych JupyterHub w CI jest wstrzymywana w `.github/dependabot.yml:19-22` do czasu zmiany wersji TLJH w obrazie.
+* **Negatywne / dług techniczny:** bootstrap TLJH wymaga dodatkowych ograniczeń `PIP_CONSTRAINT` dla wąskiej allowlisty pakietów, aby nie wprowadzał wersji spoza locka Pythona (`#421`, ansible/roles/tljh/tasks/main.yml:70-73). Aktualizacja do nowszych wersji głównych JupyterHub w CI jest wstrzymywana w `.github/dependabot.yml:20-24` do czasu zmiany wersji TLJH w obrazie.
 * **Świadomie pominięte:** brak automatycznego podbijania wersji TLJH przy budowie obrazu (`[Do potwierdzenia]` polityki aktualizacji do przyszłych wydań TLJH).

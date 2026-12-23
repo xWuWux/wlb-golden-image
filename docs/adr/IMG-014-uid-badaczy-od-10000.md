@@ -3,11 +3,11 @@
 * **Status:** Przyjęta
 * **Data:** 2026-12-22 (wpis do rejestru; wdrożenie początkowe w kodzie: commit `4a69ff5`, 2026-09-25)
 * **Autorzy / decyduje:** `[Do potwierdzenia]`
-* **Powiązania:** Zgłoszenia/PR: #14, #502, #318 · Pliki: ansible/group_vars/all.yml:26-30, ansible/roles/storage/tasks/main.yml:32, ansible/roles/audit/templates/50-wlb.rules.j2:2,27-33, ansible/roles/tljh/templates/80-wlb-session.py.j2:41,112-117, ansible/roles/lab_config/files/wlb-firstboot:298-303, tests/acceptance.d/50-hooki-sesji.sh:91
+* **Powiązania:** Zgłoszenia/PR: #14, #502, #318 · Pliki: ansible/group_vars/all.yml:26-30, ansible/roles/storage/tasks/main.yml:32-35, ansible/roles/audit/templates/50-wlb.rules.j2:2,27-33, ansible/roles/tljh/templates/80-wlb-session.py.j2:41,112-117, ansible/roles/lab_config/files/wlb-firstboot:298-303,511, cloud-init/lab-user-data.example.yaml:12, tests/acceptance.d/50-hooki-sesji.sh:91, README.md (@ `bb9aa62`, linie 329–330)
 
 ## Kontekst i problem
 
-`[Rekonstrukcja z README.md @ bb9aa62:329-330 i ansible/group_vars/all.yml:26-29]` Reguły audytu oraz zapory sieciowej muszą jednoznacznie odróżniać procesy badaczy od kont administratorów platformy (w przykładowym `user-data` konto administracyjne ma `uid: 1001`). Przy standardowym zakresie UID systemowych/użytkowych oba typy kont mogłyby się mieszać w regułach filtrowania.
+`[Rekonstrukcja z README.md @ bb9aa62:329-330 i ansible/group_vars/all.yml:26-29]` Reguły audytu oraz zapory sieciowej muszą jednoznacznie odróżniać procesy badaczy od kont administratorów platformy (w przykładowym `user-data` konto administracyjne ma `uid: 1001` — cloud-init/lab-user-data.example.yaml:12). Przy standardowym zakresie UID systemowych/użytkowych oba typy kont mogłyby się mieszać w regułach filtrowania.
 
 ## Rozważane opcje
 
@@ -18,10 +18,11 @@
 ## Decyzja
 
 Przydzielać badaczom (konta tworzone przez TLJH w grupie `jupyterhub-users`) UID z zakresu `10000–59999` (`wlb_researcher_uid_min: 10000`, `wlb_researcher_uid_max: 59999` w ansible/group_vars/all.yml:28-30). Zakres jest wymuszany i używany przez:
-- konfigurację tworzenia kont w ansible/roles/storage/tasks/main.yml:32 (`UID_MIN`),
+- konfigurację tworzenia kont w ansible/roles/storage/tasks/main.yml:32-35 (`UID_MIN`/`UID_MAX`, `GID_MIN`/`GID_MAX`),
 - reguły audytu `execve` i odmów dostępu w ansible/roles/audit/templates/50-wlb.rules.j2:2,27-33,
 - hooki sesji w ansible/roles/tljh/templates/80-wlb-session.py.j2:41,112-117,
-- odtwarzanie kont przy pierwszym boocie w ansible/roles/lab_config/files/wlb-firstboot:298-303.
+- odtwarzanie kont przy pierwszym boocie w ansible/roles/lab_config/files/wlb-firstboot:298-303,
+- regułę zapory egress badaczy (`meta skuid … jump researcher_egress`) w ansible/roles/lab_config/files/wlb-firstboot:511.
 
 Weryfikacja akceptacyjna: tests/acceptance.d/50-hooki-sesji.sh:91.
 
