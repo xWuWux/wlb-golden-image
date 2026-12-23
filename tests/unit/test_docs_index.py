@@ -151,3 +151,135 @@ def test_help_i_nieznany_argument(capsys):
     capsys.readouterr()
     assert docs_index.main(["--nieznany"]) == 2
     capsys.readouterr()
+
+
+# --- Recenzja agy (#509): CommonMark, BOM, kodowanie celu linku, symlinki, zapis atomowy ---
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # zagnieżdżony krótszy płotek nie zamyka dłuższego
+        ("````md\n```\n# komentarz w bloku kodu\n```\n````\n\n# Prawdziwy tytuł\n", "Prawdziwy tytuł"),
+        # ~~~ nie zamyka bloku otwartego przez ```
+        ("```\n~~~\n# komentarz\n```\n\n# Prawdziwy tytuł\n", "Prawdziwy tytuł"),
+        # płotek z info stringiem nie zamyka bloku
+        ("```\n```python\n# komentarz\n```\n\n# Prawdziwy tytuł\n", "Prawdziwy tytuł"),
+        # wcięcie 4 spacji to nie płotek (blok kodu wcięty), więc nie otwiera bloku
+        ("    ```\n\n# Prawdziwy tytuł\n", "Prawdziwy tytuł"),
+        # backtick w info stringu płotka z backticków — to nie płotek
+        ("```foo`bar\n\n# Prawdziwy tytuł\n", "Prawdziwy tytuł"),
+        # BOM UTF-8 na początku pliku
+        ("\ufeff# Tytuł z BOM\n", "Tytuł z BOM"),
+        # opcjonalna zamykająca sekwencja ATX jest usuwana, `#1` przyklejone do wyrazu — nie
+        ("# Tytuł #\n", "Tytuł"),
+        ("# Tytuł ##   \n", "Tytuł"),
+        ("# Tytuł #1\n", "Tytuł #1"),
+        # do 3 spacji wcięcia nagłówka
+        ("   # Wcięty tytuł\n", "Wcięty tytuł"),
+        # CRLF w źródle nie zostawia `\r` w tytule
+        ("# Tytuł CRLF\r\n\r\ntekst\r\n", "Tytuł CRLF"),
+    ],
+)
+def test_extract_title_zgodnie_z_commonmark(text, expected):
+    assert docs_index.extract_title(text, "docs/x.md") == expected
+
+
+def test_nieskonczony_blok_kodu_ukrywa_naglowek():
+    with pytest.raises(docs_index.DocsIndexError, match="brak nagłówka"):
+        docs_index.extract_title("```\n# w niezamkniętym bloku\n", "docs/x.md")
+
+
+def test_cel_linku_jest_kodowany(tmp_path):
+    root = _write_docs(tmp_path, {"a (1) #2 100%.md": "# Dziwna nazwa\n"})
+    assert docs_index.main(["--root", str(root)]) == 0
+    text = (root / "docs" / "README.md").read_text(encoding="utf-8")
+    assert "- [Dziwna nazwa](a%20%281%29%20%232%20100%25.md)" in text
+
+
+def test_pusty_katalog_docs_daje_sam_naglowek(tmp_path):
+    (tmp_path / "docs").mkdir()
+    assert docs_index.main(["--root", str(tmp_path)]) == 0
+    text = (tmp_path / "docs" / "README.md").read_text(encoding="utf-8")
+    assert text.startswith("# Indeks dokumentacji WLB\n")
+    assert "## docs/" not in text
+    assert docs_index.main(["--root", str(tmp_path), "--check"]) == 0
+
+
+def test_crlf_w_indeksie_jest_rozjazdem(tmp_path, capsys):
+    root = _write_docs(tmp_path, {"a.md": "# A\n"})
+    assert docs_index.main(["--root", str(root)]) == 0
+    readme = root / "docs" / "README.md"
+    readme.write_bytes(readme.read_bytes().replace(b"\n", b"\r\n"))
+    assert docs_index.main(["--root", str(root), "--check"]) == 1
+    capsys.readouterr()
+
+
+def test_diff_konczy_sie_nowa_linia_gdy_indeks_bez_koncowego_lf(tmp_path, capsys):
+    root = _write_docs(tmp_path, {"a.md": "# A\n"})
+    (root / "docs" / "README.md").write_text("# stary", encoding="utf-8")
+    assert docs_index.main(["--root", str(root), "--check"]) == 1
+    out = capsys.readouterr().out
+    assert out.endswith("\n")
+    assert "-# stary\n" in out
+
+
+def test_symlink_pliku_md_poza_docs_jest_bledem(tmp_path, capsys):
+    root = _write_docs(tmp_path, {"a.md": "# A\n"})
+    (root / "secret.md").write_text("# Tajny tytuł\n", encoding="utf-8")
+    (root / "docs" / "leak.md").symlink_to(root / "secret.md")
+    assert docs_index.main(["--root", str(root), "--check"]) == 2
+    err = capsys.readouterr().err
+    assert "symlink nie jest dozwolony: docs/leak.md" in err
+    assert "Tajny" not in err
+
+
+def test_symlink_katalogu_pod_docs_jest_bledem(tmp_path, capsys):
+    root = _write_docs(tmp_path, {"a.md": "# A\n"})
+    (root / "zewn").mkdir()
+    (root / "zewn" / "b.md").write_text("# B\n", encoding="utf-8")
+    (root / "docs" / "link").symlink_to(root / "zewn", target_is_directory=True)
+    assert docs_index.main(["--root", str(root)]) == 2
+    assert "symlink nie jest dozwolony: docs/link" in capsys.readouterr().err
+
+
+def test_symlink_docs_lub_readme_jest_bledem_i_nic_nie_nadpisuje(tmp_path, capsys):
+    root = _write_docs(tmp_path, {"a.md": "# A\n"})
+    victim = tmp_path / "ofiara.txt"
+    victim.write_text("nie ruszać\n", encoding="utf-8")
+    (root / "docs" / "README.md").symlink_to(victim)
+    assert docs_index.main(["--root", str(root)]) == 2
+    assert "symlink nie jest dozwolony: docs/README.md" in capsys.readouterr().err
+    assert victim.read_text(encoding="utf-8") == "nie ruszać\n"
+    # wiszący symlink README — też błąd, nie "brak pliku"
+    (root / "docs" / "README.md").unlink()
+    (root / "docs" / "README.md").symlink_to(tmp_path / "nie-istnieje")
+    assert docs_index.main(["--root", str(root), "--check"]) == 2
+    capsys.readouterr()
+
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "docs").symlink_to(root / "docs", target_is_directory=True)
+    assert docs_index.main(["--root", str(linked)]) == 2
+    assert "symlink nie jest dozwolony" in capsys.readouterr().err
+
+
+def test_zapis_atomowy_bez_plikow_tymczasowych_i_z_trybem_0644(tmp_path):
+    root = _write_docs(tmp_path, {"a.md": "# A\n"})
+    assert docs_index.main(["--root", str(root)]) == 0
+    readme = root / "docs" / "README.md"
+    assert readme.stat().st_mode & 0o777 == 0o644
+    assert not list((root / "docs").glob(".docs_index.*"))
+
+
+def test_blad_zapisu_atomowego_sprzata_plik_tymczasowy(tmp_path, monkeypatch, capsys):
+    root = _write_docs(tmp_path, {"a.md": "# A\n"})
+
+    def _fail_replace(src, dst):
+        raise OSError("symulowany błąd replace")
+
+    monkeypatch.setattr(docs_index.os, "replace", _fail_replace)
+    assert docs_index.main(["--root", str(root)]) == 2
+    assert "nie można zapisać" in capsys.readouterr().err
+    assert not list((root / "docs").glob(".docs_index.*"))
+    assert not (root / "docs" / "README.md").exists()

@@ -40,6 +40,13 @@
 - [IMG-009: Integralność plików systemowych (AIDE) na jednorazowym dysku — udokumentowane odstępstwo](adr/IMG-009-integralnosc-plikow-aide.md)
 - [IMG-010: Monitoring metryk VM — model zbierania i ekspozycja eksportera](adr/IMG-010-monitoring.md)
 - [IMG-011: Logowanie przez Microsoft Entra ID — mapowanie (tid, oid) na istniejące konta](adr/IMG-011-logowanie-entra-id.md)
+- [IMG-012: TLJH 2.0.0 (JupyterHub 5) zamiast 1.x](adr/IMG-012-tljh-2.md)
+- [IMG-013: Administratorzy huba bez uprawnień sudo](adr/IMG-013-admini-huba-bez-sudo.md)
+- [IMG-014: Zakres UID badaczy ≥ 10000 (10000–59999)](adr/IMG-014-uid-badaczy-od-10000.md)
+- [IMG-015: RStudio Server uruchamiany przez JupyterLab (`jupyter-rsession-proxy`)](adr/IMG-015-rstudio-przez-jupyterlab.md)
+- [IMG-016: Baza danych JupyterHub na trwałym dysku roboczym `/workspace`](adr/IMG-016-baza-huba-na-dysku-roboczym.md)
+- [IMG-017: Brak automatycznych aktualizacji systemu na żywej VM](adr/IMG-017-brak-automatycznych-aktualizacji.md)
+- [IMG-018: Pominięcie pakietu źródłowego `linux` w `osv-scanner` (`ci/osv-scanner-image.toml`)](adr/IMG-018-osv-scanner-override-linux.md)
 
 ## docs/architektura/
 
