@@ -40,7 +40,7 @@ decyduje, czy wypuścić. W WLB:
 Wzorzec „safe outputs” z Trusted Research Environments (HDR UK SAFE Outputs, OpenSAFELY airlock,
 Genomics England) zakłada, że badacz robi **pierwszy przegląd ujawnienia** jeszcze przed wysłaniem —
 w WLB odpowiada temu potwierdzenie z liczbą plików, rozmiarem i sumą `sha256-inventory`, które masz
-porównać z oryginałem w `~` (`ansible/roles/storage/files/wlb-sluza-out-mover:100`).
+porównać z oryginałem w `~` (`ansible/roles/storage/files/wlb-sluza-out-mover:98,100`).
 **[Kontekst zewnętrzny]** — to porównanie wzorca, nie twierdzenie o certyfikacji WLB.
 
 ---
@@ -154,6 +154,11 @@ Wartość (64 małe znaki hex) zachowaj — przy pojedynczym pliku/archiwum to z
 a po przyjęciu zobaczysz go w potwierdzeniu jako `sha256-inventory`. Dla katalogu `sha256-inventory`
 to suma kanonicznego spisu v1, a **nie** zwykłe `sha256sum` plików — patrz Krok 4.
 
+**Między `sha256sum` a `cp` nie zmieniaj pliku** (nie zapisuj do niego z notebooka ani skryptu) i
+**nie przepakowuj archiwum** po policzeniu sumy — ponowne `tar -czf` może dać inną sumę mimo tej samej
+treści (metadane archiwum). Jeśli plik jest jeszcze zapisywany, poczekaj na koniec zapisu albo zrób
+kopię (`cp ~/wynik.csv ~/wynik-eksport.csv`) i licz sumę oraz wysyłaj właśnie ją.
+
 ### Krok 2 — skopiuj jednym poleceniem
 
 ```sh
@@ -223,7 +228,8 @@ kopia ucięta w trakcie kopiowania — #33): popraw i wyślij ponownie jako jede
   (albo `sha256sum ~/wynik.tar.gz`) i porównaj z `sha256-inventory` z potwierdzenia. Muszą być
   identyczne — to ta sama suma bajtów (`ansible/roles/storage/files/wlb-export-snapshot:270-273,298`;
   `ansible/roles/storage/files/wlb-sluza-out-mover:98,175`; test
-  `tests/unit/wlb-sluza-out-mover.bats:122-139`).
+  `tests/unit/wlb-sluza-out-mover.bats:122-140` — sprawdza sumę payloadu i logu względem źródła,
+  a w samym potwierdzeniu tylko rozmiar).
 - **Katalog** (`digest_algorithm: sha256-inventory-v1`): `sha256-inventory` to SHA-256 **kanonicznego
   JSON spisu v1**, a **nie** `sha256sum` plików ani `find | sha256sum`
   (`docs/runbooks/RB-eksport-kolejka.md:82-88`; `ansible/roles/storage/files/wlb-export-snapshot:153-155,270-273`).
@@ -233,8 +239,12 @@ kopia ucięta w trakcie kopiowania — #33): popraw i wyślij ponownie jako jede
   katalogu jest **[Do potwierdzenia]**. Najprościej: spakuj pliki należące do siebie w jedno archiwum
   przed kopiowaniem (`tar -czf ~/wynik.tar.gz ~/wyniki/`) — wtedy suma to zwykły `sha256sum` archiwum,
   a `Liczba plików` = 1.
-- **Gdzie podać sumę:** `Wniosek` (request_id) i `sha256-inventory` (wraz z sumą policzoną dla
-  oryginału w `~`) przekaż Kontrolerowi / do zgłoszenia eksportu. W obrazie nie ma automatycznego
+- **Gdzie podać sumę:** Kontrolerowi / do zgłoszenia eksportu przekaż **dwie wartości osobno**:
+  (a) sumę, którą **sam policzyłeś** dla oryginału w `~` (Krok 1) — tylko ona jest niezależnym dowodem,
+  że do kolejki trafiło to, co zamierzałeś wysłać; (b) `Wniosek` (request_id) i `sha256-inventory` z
+  potwierdzenia — do powiązania z wnioskiem. Samo przepisanie `sha256-inventory` z potwierdzenia niczego
+  nie sprawdza: Kontroler porównałby wtedy sumę wyliczoną przez śluzę z nią samą. Dla katalogu nie
+  policzysz (a) — porównanie nie wykryje ucięcia; spakuj katalog w jedno archiwum. W obrazie nie ma automatycznego
   kanału ani pola na sumę od badacza — manifest v1 ma tylko `sha256` wyliczone przez śluzę
   (`ansible/roles/storage/files/wlb-export-snapshot:34-43`; `docs/runbooks/RB-eksport-kolejka.md:35-50`),
   a kanał zgłoszenia jest poza obrazem — **[Do potwierdzenia]**. Jeśli suma z potwierdzenia nie zgadza
