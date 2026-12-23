@@ -319,28 +319,22 @@ i sprawdź, czy serwer zostanie zatrzymany po 5 minutach mimo aktywności.
 
 ## Decyzje i odstępstwa od specyfikacji
 
-- **TLJH 2.0.0** (JupyterHub 5) zamiast 1.x. To aktualne wydanie, wersja przypięta w `group_vars/all.yml`.
-- **Admini huba bez sudo.** TLJH domyślnie daje administratorom huba pełne sudo. Wyłączyliśmy to, bo
-  Administrator Klienta nie powinien móc zmieniać logów (§21) ani instalować oprogramowania (§24.c).
+- **TLJH 2.0.0** (JupyterHub 5) — wersja przypięta w `ansible/group_vars/all.yml`. Szczegóły i uzasadnienie: [IMG-012](docs/adr/IMG-012-tljh-2.md).
+- **Admini huba bez sudo.** Uprawnienia `sudo` dla administratorów huba są wyłączone. Szczegóły i uzasadnienie: [IMG-013](docs/adr/IMG-013-admini-huba-bez-sudo.md).
 - **Konta badaczy** to stanowiska `u01`…`uNN` tworzone przez `wlb-firstboot`
   (`RESEARCHER_ACCOUNTS`, IMG-002); Administrator Klienta to `a01`. Samodzielna rejestracja
   jest wyłączona. Hasła początkowe wydaje operator platformy; rejestr przypisań i przekazanie
   stanowiska są jeszcze otwarte (#102). Szczegóły: [przewodnik administratora](docs/przewodnik-administratora.md).
-- **UID badaczy od 10000.** Reguły audytu i zapory odróżniają w ten sposób badaczy od
-  administratorów platformy (w user-data `uid: 1001`).
-- **RStudio** działa przez JupyterLab (`jupyter-rsession-proxy`), a nie na osobnym porcie. Konta
-  tworzone przez TLJH nie mają haseł systemowych, więc logowanie PAM do samodzielnego RStudio
-  Server nie zadziała. Dzięki temu limity sesji obejmują też RStudio.
+- **UID badaczy od 10000** (`10000–59999`). Szczegóły i uzasadnienie: [IMG-014](docs/adr/IMG-014-uid-badaczy-od-10000.md).
+- **RStudio** działa przez JupyterLab (`jupyter-rsession-proxy`). Szczegóły i uzasadnienie: [IMG-015](docs/adr/IMG-015-rstudio-przez-jupyterlab.md).
 - **Kolejka eksportu v1 (#20):** osobna kopia `payload` i manifest, weryfikator integralności,
   kwarantanna całego wniosku przy błędzie. Nie stanowi zgody na eksport. Zmiana formatu,
   limity, awarie i migracja: [runbook kolejki eksportu](docs/runbooks/RB-eksport-kolejka.md).
 - **Reguły audytu** są ładowane po zamontowaniu udziałów i blokowane (`auditctl -e 2`).
   Zmiana reguł wymaga restartu VM.
-- **Brak automatycznych aktualizacji.** Poprawki bezpieczeństwa wchodzą przez nową wersję obrazu.
-- **Baza huba na dysku roboczym** (`/workspace/.wlb-hub/`). Dysk systemowy jest jednorazowy, więc bez
-  tego nowa wersja obrazu kasowałaby konta w hubie. `wlb-firstboot` odtwarza też konta systemowe badaczy
-  z tym samym UID co właściciel katalogu domowego, a hasło Administratora Klienta zostaje bez zmian.
-  Sprawdza to test migracji w etapie 5.
+- **Baza huba na dysku roboczym** (`/workspace/.wlb-hub/`). Szczegóły i uzasadnienie: [IMG-016](docs/adr/IMG-016-baza-huba-na-dysku-roboczym.md).
+- **Brak automatycznych aktualizacji.** Poprawki wchodzą przez nową wersję obrazu. Szczegóły i uzasadnienie: [IMG-017](docs/adr/IMG-017-brak-automatycznych-aktualizacji.md).
+- **Override `linux` w `osv-scanner`** (`ci/osv-scanner-image.toml`, `#2`/`#3`). Szczegóły i uzasadnienie: [IMG-018](docs/adr/IMG-018-osv-scanner-override-linux.md).
 - **Spójna kopia bazy huba przed snapshotem storage (#8).** Snapshot działającej bazy SQLite bywa
   niespójny, więc timer `wlb-hub-db-backup.timer` robi migawkę online (`sqlite3 .backup`) do
   `/workspace/.wlb-hub/backup/` — gotowy, spójny plik, który wchodzi do snapshotu Ceph. Harmonogram i
