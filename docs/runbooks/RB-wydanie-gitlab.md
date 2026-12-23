@@ -35,7 +35,7 @@ Wydanie z GitLaba wolno rozpocząć tylko, gdy **wszystkie** punkty są prawdziw
 - [x] protected tag `v*` istnieje, a tag jest tworzony przez uprawnioną rolę (§5.2 P1.1) (zrobione: #481/#483/#488);
 - [x] `.gitlab-ci.yml` ma regułę `$CI_COMMIT_TAG` i job `release` (§5.2 P1.2–P1.3) (zrobione: #481/#483/#488);
 - [x] etap 5 dostaje wersję z tagu, nie `0.0.0-ci.<id>` (§5.2 P1.4) (zrobione: #481/#483/#488);
-- [x] job `release` ma token `api` w protected+masked variable (§5.2 P1.5) (zrobione: #481/#483/#488);
+- [x] job `release` uwierzytelnia publikację wbudowanym `CI_JOB_TOKEN` (`JOB-TOKEN`, Releases API + Generic Package Registry własnego projektu; decyzja GitLab `ip_cmc/wlb/golden-image` #5 z 2026-12-14, `ci/gitlab_release.sh:7,40,55,64`, §5.2 P1.5);
 - [ ] job `release` widzi **jednocześnie** qcow2 z `/ci-images/...` i metadane po akceptacji, w tym `dpkg-status` (§5.2 P1.6);
 - [ ] w jobie `release` są `libguestfs-tools`/`virt-ls` i `osv-scanner` (§5.2 P1.7);
 - [x] timeout jobów etapu 5/`release` jest dłuższy niż build — joby potoku podrzędnego mają własne `timeout` 90/180/240 min (`ci/gitlab_stage5.py:92,113,166`), projektowy `build_timeout=3600` bez zmian (§5.2 P1.8) (zrobione: #481/#483/#488);
@@ -286,21 +286,24 @@ z Release. Implementacja: `ci/gitlab_release.sh`, wołany przez job `release`
 
 Kolejność (idempotentna):
 
-1. **Upload plików** do `packages/generic/wlb-release/<tag>/<plik>` przez `PRIVATE-TOKEN`
-   (project access token, scope `api`) albo `JOB-TOKEN`, jeśli zostanie dopuszczony.
+1. **Upload plików** do `packages/generic/wlb-release/<tag>/<plik>` z nagłówkiem
+   `JOB-TOKEN: ${CI_JOB_TOKEN}` (wbudowany job token własnego projektu; decyzja GitLab #5 z 2026-12-14,
+   `ci/gitlab_release.sh:7,40,55,64`).
 2. **Utworzenie Release** `POST /projects/62/releases` z `tag_name`, `name`, `description`
    z `CHANGELOG.md` i `assets.links[]` wskazującymi uploadowane pliki.
-3. **Rerun:** jeśli Release istnieje, `PATCH` opis/linki; jeśli plik już jest, nie uploaduj
-   ponownie albo obsłuż konflikt. Nie twórz drugiego Release dla tego samego tagu.
+3. **Rerun:** jeśli Release istnieje, `PATCH` (albo `PUT` przy 404/405) opisu i linków; jeśli plik
+   już jest, pomija ponowny upload (`ci/gitlab_release.sh:14-18,234-267`). Nie twórz drugiego Release
+   dla tego samego tagu.
 
-Szkic (nie uruchamiać bez wdrożonego skryptu i tokenu):
+Przykład wywołania zgodny z `ci/gitlab_release.sh:51-69` (w pipeline używaj bezpośrednio
+`ci/gitlab_release.sh "$CI_COMMIT_TAG"`):
 
 ```bash
-# 1. upload
+# 1. upload (jak ci/gitlab_release.sh:60-69)
 for f in build/release/*; do
   name=$(basename "$f")
   curl --fail --silent --show-error \
-    --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
+    --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
     --upload-file "$f" \
     "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/wlb-release/${CI_COMMIT_TAG}/${name}"
 done
@@ -384,7 +387,7 @@ nowej wersji (`RB-05:19-21`).
 | `release: brak dpkg-status` | release czyta handoff z `build-base`, a `dpkg-status` powstaje w `integration:general` | pobrać artefakty `integration:general` albo dopisać je do handoffu | `ci/release.sh:29-32`, `ci/integration.sh:184-193` |
 | `bramka E2E: brak virt-ls` (rc 2) | brak `libguestfs-tools` | doinstalować i wykonać `libguestfs-test-tool` | `ci/e2e_release_gate.py:123-141` |
 | `SBOM` nie powstaje | brak `osv-scanner` lub `dpkg-status` | `ci/install-tools.sh security`; sprawdzić `dpkg-status` | `ci/sbom.sh:13-21,33-36` |
-| Release API 401/403 | brak tokenu, zły scope, tag nieprotected (brak protected variable) | sprawdzić `GITLAB_RELEASE_TOKEN` i protected tag | §5.2 P1.1/P1.5 |
+| Release API 401/403 | brak `CI_JOB_TOKEN`, ograniczenie job token scope / uprawnień roli uruchamiającej pipeline, tag nieprotected | sprawdzić obecność `CI_JOB_TOKEN`, protected tag `v*` i ustawienia job tokenu w projekcie 62; w razie odrzucenia w pierwszym realnym wydaniu wrócić do GitLab #5 po osobny token | `ci/gitlab_release.sh:7,40,55,64`, §5.2 P1.1/P1.5 |
 | Trigger `etap-5` zabity po ~1 h | projektowy `build_timeout=3600`, brak job-level `timeout` | ustawić `timeout` na `etap-5`/`release` > 5 h | `.gitlab-ci.yml:356-368`; API projektu |
 | „file already exists” przy uploadzie | ponowny upload tego samego pliku | idempotentny publisher: sprawdź istnienie, PATCH Release | P1.9 |
 | Changelog od początku historii | brak poprzedniego tagu w klonie | `git fetch --tags`; `GIT_DEPTH=0` | `ci/release.sh:98-111` |
@@ -540,28 +543,29 @@ variables["IMAGE_VERSION"] = version
 - **Uwaga:** `IMAGE_DATE` musi być wspólna dla build-base i release; dziś build-base robi
   `date +%Y%m%d` i zapisuje `image_date` do handoffu (`ci/gitlab_stage5.py:84-88`) — to jest OK.
 
-#### P1.5. Token(y) CI/CD — ✅ zamknięte
+#### P1.5. Token(y) CI/CD — ✅ zamknięte (decyzja GitLab #5, 2026-12-14)
 
-- **Dlaczego:** bez tokenu nie ma publikacji; `telemetry` bez `GITLAB_TOKEN` jest no-op
-  (`.gitlab-ci.yml:403,424-430`).
-- **Wymagane zmienne (protected + masked):**
+- **Decyzja (`ip_cmc/wlb/golden-image` issue #5, notatki 2090 i 2092 z 2026-12-14):** osobny
+  token wydania nie jest tworzony. Publikację do Releases API oraz Generic Package Registry własnego
+  projektu obsługuje wbudowany **`CI_JOB_TOKEN`** (nagłówek `JOB-TOKEN`, `ci/gitlab_release.sh:7,40,55,64`).
+  *(Historycznie przed decyzją z 2026-12-14 rozważano project access token `GITLAB_RELEASE_TOKEN` ze
+  scope `api`; zastąpione przez `CI_JOB_TOKEN`, z zastrzeżeniem z notatki 2090, że osobny token
+  powstanie dopiero, gdyby skrypt publikacji napotkał odmowę w realnym przebiegu.)*
+- **Zmienne projektu 62 (stan po 2026-12-14, GitLab #5):**
 
 | Nazwa | Scope | Rola | Przeznaczenie |
 |---|---|---|---|
-| `GITLAB_RELEASE_TOKEN` | `api` | Maintainer/Developer | tworzenie Release + upload Generic Package |
-| `GITLAB_TOKEN` | `read_api` | Reporter/Developer | odczyt pipeline'ów/jobów dla `telemetry` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | — | już jest (protected); potwierdzić adres i sieć |
-| `OTEL_EXPORTER_OTLP_HEADERS` | — | — | już jest (protected), ale **nie jest masked**; ustawić masked, jeśli zawiera token |
+| `CI_JOB_TOKEN` *(wbudowany)* | job token własnego projektu | rola uruchamiająca pipeline | tworzenie Release + upload Generic Package (`ci/gitlab_release.sh:7,40,55,64`) |
+| `GITLAB_TOKEN` | `read_api` | Reporter | odczyt pipeline'ów/jobów dla `telemetry` (`wlb-ci-read`, protected + masked; wygasa 2027-12-13) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | — | protected; adres odbiornika logów OTLP/Loki |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | — | protected; nie zawiera sekretu (odwołanie `Authorization=Bearer $IPCMC_LOKI_WLB_CI_TOKEN` rozwijane w jobie) |
+| `IPCMC_LOKI_WLB_CI_TOKEN` | — | — | protected + masked; właściwy sekret używany przez `OTEL_EXPORTER_OTLP_HEADERS` (nie usuwać — notatka 2090) |
 
-- **Akcja (Owner):** utworzyć **project access token** `wlb-release` (nie osobisty PAT), scope `api`,
-  expiry ≤ 12 miesięcy; dodać jako protected+masked variable `GITLAB_RELEASE_TOKEN`. Osobny
-  `GITLAB_TOKEN` tylko do odczytu — nie reused tokenu release. Nie opieraj publikacji na
-  `CI_JOB_TOKEN`: projekt ma `ci_job_token_scope_enabled=false`, a komentarz w jobie telemetrii
-  wskazuje niepotwierdzony `READ_PIPELINES` dla job-tokena (`.gitlab-ci.yml:404-406`).
-- **Test odbioru:** `glab api projects/62/variables` pokazuje oba klucze z `protected=true`,
-  `masked=true`; job `release` tworzy Release; `telemetry` nie wypisuje „brak GITLAB_TOKEN”.
-- **Uwaga:** `IPCMC_LOKI_WLB_CI_TOKEN` istnieje, ale **nie ma referencji w repo** (`git grep` → 0);
-  wyjaśnić właściciela/przeznaczenie albo usunąć (P3.1).
+- **Uwaga:** do `telemetry` nadal pozostaje osobny `GITLAB_TOKEN` (`read_api`), ponieważ dla job
+  tokenu projektu 62 nie potwierdzono `READ_PIPELINES` (notatka 2090 w GitLab #5).
+- **Test odbioru:** `glab api projects/62/variables` pokazuje `GITLAB_TOKEN` z `protected=true`,
+  `masked=true`; `telemetry` nie wypisuje „brak GITLAB_TOKEN”; pierwszy realny tagowy job `release`
+  publikuje przez `CI_JOB_TOKEN` bez błędów 401/403 (`[Do potwierdzenia]` w pierwszym realnym wydaniu).
 
 #### P1.6. qcow2 z handoffu + metadane po akceptacji
 
@@ -708,12 +712,12 @@ libguestfs-test-tool >/dev/null
 >
 > 1. **Protected tag `v*`** — `create_access_level=40` (Maintainer); potwierdzić, że tag pipeline
 >    dostaje `CI_COMMIT_REF_PROTECTED=true`.
-> 2. **Project access token `wlb-release`** — scope `api`, rola Maintainer, expiry ≤ 12 mies.;
->    dodać jako protected+masked `GITLAB_RELEASE_TOKEN`.
-> 3. **Token read-only `GITLAB_TOKEN`** — scope `read_api`, protected+masked, tylko dla `telemetry`;
->    nie używać tokenu release.
-> 4. **Potwierdzić `OTEL_EXPORTER_OTLP_ENDPOINT`/`HEADERS`** (są) i wyjaśnić
->    `IPCMC_LOKI_WLB_CI_TOKEN` (brak referencji w repo).
+> 2. *(Historyczne — zastąpione decyzją GitLab #5 z 2026-12-14)* ~~**Project access token `wlb-release`**~~:
+>    publikacja Release i Generic Package Registry używa wbudowanego `CI_JOB_TOKEN` (`ci/gitlab_release.sh:7,40,55,64`);
+>    osobny token wydania będzie potrzebny tylko w razie odrzucenia `CI_JOB_TOKEN` w pierwszym realnym wydaniu tagowym.
+> 3. **Token read-only `GITLAB_TOKEN`** — scope `read_api`, protected+masked, tylko dla `telemetry` (ustawione 2026-12-14, GitLab #5).
+> 4. **Potwierdzić `OTEL_EXPORTER_OTLP_ENDPOINT`/`HEADERS`** (wyjaśnione w GitLab #5, notatka 2090: sekret siedzi w
+>    masked `IPCMC_LOKI_WLB_CI_TOKEN`, używanym przez `OTEL_EXPORTER_OTLP_HEADERS` — nie usuwać).
 > 5. **Timeout** — `build_timeout` ≥ 5 h lub job-level timeout dla `etap-5`/`release`; dziś 1 h.
 > 6. **Merge gate** — włączyć „Pipelines must succeed”, wyłączyć „merge when pipeline skipped”.
 > 7. **Runner `kvm`** — potwierdzić, że przyjmuje **protected tagi** (nie tylko `main`), ma
