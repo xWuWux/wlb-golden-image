@@ -51,8 +51,8 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 
 ## 1. Lint, format i sekrety — `ci/lint.sh`
 - **Co robi:** najszybszy etap; lint/format kodu i skan sekretów. `FIX=1 ci/lint.sh` poprawia format.
-- **Co sprawdza:** `shellcheck`/`shfmt` (powłoka), `ansible-lint`/`yamllint` + **`ruff check`/`ruff format --check`** (Python; `ci/lint.sh:28-29`, **nie `black`**), **`gitleaks`** na całej historii git.
-- **Czego wymaga:** Python 3.12; grupa `lint`; **pełna historia git** (`fetch-depth: 0` dla gitleaks); `ci/guard.sh`. W tym samym jobie krok `changes` (`ci/changes.sh`, wejście `EVENT`/`BASE`/`LABELS`) liczy, które etapy 5–6 uruchomić.
+- **Co sprawdza:** `shellcheck`/`shfmt` (powłoka), `ansible-lint`/`yamllint` + **`ruff check`/`ruff format --check`** (Python; `ci/lint.sh:28-29`, **nie `black`**), **`gitleaks`**: zawsze drzewo robocze, a historia tylko w zakresie commitów zmiany `base..HEAD` (baza PR/MR lub `WLB_GITLEAKS_BASE`); bez bazy skan historii jest pomijany (`ci/lint.sh:51-65`).
+- **Czego wymaga:** Python 3.12; grupa `lint`; **pełna historia git** (`fetch-depth: 0`, żeby baza `base..HEAD` dla gitleaks była dostępna); `ci/guard.sh`. W tym samym jobie krok `changes` (`ci/changes.sh`, wejście `EVENT`/`BASE`/`LABELS`) liczy, które etapy 5–6 uruchomić.
 
 ### Kontrola odwołań do symboli (`ci/symbol_refs.py`, `#367`)
 
@@ -60,7 +60,7 @@ Deterministyczny walidator offline (bez sieci i LLM, ci/symbol_refs.py:10) uruch
 
 - **Zakresy (`--scope`):**
   - `docs` (domyślny w CI, ci/lint.sh:43) — wyłącznie `docs/architektura/*.md` (ci/symbol_refs.py:1300-1304). Na `origin/main` (`5c27ded`): 382 sprawdzone odwołania (PASS).
-  - `docs-all` — rekurencyjnie wszystkie `docs/**/*.md` (ci/symbol_refs.py:1305-1309). Na `origin/main` (`5c27ded`): 2418 zgłoszeń w trybie raportowym (duży udział szumu w historycznych dokumentach i runbookach).
+  - `docs-all` — rekurencyjnie wszystkie `docs/**/*.md` (ci/symbol_refs.py:1305-1309). Ponad 2400 zgłoszeń w trybie raportowym (migawka na `origin/main` `5c27ded`; dokładna liczba zmienia się z każdą zmianą `docs/`). Duży udział szumu w historycznych dokumentach i runbookach — bez triage i allowlisty ten zakres nie nadaje się do bramkowania.
   - `<ścieżka>` — pojedynczy plik lub pliki `*.md` we wskazanym katalogu (ci/symbol_refs.py:1310-1317).
 - **Tryb raportowy vs bramkujący:**
   - Domyślnie działa w trybie **report-only**: zmienna `WLB_SYMBOL_REFS_GATING` nie jest ustawiona w `.github/` ani `.gitlab-ci.yml`, więc w CI wynik ze znaleziskami zwraca kod `0` (ci/lint.sh:37-43, ci/symbol_refs.py:1361,1383-1387).
