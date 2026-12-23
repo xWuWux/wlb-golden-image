@@ -295,14 +295,18 @@ Kolejność (idempotentna):
    już jest, pomija ponowny upload (`ci/gitlab_release.sh:14-18,234-267`). Nie twórz drugiego Release
    dla tego samego tagu.
 
-Przykład wywołania zgodny z `ci/gitlab_release.sh:51-69` (w pipeline używaj bezpośrednio
-`ci/gitlab_release.sh "$CI_COMMIT_TAG"`):
+Uproszczony szkic wywołań API — tylko do ręcznej diagnostyki. Jedynym źródłem prawdy jest
+`ci/gitlab_release.sh`; w pipeline wywołuj wyłącznie `ci/gitlab_release.sh "$CI_COMMIT_TAG"`.
+Szkic **nie** odtwarza skryptu: brak `GET` przed uploadem i porównania SHA-256 istniejącego pliku
+(idempotencja), rozróżniania kodów HTTP `200/201/404/409` ani wypisania treści błędu API
+(`ci/gitlab_release.sh:51-77`).
 
 ```bash
-# 1. upload (jak ci/gitlab_release.sh:60-69)
+# 1. upload — nazwa kodowana jak urlencode() i timeouty jak w ci/gitlab_release.sh:24-26,60-71
 for f in build/release/*; do
-  name=$(basename "$f")
-  curl --fail --silent --show-error \
+  name=$(jq -rn --arg v "$(basename "$f")" '$v|@uri')
+  curl -sS -o upload.out -w '%{http_code}\n' \
+    --connect-timeout 10 --max-time 600 \
     --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
     --upload-file "$f" \
     "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/wlb-release/${CI_COMMIT_TAG}/${name}"
