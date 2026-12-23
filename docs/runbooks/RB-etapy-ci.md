@@ -54,6 +54,35 @@ pliki workflow to orkiestracja. Każdy opis poniżej pochodzi z tych plików.
 - **Co sprawdza:** `shellcheck`/`shfmt` (powłoka), `ansible-lint`/`yamllint` + **`ruff check`/`ruff format --check`** (Python; `ci/lint.sh:28-29`, **nie `black`**), **`gitleaks`** na całej historii git.
 - **Czego wymaga:** Python 3.12; grupa `lint`; **pełna historia git** (`fetch-depth: 0` dla gitleaks); `ci/guard.sh`. W tym samym jobie krok `changes` (`ci/changes.sh`, wejście `EVENT`/`BASE`/`LABELS`) liczy, które etapy 5–6 uruchomić.
 
+### Kontrola odwołań do symboli (`ci/symbol_refs.py`, `#367`)
+
+Deterministyczny walidator offline (bez sieci i LLM, ci/symbol_refs.py:10) uruchamiany w etapie 1 (ci/lint.sh:37-43). Sprawdza, czy odwołania do plików, funkcji/zmiennych bash, zmiennych HCL Packera, zmiennych Ansible, celów `Makefile`, nazw ról Ansible i zmiennych wdrożeniowych (ci/symbol_refs.py:597-608) w dokumentacji Markdown mają rzeczywistą definicję albo jawny znacznik planu.
+
+- **Zakresy (`--scope`):**
+  - `docs` (domyślny w CI, ci/lint.sh:43) — wyłącznie `docs/architektura/*.md` (ci/symbol_refs.py:1300-1304). Na `origin/main` (`5c27ded`): 382 sprawdzone odwołania (PASS).
+  - `docs-all` — rekurencyjnie wszystkie `docs/**/*.md` (ci/symbol_refs.py:1305-1309). Na `origin/main` (`5c27ded`): 2418 zgłoszeń w trybie raportowym (duży udział szumu w historycznych dokumentach i runbookach).
+  - `<ścieżka>` — pojedynczy plik lub pliki `*.md` we wskazanym katalogu (ci/symbol_refs.py:1310-1317).
+- **Tryb raportowy vs bramkujący:**
+  - Domyślnie działa w trybie **report-only**: zmienna `WLB_SYMBOL_REFS_GATING` nie jest ustawiona w `.github/` ani `.gitlab-ci.yml`, więc w CI wynik ze znaleziskami zwraca kod `0` (ci/lint.sh:37-43, ci/symbol_refs.py:1361,1383-1387).
+  - Tryb bramkujący włącza flaga `--gate` lub `WLB_SYMBOL_REFS_GATING` ustawione na `1` (kod `1` przy znaleziskach, ci/symbol_refs.py:1376-1381). Włączenie bramki w CI wymaga osobnej decyzji właściciela repo.
+- **Uruchomienie lokalne:**
+  ```bash
+  python3 ci/symbol_refs.py --root . --scope docs          # raport (zakres CI)
+  python3 ci/symbol_refs.py --root . --scope docs --gate   # bramka lokalna
+  python3 ci/symbol_refs.py --root . --scope docs-all      # raport dla całego docs/
+  ```
+- **Jak czytać wynik i kody wyjścia:**
+  - Każde znalezisko ma format `plik:linia:token:powód` (ci/symbol_refs.py:1374).
+  - Kod `0` — albo brak nieistniejących symboli (`symbol_refs: sprawdzono ... — wszystkie są zdefiniowane lub zaplanowane (PASS).`, ci/symbol_refs.py:1390), albo tryb report-only ze znaleziskami (`### RAPORT symbol_refs`, ci/symbol_refs.py:1384).
+  - Kod `1` — wykryto nieistniejące symbole w trybie bramkującym (`### BRAMKA symbol_refs — FAIL`, ci/symbol_refs.py:1378-1381).
+  - Kod `2` — błąd argumentów CLI, brak katalogu `--root`, nieznany `--scope` albo błąd parsera (ci/symbol_refs.py:1351-1367).
+- **Ograniczenia:**
+  - W CI poza zakresem `--scope docs` pozostają `README.md`, `CHANGELOG.md`, `docs/adr/*.md`, `docs/runbooks/*.md` i `docs/architektura-wlb.md`.
+  - Walidator nie sprawdza poprawności semantycznej tekstu, numerów linii w cytatach (od tego jest `ci/doc_citations.py`, ci/lint.sh:44-50) ani istnienia pakietów Python/R/Linux (`ci/check_package_existence.py`).
+  - Status `planned` (PASS) wymaga jawnego słowa kluczowego planu/propozycji obok tokenu — samo `#NNN` lub `PR #NNN` nie wystarcza (ci/symbol_refs.py:722-733).
+  - Złożone cytaty `ścieżka:linia` albo zapisy `ZMIENNA=wartość` umieszczone w backtickach są traktowane jako dosłowne nazwy plików lub symboli (w `docs/architektura/*.md` zapisywać `plik:linia` poza backtickami).
+  - Zakres `docs-all` zawiera obecnie liczne zgłoszenia szumowe (np. przekierowania `>/dev/null`, opcje systemd czy nazwy pakietów w starszych przeglądach), więc nie nadaje się jeszcze do bezpośredniego włączenia jako bramka bez triage i allowlisty.
+
 ## 2. Build test — `ci/build-check.sh`
 - **Co robi:** walidacja definicji obrazu **bez budowania**.
 - **Co sprawdza:** `packer validate`, `ansible --syntax-check`, render szablonów + kompilacja wyników, walidacja `cloud-init` i konfiguracji generowanej przez `wlb-firstboot`.
