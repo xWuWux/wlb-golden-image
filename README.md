@@ -80,6 +80,7 @@ akredytacyjnego — to zadanie operatora przed akredytacją.
 
 ## Dokumentacja
 
+- [Indeks dokumentacji](docs/README.md) — generowany indeks wszystkich dokumentów `docs/**/*.md` (sekcje wg katalogu).
 - [Architektura i cykl życia WLB](docs/architektura-wlb.md) — komponenty, przepływy, sekwencje i macierz odbioru.
 - [CHANGELOG.md](CHANGELOG.md) — stan obecny projektu i historia istotnych zmian.
 - [docs/przewodnik-administratora.md](docs/przewodnik-administratora.md) — konta badaczy i administracja obrazem.
