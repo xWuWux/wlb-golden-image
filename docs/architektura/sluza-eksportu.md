@@ -6,7 +6,7 @@
 | **Odbiorca** | osoba bez wcześniejszego kontaktu z WLB (admin, badacz, recenzent) |
 | **Zakres** | eksport danych przez `wlb-sluza-out`: mover, migawka, kolejka, decyzja, audyt |
 | **Status** | automatyka **DZIAŁA w CI/DEV** (mover + snapshot + audyt + feedback); zatwierdzenie i wydanie poza VM = **DECYZJA/PROCES** (#20) |
-| **Wersja bazowa** | `main` @ `ef1ee0f` (zweryfikowano na tym commicie) |
+| **Wersja bazowa** | `origin/main` @ `bb9aa622a8be6069a89ace20941d5f2832b75c13` (zweryfikowano 2026-12-22) |
 | **Właściciel aktualizacji** | zespół platformy; przegląd przy zmianie `wlb-sluza-out-mover`/`wlb-export-snapshot`, kontraktu kolejki albo decyzji #20 |
 | **Powiązania** | #226 (dokumentacja), #20 (autoryzacja eksportu), IMG-008/#162 (PR #176), #149 (limity usługi), #208 (potwierdzenia), §24/§14.7 Regulaminu |
 
@@ -25,6 +25,7 @@ Powstaje problem: badacz musi **wysłać wynik na zewnątrz** (np. wykres, tabel
 | **Skrzynka nadawcza** | `/sluza-out` | zapis badacza | badacz **wrzuca** tu plik/katalog do eksportu |
 | **Usługa (mover)** | `wlb-sluza-out.service` → `/usr/local/sbin/wlb-sluza-out-mover` | root, cgroups (#149) | automat: wykrywa wpis, pakuje, kolejkuje, loguje |
 | **Helper migawki** | `wlb-export-snapshot` | root | tworzy/weryfikuje **paczkę** (kopia + SHA-256 + manifest) |
+| **CLI operatora (interim)** | `wlb-export` (ansible/roles/storage/files/wlb-export:2-19) | root | list, show, verify, stage, staged-clear po `request_id` (deskryptor `package_fd`, `#20`) |
 | **Kolejka przeglądu** | `/workspace/.wlb-export-queue` | **root 0700** (niewidoczna dla badacza) | wnioski czekające na decyzję |
 | **Zwrotka: odrzucenia** | `/sluza-odrzucone` | badacz (0750) | **powód** odrzucenia (bez treści danych) |
 | **Zwrotka: potwierdzenia** | `/sluza-potwierdzenia` | badacz (0750) | potwierdzenie **przyjęcia do kolejki** (nie zgoda!) (#208) |
@@ -135,6 +136,7 @@ sequenceDiagram
 |---|---|---|
 | Mover: wykrycie, przejęcie, kolejkowanie, odrzucenia, kwarantanna | **DZIAŁA (CI/DEV)** | `ansible/roles/storage/files/wlb-sluza-out-mover`; `tests/unit/wlb-sluza-out-mover.bats` |
 | Migawka: kopia na nowe i-węzły, SHA-256, manifest, verify | **DZIAŁA (CI/DEV)** | `ansible/roles/storage/files/wlb-export-snapshot`; `tests/unit/test_wlb_export_snapshot.py` |
+| CLI operatora (inspekcja i ręczne wydanie interim) | **DZIAŁA (CI/DEV)** | ansible/roles/storage/files/wlb-export:2-19 (list/show/verify/stage/staged-clear; model interim `#20`) |
 | Usługa + limity zasobów (cgroups) | **DZIAŁA (CI/DEV)** | `wlb-sluza-out.service`, `60-resources.conf.j2` (#149); `tests/sluza_resources.py`, `tests/unit/test_sluza_resources.py` |
 | Audyt do SIEM | **DZIAŁA (CI/DEV)** | `log export_request …` → kontrakt obserwowalności |
 | Potwierdzenia przyjęcia | **DZIAŁA (CI/DEV)** | `receipt_notice` (#208) |
