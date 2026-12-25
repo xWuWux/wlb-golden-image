@@ -7,14 +7,14 @@ coverage==7.18.0
 mutmut==3.10.0
 defusedxml==0.7.1  # bezpieczny odczyt lokalnych raportów JUnit w etapie 4b
 # property-based testing (#351): Hypothesis + shrinking; limity w testach
-hypothesis==6.173.0
+hypothesis==6.177.1
 # Pin pośredni: bez niego re-resolve locka podbija tornado do 6.6.1 (poza zakresem zmian mutacji).
 tornado==6.6.2
-PyYAML==6.0.4
+PyYAML==6.0.5
 # testy perceptualne (#138): SSIM na zrzutach PNG
 Pillow==13.0.0
 # wlb-hub-user testowany na tej samej głównej wersji JupyterHub co w TLJH 2.0 (jupyterhub<6)
-jupyterhub==5.5.5
+jupyterhub==5.6.0
 jupyterhub-nativeauthenticator==1.4.0
 # logowanie Entra ID (#18): WlbEntraAuthenticator testowany na tej samej głównej wersji co w TLJH 2.0 (<18)
 oauthenticator==17.6.0
