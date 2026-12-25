@@ -286,7 +286,7 @@ jobs:
         if: >-
           ${{ !cancelled() && steps.context.outputs.supported == 'true' && steps.manifest.outcome == 'success' &&
           (needs.security.outputs.semgrep == 'clean' || needs.security.outputs.semgrep == 'findings') }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/code-scanning/semgrep.sarif
           category: semgrep
@@ -298,7 +298,7 @@ jobs:
         if: >-
           ${{ !cancelled() && steps.context.outputs.supported == 'true' && steps.manifest.outcome == 'success' &&
           (needs.security.outputs.checkov == 'clean' || needs.security.outputs.checkov == 'findings') }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/code-scanning/checkov.sarif
           category: checkov
