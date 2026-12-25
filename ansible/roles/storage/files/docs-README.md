@@ -44,11 +44,27 @@ status dla badacza, zgoda Lidera i publikacja pozostają do wdrożenia (#20).
   zajrzyj tam najpierw.
 - **Gdy wniosek zostanie przyjęty do kolejki**, w katalogu `/sluza-potwierdzenia` pojawia się plik
   `*.potwierdzenie.*` z metadanymi: **liczba plików, łączny rozmiar i sha256-inventory** spisu z wniosku
-  plus jego identyfikator. **Porównaj liczby z tym, co zamierzałeś wysłać** — to potwierdza, że wniosek
-  trafił do kolejki w komplecie. Potwierdzenie dotyczy wyłącznie przyjęcia do kolejki, **nie zgody na
-  eksport**; jego treść jest czytelna tylko dla Ciebie.
+  plus jego identyfikator. **Porównaj liczbę plików, rozmiar i `sha256-inventory` z tym, co policzyłeś
+  dla oryginału w `~`** (patrz niżej) — to potwierdza, że wniosek trafił do kolejki w komplecie.
+  Potwierdzenie dotyczy wyłącznie przyjęcia do kolejki, **nie zgody na eksport**; czytasz je tylko Ty.
 - **Jeśli eksport przestał działać** (nowe pliki nie znikają ze śluzy), wniosek mógł utknąć w kwarantannie
   operatora i wstrzymać kolejkę — **zgłoś to HelpDeskowi**; operator odblokuje.
+
+**Suma SHA-256 — policz przed wysłaniem i porównaj z potwierdzeniem:**
+- Dla pliku lub archiwum: `sha256sum ~/wynik.csv` (albo `sha256sum ~/wynik.tar.gz`) — 64 znaki hex.
+  Tę samą wartość znajdziesz w potwierdzeniu jako `sha256-inventory`; porównaj ją z oryginałem w `~`.
+  Między `sha256sum` a `cp` nie zmieniaj pliku i nie przepakowuj archiwum — nowe `tar -czf` może dać
+  inną sumę mimo tej samej treści.
+  Dla katalogu `sha256-inventory` to SHA-256 kanonicznego spisu v1, a **nie** `sha256sum` plików ani
+  `find | sha256sum` — w obrazie nie ma narzędzia badacza, które to liczy; jeśli chcesz prostej sumy,
+  spakuj katalog w jedno archiwum przed kopiowaniem.
+- Gdy liczby lub suma się nie zgadzają, wniosek jest niekompletny (np. kopia ucięta w trakcie) —
+  zachowaj oryginał w `~` i zgłoś HelpDeskowi; popraw i wyślij ponownie jako jeden plik/archiwum.
+- Kontrolerowi / do zgłoszenia eksportu podaj **osobno**: (a) sumę, którą **sam policzyłeś** dla
+  oryginału w `~` — tylko ona jest niezależnym dowodem kompletności; (b) `Wniosek` (request_id) i
+  `sha256-inventory` z potwierdzenia — do powiązania z wnioskiem. Przepisanie samej sumy z potwierdzenia
+  niczego nie sprawdza (liczy ją śluza). Dla katalogu porównanie nie wykryje ucięcia — spakuj go w jedno
+  archiwum. Kanał zgłoszenia poza obrazem nie jest zdefiniowany w repo — [Do potwierdzenia].
 
 **Sesja:** serwer notebooków zamyka się po 30 minutach bezczynności, a sesja kończy
 się po 12 godzinach niezależnie od aktywności (§9.5 Regulaminu). Zapisuj pracę.
