@@ -43,6 +43,8 @@ AUDITCTL = "/usr/sbin/auditctl"
 # awaryjnej, ale bez żądania 15% dysku na dużych partycjach (np. 30 GB → 3,5 GB zamiast 4,5 GB).
 RESUME_MARGIN: float = 1.5
 RESUME_EXTRA_MAX_MB: int = 512
+# Potwierdzenie wznowienia: tyle ponownych odczytów stanu po `--signal resume` (sygnał jest asynchroniczny).
+RESUME_VERIFY_ATTEMPTS: int = 3
 # Przypomnienie o trwającym problemie (waiting/failed) — rzadziej niż cykl timera.
 REMIND_SECONDS: int = 1800
 LAST_STATE_NAME = "last.json"
@@ -131,8 +133,8 @@ def request_state(
             seen_change = True
             try:
                 return parse_state(path.read_text(encoding="utf-8"))
-            except (ResumeError, FileNotFoundError):
-                pass  # niepełny zapis albo rotacja pliku — następna próba
+            except (ResumeError, OSError, UnicodeDecodeError):
+                pass  # niepełny/uszkodzony zapis albo rotacja pliku — następna próba
         sleep(STATE_POLL_SECONDS)
     raise ResumeError("state_incomplete" if seen_change else "state_timeout")
 
@@ -201,6 +203,13 @@ class DedupLog:
         """Zapis audytu działa — następny problem ma dać alert od razu."""
         self._save(None)
 
+    def recovered(self) -> None:
+        """Zapis audytu działa: jeśli wcześniej zgłoszono problem (waiting/failed), zamknij incydent
+        zdarzeniem `resumed` (np. ktoś wznowił auditd ręcznie albo go zrestartował), potem wyczyść stan."""
+        if self._load().get("result") in ("waiting", "failed"):
+            self.emit_fn("resumed", None, None, "not_suspended")
+        self._save(None)
+
 
 def run_once(
     *,
@@ -214,12 +223,12 @@ def run_once(
         log = DedupLog(state_dir() / LAST_STATE_NAME, emit)
     try:
         state = fetch_state()
-    except (ResumeError, OSError, subprocess.SubprocessError) as error:
+    except (ResumeError, OSError, ValueError, subprocess.SubprocessError) as error:
         log("failed", None, None, error.code if isinstance(error, ResumeError) else "state_unavailable")
         return 1
     if not state.suspended:
         if isinstance(log, DedupLog):
-            log.clear()
+            log.recovered()
         return 0
     threshold = resume_threshold_mb(state, margin)
     if state.free_mb < threshold:
@@ -230,8 +239,17 @@ def run_once(
     except (ResumeError, OSError, subprocess.SubprocessError):
         log("failed", state.free_mb, threshold, "resume_signal_failed")
         return 1
-    log("resumed", state.free_mb, threshold, "space_available")
-    return 0
+    # rc 0 auditctl = sygnał wysłany, nie dowód wznowienia — `resumed` dopiero po stanie suspended=no.
+    for _ in range(RESUME_VERIFY_ATTEMPTS):
+        try:
+            after = fetch_state()
+        except (ResumeError, OSError, ValueError, subprocess.SubprocessError):
+            continue
+        if not after.suspended:
+            log("resumed", after.free_mb, threshold, "space_available")
+            return 0
+    log("failed", state.free_mb, threshold, "resume_unverified")
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:

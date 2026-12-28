@@ -62,6 +62,7 @@
   ansible.builtin.systemd_service:
     name: wlb-audit-resume.timer
     enabled: true
+    state: started # bez tego timer ruszyłby dopiero po reboocie (rekonfiguracja żywego hosta)
     daemon_reload: true
 
 - name: Zdarzenia audytu przekazywane do syslogu (a stamtąd do SIEM)

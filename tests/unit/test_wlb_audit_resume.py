@@ -97,14 +97,41 @@ def test_not_suspended_does_nothing_and_logs_nothing():
     assert rec.commands == [] and rec.events == []
 
 
-def test_suspended_with_space_sends_resume_and_reports():
+def sequence(*states):
+    """fetch_state zwracający kolejne stany (ostatni powtarzany); wyjątek w liście = rzucany."""
+    items = list(states)
+
+    def fetch():
+        item = items.pop(0) if len(items) > 1 else items[0]
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    return fetch
+
+
+def test_suspended_with_space_sends_resume_and_reports_after_verification():
     rec = Recorder()
-    rc = resume.run_once(
-        fetch_state=lambda: parsed(free=2000, admin=1024), run=rec.run, auditctl="/x/auditctl", log=rec.log
-    )
+    fetch = sequence(parsed(free=2000, admin=1024), parsed(suspended="no", free=2000, admin=1024))
+    rc = resume.run_once(fetch_state=fetch, run=rec.run, auditctl="/x/auditctl", log=rec.log)
     assert rc == 0
     assert rec.commands == [["/x/auditctl", "--signal", "resume"]]
     assert rec.events == [("resumed", 2000, 1536, "space_available")]
+
+
+def test_resume_not_confirmed_is_failure_not_false_resumed():
+    # recenzja opencode #514 P2: rc 0 auditctl to tylko wysłany sygnał — bez suspended=no nie ma „resumed"
+    rec = Recorder()
+    rc = resume.run_once(fetch_state=lambda: parsed(free=2000, admin=1024), run=rec.run, log=rec.log)
+    assert rc == 1
+    assert rec.events == [("failed", 2000, 1536, "resume_unverified")]
+
+
+def test_resume_verification_tolerates_transient_state_error():
+    rec = Recorder()
+    fetch = sequence(parsed(), resume.ResumeError("state_timeout"), parsed(suspended="no", free=1900))
+    assert resume.run_once(fetch_state=fetch, run=rec.run, log=rec.log) == 0
+    assert rec.events == [("resumed", 1900, 1536, "space_available")]
 
 
 def test_suspended_below_threshold_waits_loudly_without_signal():
@@ -343,3 +370,59 @@ def test_run_once_default_log_deduplicates_and_clears(tmp_path, monkeypatch):
 def test_service_has_state_directory():
     service = (ROLE / "files/wlb-audit-resume.service").read_text()
     assert "StateDirectory=wlb-audit-resume" in service and "StateDirectoryMode=0700" in service
+
+
+# --- recenzja opencode #514: zamknięcie incydentu bez wznowienia przez helper, uszkodzony stan ---
+
+
+def test_not_suspended_after_problem_emits_resumed_once(tmp_path):
+    # P1: ktoś wznowił auditd ręcznie / restart — Wazuh musi dostać zamknięcie incydentu (reguła 100143)
+    sent = []
+    log = resume.DedupLog(tmp_path / "last.json", lambda *a: sent.append(a), now=Clock())
+    assert resume.run_once(fetch_state=lambda: parsed(free=100), run=lambda argv: None, log=log) == 0
+    assert resume.run_once(fetch_state=lambda: parsed(suspended="no"), run=lambda argv: None, log=log) == 0
+    assert resume.run_once(fetch_state=lambda: parsed(suspended="no"), run=lambda argv: None, log=log) == 0
+    assert [s[0] for s in sent] == ["waiting", "resumed"]
+    assert sent[1] == ("resumed", None, None, "not_suspended")
+    assert not (tmp_path / "last.json").exists()
+
+
+def test_failed_then_not_suspended_also_closes_incident(tmp_path):
+    sent = []
+    log = resume.DedupLog(tmp_path / "last.json", lambda *a: sent.append(a), now=Clock())
+    log("failed", None, None, "state_unavailable")
+    log.recovered()
+    assert [s[0] for s in sent] == ["failed", "resumed"]
+
+
+def test_never_problem_not_suspended_is_silent(tmp_path):
+    sent = []
+    log = resume.DedupLog(tmp_path / "last.json", lambda *a: sent.append(a), now=Clock())
+    log.recovered()
+    assert sent == []
+
+
+def test_corrupted_state_file_is_retried_then_failed_event(tmp_path):
+    # P2: bajty spoza UTF-8 w pliku stanu nie mogą wywalić helpera bez zdarzenia
+    state_file = tmp_path / "auditd.state"
+
+    def run(argv):
+        state_file.write_bytes(b"\xff\xfe zepsute")
+
+    with pytest.raises(resume.ResumeError) as error:
+        resume.request_state([state_file], "/x/auditctl", run=run, wait_seconds=0.3, sleep=lambda s: None)
+    assert error.value.code == "state_incomplete"
+    rec = Recorder()
+
+    def fetch():
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "zepsute")
+
+    assert resume.run_once(fetch_state=fetch, run=rec.run, log=rec.log) == 1
+    assert rec.events == [("failed", None, None, "state_unavailable")]
+
+
+def test_timer_is_started_not_only_enabled():
+    # P2: na żywym hoście samo enabled nie uruchamia timera do reboota
+    tasks = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
+    timer = next(t for t in tasks if t["name"] == "Włącz timer wznowienia zapisu audytu")
+    assert timer["ansible.builtin.systemd_service"]["state"] == "started"

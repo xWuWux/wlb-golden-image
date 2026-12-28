@@ -19,6 +19,7 @@
 <28>1 2026-12-28T12:00:00Z lab-test01 wlb-audit-resume - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4321"]  audit_resume result=waiting free_mb=300 threshold_mb=768 reason=low_space
 <28>1 2026-12-28T12:00:00Z lab-test01 wlb-audit-resume - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4321"]  audit_resume result=failed free_mb=- threshold_mb=- reason=state_unavailable
 <28>1 2026-12-28T12:00:00Z lab-test01 wlb-audit-resume - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4321"]  audit_resume result=resumed free_mb=1200 threshold_mb=768 reason=space_available
+<28>1 2026-12-28T12:00:00Z lab-test01 wlb-audit-resume - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4321"]  audit_resume result=resumed free_mb=- threshold_mb=- reason=not_suspended
 # firstboot.done
 <13>1 2026-10-30T10:29:22.860825+01:00 lab-test01 wlb-firstboot - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="1692"]  Laboratorium lab-test01 skonfigurowane
 # monitoring.message (syntetyczny — format logger -t wlb-monitoring z narzędzia roota, #22)
