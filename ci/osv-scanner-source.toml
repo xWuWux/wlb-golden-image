@@ -1,0 +1,27 @@
+# osv-scanner: czasowe wyjątki dla skanu zależności z locków (etap 3, ci/security.sh: sca_osv).
+# Skan obrazu (etap 5) ma osobną konfigurację: ci/osv-scanner-image.toml.
+#
+# Zasady (pilnuje tests/unit/test_osv_source_ignores.py):
+#   - wyjątek tylko, gdy poprawki NIE da się wdrożyć (brak wydania albo blokada zależności upstream);
+#   - każdy ma `ignoreUntil` najwyżej 90 dni naprzód — po tej dacie osv-scanner znów zgłasza lukę i etap 3
+#     jest czerwony (świadomy przegląd zamiast cichego wyjątku na zawsze);
+#   - `reason` podaje zgłoszenie śledzące (#NNN) i warunek zdjęcia wyjątku.
+# Wyjątek, którego luka zniknęła (np. po podbiciu pakietu), osv-scanner zgłasza jako „unused ignores” — usuń go.
+
+# docutils 0.22.4 (pip, tranzytywnie przez snakemake): poprawka w 0.23.1, ale snakemake <=9.27.2 wymaga
+# docutils<0.23 (snakemake/snakemake#4418). Luki wymagają przetwarzania spreparowanego reST.
+[[IgnoredVulns]]
+id = "GHSA-c3cf-rq9c-2hg9"
+ignoreUntil = 2027-03-22T00:00:00Z
+reason = "#501: docutils 0.23.1 zablokowany przez snakemake (docutils<0.23, snakemake#4418); zdjąć po podbiciu docutils"
+
+[[IgnoredVulns]]
+id = "GHSA-v94f-35v7-v735"
+ignoreUntil = 2027-03-22T00:00:00Z
+reason = "#501: docutils 0.23.1 zablokowany przez snakemake (docutils<0.23, snakemake#4418); zdjąć po podbiciu docutils"
+
+# pillow 13.0.0 (conda): brak wydania z poprawką na PyPI i conda-forge (stan 2026-12-22); wektor lokalny, DoS.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-03-22T00:00:00Z
+reason = "#501: brak wydania pillow z poprawką (PyPI i conda-forge: 13.0.0); zdjąć po podbiciu pillow"

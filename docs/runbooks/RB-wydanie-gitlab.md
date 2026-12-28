@@ -3,15 +3,21 @@
 **Rola:** Administrator Platformy / Operator DevOps + release manager
 **Odniesienia:** Jira IC20-804 (epik IC20-575); #25 (migracja CI/CD), #12a/#12b (wydanie i magazyn obrazu), #224 (wydanie platformy)
 **Powiązane:** `RB-cutover-gitlab.md`, `RB-migracja-gitlab.md`, `RB-runnery-testy.md`, `RB-05-aktualizacja-i-rollback.md`, `docs/wersjonowanie-wydan.md`, `docs/architektura/cykl-wydania-obrazu.md`
-**Ostatnia weryfikacja:** 2026-12-14, `origin/main` = `d9cb443`, GitLab `tanuki.gumed.edu.pl` 19.6.1 (plan Free), projekt 62. **Tylko odczyt — nie zmieniano `.gitlab-ci.yml` ani repo.**
+**Ostatnia weryfikacja:** 2026-12-21, `origin/main` = `90efc82`, GitLab `tanuki.gumed.edu.pl` 19.6.4 (plan Free; `glab api version`, 2026-12-22), projekt 62.
 
-> **STATUS: dokument docelowy, NIEOPERACYJNY dzisiaj.**
-> Tag `vX.Y.Z` wypchnięty na GitLab **nie uruchomi pipeline'u** — `workflow:rules` nie ma reguły dla
-> `$CI_COMMIT_TAG` (`.gitlab-ci.yml:14-21`). Nie ma joba `release` ani stage'a wydania
-> (`.gitlab-ci.yml:23-30`), a etap 5 buduje wersję `0.0.0-ci.<id-pipeline>`
-> (`ci/gitlab_stage5.py:65`), więc `ci/release.sh` odrzuci artefakt jako niezgodny z tagiem
-> (`ci/release.sh:37`). **Nie wycinaj wydania z GitLaba do zamknięcia P1 z §5.**
-> Do cutoveru oficjalnym kanałem pozostaje GitHub (`docs/wersjonowanie-wydan.md:65-72`).
+> **STATUS: mechanizm OPERACYJNY — pierwszego wydania jeszcze nie wycięto (0 tagów / 0 releases).**
+> Tag `vX.Y.Z` wypchnięty na chroniony ref GitLaba **tworzy pipeline** — `workflow:rules` ma regułę dla
+> `$CI_COMMIT_TAG` (`.gitlab-ci.yml:18`). Potok podrzędny etapu 5 ma **stage i job `release`**
+> (`ci/gitlab_stage5.py:88`, `:161-190`), który wywołuje `ci/release.sh` + `ci/gitlab_release.sh`
+> (`ci/gitlab_stage5.py:184-185`); na tagu `v*` `image_version()` zwraca wersję z tagu
+> (`ci/gitlab_stage5.py:44`), więc `ci/release.sh` **nie** odrzuci artefaktu. Protected tag `v*` =
+> Maintainers oraz `only_allow_merge_if_pipeline_succeeds=true` są włączone (zweryfikowane API 2026-12-21).
+>
+> **Czego jeszcze brakuje:** żadnego wydania nie wycięto (`image_version` domyślnie `0.0.0-dev`, etap MVP —
+> `CHANGELOG.md:9-10`); upload qcow2 jest domyślnie wyłączony (`WLB_RELEASE_UPLOAD_QCOW2=0`, #488) do czasu
+> docelowego magazynu (#12b). W trybie **dual-run** nie pushuj tagu bezpośrednio na tanuki — tag przenosi
+> mirror GitHub→GitLab albo wydanie wycinasz na GitHubie (`docs/wersjonowanie-wydan.md:71`); po cutoverze
+> tag wycinasz bezpośrednio na GitLabie.
 
 ---
 
@@ -19,17 +25,24 @@
 
 Wydanie z GitLaba wolno rozpocząć tylko, gdy **wszystkie** punkty są prawdziwe:
 
-- [ ] protected tag `v*` istnieje, a tag jest tworzony przez uprawnioną rolę (§5.2 P1.1);
-- [ ] `.gitlab-ci.yml` ma regułę `$CI_COMMIT_TAG` i job `release` (§5.2 P1.2–P1.3);
-- [ ] etap 5 dostaje wersję z tagu, nie `0.0.0-ci.<id>` (§5.2 P1.4);
-- [ ] job `release` ma token `api` w protected+masked variable (§5.2 P1.5);
+> **Aktualizacja 2026-12-21:** większość blokerów P1 jest już spełniona i zweryfikowana (protected tag
+> `v*`, reguła `$CI_COMMIT_TAG`, job `release`, wersja z tagu, token, merge gate — P1.1–P1.5, P1.8, P1.9,
+> P1.12). Otwarte pozostają: **P1.6/P1.7** (qcow2+metadane i `libguestfs`/`osv-scanner` w jobie `release`
+> — do potwierdzenia w realnym przebiegu tagu), **P1.10** (trwały magazyn qcow2 + retencja, #12b; dziś
+> upload wyłączony `WLB_RELEASE_UPLOAD_QCOW2=0`), **P1.11** (kanał tagu w dual-run). Pierwszego wydania
+> jeszcze nie wycięto.
+
+- [x] protected tag `v*` istnieje, a tag jest tworzony przez uprawnioną rolę (§5.2 P1.1) (zrobione: #481/#483/#488);
+- [x] `.gitlab-ci.yml` ma regułę `$CI_COMMIT_TAG` i job `release` (§5.2 P1.2–P1.3) (zrobione: #481/#483/#488);
+- [x] etap 5 dostaje wersję z tagu, nie `0.0.0-ci.<id>` (§5.2 P1.4) (zrobione: #481/#483/#488);
+- [x] job `release` uwierzytelnia publikację wbudowanym `CI_JOB_TOKEN` (`JOB-TOKEN`, Releases API + Generic Package Registry własnego projektu; decyzja GitLab `ip_cmc/wlb/golden-image` #5 z 2026-12-14, `ci/gitlab_release.sh:7,40,55,64`, §5.2 P1.5);
 - [ ] job `release` widzi **jednocześnie** qcow2 z `/ci-images/...` i metadane po akceptacji, w tym `dpkg-status` (§5.2 P1.6);
 - [ ] w jobie `release` są `libguestfs-tools`/`virt-ls` i `osv-scanner` (§5.2 P1.7);
-- [ ] timeout joba `etap-5`/`release` jest dłuższy niż build (projekt ma `build_timeout=3600`, §5.2 P1.8);
-- [ ] jest mechanizm publikacji: GitLab Release + magazyn plików (Generic Package Registry), idempotentny (§5.2 P1.9);
+- [x] timeout jobów etapu 5/`release` jest dłuższy niż build — joby potoku podrzędnego mają własne `timeout` 90/180/240 min (`ci/gitlab_stage5.py:92,113,166`), projektowy `build_timeout=3600` bez zmian (§5.2 P1.8) (zrobione: #481/#483/#488);
+- [x] jest mechanizm publikacji: GitLab Release + magazyn plików (Generic Package Registry), idempotentny — `ci/gitlab_release.sh` (§5.2 P1.9) (zrobione: #481/#483/#488);
 - [ ] jest decyzja o trwałym magazynie qcow2 i retencji (dziś `/ci-images` jest sprzątane po 2 dniach, `ci/gitlab_stage5.py:14-16`) (§5.2 P1.10);
 - [ ] w dual-run tag trafia do GitLaba przez mirror albo zapada decyzja „GitHub pozostaje kanałem wydania” (§5.2 P1.11);
-- [ ] `main` ma włączone „Pipelines must succeed” i wyłączone „merge when pipeline skipped” (§5.2 P1.12);
+- [x] `main` ma włączone „Pipelines must succeed” i wyłączone „merge when pipeline skipped” (§5.2 P1.12) (zrobione: #481/#483/#488);
 - [ ] commit tagu ma zielony pipeline na `main` (procedura, nie techniczna bramka — `docs/architektura/cykl-wydania-obrazu.md:231`);
 - [ ] jest plan rollbacku i poprzedni obraz do przywrócenia (`RB-05:38`, `RB-05:55-69`).
 
@@ -54,7 +67,7 @@ sprzątane po 2 dniach (`ci/gitlab_stage5.py:14-16`).
 
 ---
 
-## 2. Stan dzisiaj (2026-12-14) — dlaczego tag jeszcze nie działa
+## 2. Stan dzisiaj (2026-12-21) — mechanizm operacyjny, wydanie niewycięte
 
 ### 2.1. GitHub: model jest, ale nie ma żadnego wydania
 
@@ -70,44 +83,40 @@ sprzątane po 2 dniach (`ci/gitlab_stage5.py:14-16`).
   GitLaba będzie pierwszym realnym przejściem przez tę procedurę; nie ma się na czym wzorować
   operacyjnie.
 
-### 2.2. GitLab: tag nie uruchamia niczego
+### 2.2. GitLab: tag URUCHAMIA pipeline wydania (zmiana względem 2026-12-14)
 
-Odczyt przez `glab api` (tylko GET, 2026-12-14), projekt 62 `ip_cmc/wlb/golden-image`:
+Odczyt API (GET, 2026-12-21), projekt 62. Blokery z poprzedniej wersji tego runbooka zostały zamknięte przez #481/#483/#488 i konfigurację admina GitLab:
 
-| Obszar | Stan | Skutek |
+| Obszar | Stan 2026-12-21 | Źródło |
 |---|---|---|
-| `workflow:rules` | brak `$CI_COMMIT_TAG`; są tylko MR, push do default branch, schedule, web, api (`.gitlab-ci.yml:14-21`) | push tagu **nie tworzy pipeline'u** |
-| `stages` | 7 stage'ów `przygotowanie`…`integracja`; brak `release` (`.gitlab-ci.yml:23-30`) | brak miejsca na job wydania |
-| protected tags | `[]` | tag nie jest protected; `CI_COMMIT_REF_PROTECTED` będzie `false` |
-| `.etap5_rules` | wymaga `$CI_COMMIT_REF_PROTECTED == "true"` (`.gitlab-ci.yml:336-340`) | bez protected tagu **etap 5 się nie uruchomi** |
-| runner `kvm` | „tylko chronione refy” (`RB-runnery-testy.md:24-25`, `:82`) | bez protected tagu job może nie zostać podjęty |
-| wersja w etapie 5 | `IMAGE_VERSION: "0.0.0-ci.$PARENT_PIPELINE_ID"` (`ci/gitlab_stage5.py:65`) | `ci/release.sh:37` odrzuci obraz: wersja ≠ tag |
-| job `release` | brak w `.gitlab-ci.yml` i w `ci/gitlab_stage5.py` | nie ma kto opublikować pakietu |
-| `GITLAB_TOKEN` | brak w zmiennych projektu; job `telemetry` wymaga go do odczytu API (`.gitlab-ci.yml:403,424-430`) | telemetria w tagu będzie no-op |
-| token wydania | brak; istnieje tylko `wlb-mirror-sync` (`write_repository`, wygasa 2027-11-04) | nie ma czym tworzyć Release ani pakietów |
-| `libguestfs-tools` | nie ma w `ci/install-tools.sh`; `gitlab_stage5.py` instaluje qemu, ale nie libguestfs (`ci/gitlab_stage5.py:31-34`) | `ci/release.sh:72-79` dostanie rc 2 (fail-closed) |
-| timeout | projekt `build_timeout=3600`; `etap-5` nie ma własnego `timeout` (`.gitlab-ci.yml:356-368`) | trigger job może zostać zabity po 1 h, zanim child pipeline skończy build |
-| tagi/releases | `glab api projects/62/repository/tags` → `[]`; `.../releases` → `[]` | brak historii; mirror tagów nieprzetestowany |
-| merge gate | `only_allow_merge_if_pipeline_succeeds=false`, `allow_merge_on_skipped_pipeline=null` | merge z czerwonym/skipiętym pipeline'em nadal możliwy |
-| widoczność | projekt GitLab **private**; GitHub repo **public** | Release GitLaba nie będzie anonimowo pobieralny |
+| `workflow:rules` | **jest** reguła `$CI_COMMIT_TAG =~ /^v…$/` (pierwsza w kolejności) | `.gitlab-ci.yml:18` |
+| stage/job `release` | potok podrzędny etapu 5 ma stage `release` + job wołający `ci/release.sh` + `ci/gitlab_release.sh` | `ci/gitlab_stage5.py:88`, `:161-190`, `:184-185` |
+| wersja na tagu | `image_version()` zwraca wersję z tagu (nie `0.0.0-ci`), więc `ci/release.sh` nie odrzuci artefaktu | `ci/gitlab_stage5.py:44` |
+| protected tag | `v*` = Maintainers → `CI_COMMIT_REF_PROTECTED=true`, etap 5 się uruchomi | API 2026-12-21 |
+| token | `CI_JOB_TOKEN` (Releases API + Generic Package Registry) + `GITLAB_TOKEN`/`GITLAB_RETRY_TOKEN` obecne w projekcie | API 2026-12-21 |
+| merge gate | `only_allow_merge_if_pipeline_succeeds=true` | API 2026-12-21 |
+| upload qcow2 | domyślnie wyłączony `WLB_RELEASE_UPLOAD_QCOW2=0` do czasu docelowego magazynu (#12b) | #488 |
+| tagi/releases | `[]` / `[]` — **wydania jeszcze nie wycięto** | API 2026-12-21 |
 
 ### 2.3. Co to znaczy dla operatora
 
-1. **Dziś nie ma „wydania z tagu GitLaba”.** Oficjalne wydanie robi się na GitHubie według
-   `docs/wersjonowanie-wydan.md:65-72`; GitLab służy do parytetu CI.
-2. **Nie pushuj tagu na tanuki przed cutoverem.** `RB-migracja-gitlab.md:43-56` zabrania
-   bezpośredniego pushu kodu (a tag to ref) na tanuki w dual-run. Jeśli tag ma trafić na GitLab,
-   musi go przenieść mirror (`RB-migracja-gitlab.md:17,33`) — a to nie zostało potwierdzone.
-3. **Nie obchodź braku joba ręcznym `glab release create`.** Bez wersji z tagu i bez metadanych po
-   akceptacji opublikujesz niepowiązany pakiet; to gorsze niż brak wydania.
+1. **Mechanizm wydania z tagu GitLaba jest gotowy, ale nie był jeszcze użyty.** Tag `vX.Y.Z` na
+   chronionym refie uruchomi etap 5 + job `release`; pierwsze wydanie będzie pierwszym realnym
+   przejściem tej procedury. Kanał GitHub pozostaje równolegle (`docs/wersjonowanie-wydan.md:71`).
+2. **W dual-run nie pushuj tagu bezpośrednio na tanuki.** `RB-migracja-gitlab.md:43-56` zabrania
+   bezpośredniego pushu kodu (a tag to ref) w dual-run. Tag przenosi mirror GitHub→GitLab
+   (`RB-migracja-gitlab.md:17,33`) albo wydanie wycinasz na GitHubie; po cutoverze tag wycinasz
+   bezpośrednio na GitLabie.
+3. **Nie obchodź joba ręcznym `glab release create`.** Ominąłbyś wersję z tagu i metadane po
+   akceptacji — opublikowałbyś niepowiązany pakiet.
 
 ---
 
-## 3. Procedura docelowa (po zamknięciu P1)
+## 3. Procedura wydania
 
-> Poniższe kroki opisują **stan po wdrożeniu** reguły tagowej i joba `release`. W miejscach, gdzie
-> dziś nie ma implementacji, jest to wyraźnie oznaczone. Nie traktuj tego jako instrukcji „do
-> wykonania teraz”.
+> Reguła tagowa i job `release` są **wdrożone** (patrz §2.2). Poniższe kroki to procedura wydania;
+> pierwsze realne wydanie nie zostało jeszcze wykonane, więc przy pierwszym tagu potwierdź w logu
+> zachowanie etapu 5 i joba `release` (zwłaszcza otwarte P1.6/P1.7/P1.10/P1.11 z §0).
 
 ### 3.1. Krok 1 — wybór commita i wersji
 
@@ -171,9 +180,9 @@ kanale wydania — grozi to dwoma różnymi Release'ami dla tego samego numeru.
   (`docs/wersjonowanie-wydan.md:15-16`);
 - tag musi wskazywać dokładnie HEAD; `ci/release.sh:20-21` tego wymaga.
 
-### 3.3. Krok 3 — co ma zrobić pipeline tagowy (stan docelowy)
+### 3.3. Krok 3 — co robi pipeline tagowy
 
-Po dodaniu reguły `$CI_COMMIT_TAG` (P1.2) pipeline tagowy powinien wykonać:
+Reguła `$CI_COMMIT_TAG` jest już w `workflow:rules` (`.gitlab-ci.yml:18`); pipeline tagowy wykonuje:
 
 | Etap / job | Oczekiwane zachowanie | Uwaga |
 |---|---|---|
@@ -183,15 +192,15 @@ Po dodaniu reguły `$CI_COMMIT_TAG` (P1.2) pipeline tagowy powinien wykonać:
 | `formal-logic` | uruchomiony, jeśli ścieżki 4d się zmieniły; na tagu zwykle „changes” bez bazy | `.gitlab-ci.yml:228-252`; potwierdź w logu |
 | `etap-5-plan` | generuje `stage5.yml` z flag `changes.env` | `.gitlab-ci.yml:342-354` |
 | `etap-5` | child pipeline: `build-base` + `integration:general` (+ flavory, jeśli flagi) | `.gitlab-ci.yml:356-368` |
-| `release` | **nowy job** (P1.3): pakuje i publikuje | dziś nie istnieje |
+| `release` | job w potoku podrzędnym: pakuje (`ci/release.sh`) i publikuje (`ci/gitlab_release.sh`) | `ci/gitlab_stage5.py:161-190` |
 | `telemetry` | `.post`, tylko gdy `CI_COMMIT_REF_PROTECTED=true` i jest `GITLAB_TOKEN` | `.gitlab-ci.yml:408-436`; bez tokenu no-op |
 | `kvm-probe` | **pominięty** — reguły tylko `main`/`web` | `.gitlab-ci.yml:319-321` |
 | `powiadom-infrastrukture` | **pominięty** — reguła tylko push do default branch | `.gitlab-ci.yml:383-384` |
 | `flaky-detect` | **pominięty** — tylko schedule/web/api/MR label | `.gitlab-ci.yml:287-291` |
 
-**Wersja w child pipeline:** `ci/gitlab_stage5.py:65` musi na tagu ustawić
-`IMAGE_VERSION=${CI_COMMIT_TAG#v}` (albo równoważną zmienną przekazaną z parenta). Dziś wpisuje
-`0.0.0-ci.$PARENT_PIPELINE_ID`; to jest **twardy bloker** wydania (P1.4).
+**Wersja w child pipeline:** `image_version()` (`ci/gitlab_stage5.py:44-49`) na tagu pasującym do
+`vX.Y.Z` zwraca wersję z tagu (bez `v`). `0.0.0-ci.<id potoku>` powstaje tylko na gałęziach i MR —
+tam `ci/release.sh` i tak nie jest wołany (P1.4 zamknięte, #481/#483/#488).
 
 ### 3.4. Krok 4 — build i etap 5
 
@@ -272,25 +281,33 @@ Oczekiwane: `custom_data.git_commit` = `WLB_GIT_COMMIT` = SHA tagu; `git_dirty=0
 **Czego GitLab nie ma:** odpowiednika `gh release create ... build/release/*`, który jednym
 poleceniem tworzy Release i uploaduje pliki. GitLab Releases nie przyjmują uploadu plików; pliki
 trzeba położyć w **Generic Package Registry** (projekt ma `packages_enabled=true`) i podlinkować
-z Release. To jest **propozycja implementacji** (P1.9), nie istniejący skrypt.
+z Release. Implementacja: `ci/gitlab_release.sh`, wołany przez job `release`
+(`ci/gitlab_stage5.py:184-185`; P1.9 zamknięte, #481/#483/#488).
 
 Kolejność (idempotentna):
 
-1. **Upload plików** do `packages/generic/wlb-release/<tag>/<plik>` przez `PRIVATE-TOKEN`
-   (project access token, scope `api`) albo `JOB-TOKEN`, jeśli zostanie dopuszczony.
+1. **Upload plików** do `packages/generic/wlb-release/<tag>/<plik>` z nagłówkiem
+   `JOB-TOKEN: ${CI_JOB_TOKEN}` (wbudowany job token własnego projektu; decyzja GitLab #5 z 2026-12-14,
+   `ci/gitlab_release.sh:7,40,55,64`).
 2. **Utworzenie Release** `POST /projects/62/releases` z `tag_name`, `name`, `description`
    z `CHANGELOG.md` i `assets.links[]` wskazującymi uploadowane pliki.
-3. **Rerun:** jeśli Release istnieje, `PATCH` opis/linki; jeśli plik już jest, nie uploaduj
-   ponownie albo obsłuż konflikt. Nie twórz drugiego Release dla tego samego tagu.
+3. **Rerun:** jeśli Release istnieje, `PATCH` (albo `PUT` przy 404/405) opisu i linków; jeśli plik
+   już jest, pomija ponowny upload (`ci/gitlab_release.sh:14-18,234-267`). Nie twórz drugiego Release
+   dla tego samego tagu.
 
-Szkic (nie uruchamiać bez wdrożonego skryptu i tokenu):
+Uproszczony szkic wywołań API — tylko do ręcznej diagnostyki. Jedynym źródłem prawdy jest
+`ci/gitlab_release.sh`; w pipeline wywołuj wyłącznie `ci/gitlab_release.sh "$CI_COMMIT_TAG"`.
+Szkic **nie** odtwarza skryptu: brak `GET` przed uploadem i porównania SHA-256 istniejącego pliku
+(idempotencja), rozróżniania kodów HTTP `200/201/404/409` ani wypisania treści błędu API
+(`ci/gitlab_release.sh:51-77`).
 
 ```bash
-# 1. upload
+# 1. upload — nazwa kodowana jak urlencode() i timeouty jak w ci/gitlab_release.sh:24-26,60-71
 for f in build/release/*; do
-  name=$(basename "$f")
-  curl --fail --silent --show-error \
-    --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_TOKEN}" \
+  name=$(jq -rn --arg v "$(basename "$f")" '$v|@uri')
+  curl -sS -o upload.out -w '%{http_code}\n' \
+    --connect-timeout 10 --max-time 600 \
+    --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
     --upload-file "$f" \
     "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/wlb-release/${CI_COMMIT_TAG}/${name}"
 done
@@ -368,13 +385,13 @@ nowej wersji (`RB-05:19-21`).
 
 | Objaw | Prawdopodobna przyczyna | Działanie | Źródło |
 |---|---|---|---|
-| Push tagu nie tworzy pipeline'u | brak reguły `$CI_COMMIT_TAG` | dodać regułę; sprawdzić `workflow:rules` | `.gitlab-ci.yml:14-21` |
+| Push tagu nie tworzy pipeline'u | tag nie pasuje do `^v[0-9]+\.[0-9]+\.[0-9]+$` (reguła `$CI_COMMIT_TAG`) | sprawdzić nazwę tagu i `workflow:rules` | `.gitlab-ci.yml:18` |
 | Pipeline jest, ale nie ma `etap-5-plan` | tag nie jest protected (`CI_COMMIT_REF_PROTECTED=false`) | utworzyć protected tag `v*`; sprawdzić w logu `echo $CI_COMMIT_REF_PROTECTED` | `.gitlab-ci.yml:336-340`, `RB-runnery-testy.md:82` |
-| `ci/release.sh`: „obraz ma wersję 0.0.0-ci…, a tag mówi…” | `gitlab_stage5.py:65` hardcode | przekazać wersję z tagu do child pipeline | `ci/gitlab_stage5.py:65`, `ci/release.sh:37` |
+| `ci/release.sh`: „obraz ma wersję 0.0.0-ci…, a tag mówi…” | potok nie był tagowy albo tag nie pasuje do `vX.Y.Z` — `image_version()` zwraca wtedy `0.0.0-ci.*` | wyciąć poprawny tag `vX.Y.Z` | `ci/gitlab_stage5.py:44-49`, `ci/release.sh:37` |
 | `release: brak dpkg-status` | release czyta handoff z `build-base`, a `dpkg-status` powstaje w `integration:general` | pobrać artefakty `integration:general` albo dopisać je do handoffu | `ci/release.sh:29-32`, `ci/integration.sh:184-193` |
 | `bramka E2E: brak virt-ls` (rc 2) | brak `libguestfs-tools` | doinstalować i wykonać `libguestfs-test-tool` | `ci/e2e_release_gate.py:123-141` |
 | `SBOM` nie powstaje | brak `osv-scanner` lub `dpkg-status` | `ci/install-tools.sh security`; sprawdzić `dpkg-status` | `ci/sbom.sh:13-21,33-36` |
-| Release API 401/403 | brak tokenu, zły scope, tag nieprotected (brak protected variable) | sprawdzić `GITLAB_RELEASE_TOKEN` i protected tag | §5.2 P1.1/P1.5 |
+| Release API 401/403 | brak `CI_JOB_TOKEN`, ograniczenie job token scope / uprawnień roli uruchamiającej pipeline, tag nieprotected | sprawdzić obecność `CI_JOB_TOKEN`, protected tag `v*` i ustawienia job tokenu w projekcie 62; w razie odrzucenia w pierwszym realnym wydaniu wrócić do GitLab #5 po osobny token | `ci/gitlab_release.sh:7,40,55,64`, §5.2 P1.1/P1.5 |
 | Trigger `etap-5` zabity po ~1 h | projektowy `build_timeout=3600`, brak job-level `timeout` | ustawić `timeout` na `etap-5`/`release` > 5 h | `.gitlab-ci.yml:356-368`; API projektu |
 | „file already exists” przy uploadzie | ponowny upload tego samego pliku | idempotentny publisher: sprawdź istnienie, PATCH Release | P1.9 |
 | Changelog od początku historii | brak poprzedniego tagu w klonie | `git fetch --tags`; `GIT_DEPTH=0` | `ci/release.sh:98-111` |
@@ -388,11 +405,11 @@ nowej wersji (`RB-05:19-21`).
 
 | Obszar | GitHub dziś | GitLab docelowo | Zmiana / ryzyko |
 |---|---|---|---|
-| Trigger | `on.push.tags: ["v*"]` (`release.yml:7-9`) | brak reguły tagowej; trzeba dodać (`.gitlab-ci.yml:14-21`) | bez tego tag nic nie robi |
+| Trigger | `on.push.tags: ["v*"]` (`release.yml:7-9`) | reguła `$CI_COMMIT_TAG` dla `vX.Y.Z` (`.gitlab-ci.yml:18`) | tag spoza wzorca nie tworzy pipeline'u |
 | Kanał wydania | GitHub Release (`release.yml:81-88`) | GitLab Release + Generic Package Registry | nowy mechanizm publikacji; brak `gh release create` |
 | Autorytet w dual-run | GitHub źródło prawdy (`RB-migracja:7-8`) | GitLab dopiero po cutoverze | dwa Release'y dla tego samego tagu, jeśli oba kanały włączone |
 | Executor | hosted `ubuntu-24.04` + `ci/enable-kvm.sh` (`release.yml:26,41-42`) | self-hosted `kvm` (`RB-runnery-testy.md:82`) | wolniejszy, dysk współdzielony, tylko protected refs |
-| Wersja | `${GITHUB_REF_NAME#v}` → `IMAGE_VERSION` (`release.yml:34-36,78`) | `gitlab_stage5.py:65` hardcode `0.0.0-ci.<id>` | **bloker**: release.sh odrzuci obraz |
+| Wersja | `${GITHUB_REF_NAME#v}` → `IMAGE_VERSION` (`release.yml:34-36,78`) | `image_version()` = wersja z tagu (`ci/gitlab_stage5.py:44-49`) | bez zmian semantyki; `0.0.0-ci.*` tylko poza tagiem |
 | Etap 5 | `ci/integration.sh` w jobie release (`release.yml:74-78`) | child pipeline `build-base` + `integration:general` (`.gitlab-ci.yml:342-368`) | więcej jobów, handoff przez `/ci-images` |
 | Proweniencja | te same bramki `ci/release.sh` | te same bramki, ale trzeba dodać narzędzia | libguestfs/osv-scanner poza dotychczasowym obrazem |
 | Pakiet | `build/release/*` (`release.yml:81-88`) | ten sam `ci/release.sh` | bez zmian w zawartości |
@@ -415,6 +432,10 @@ nowej wersji (`RB-05:19-21`).
 
 ### 5.1. Baseline odczytany z GitLaba (2026-12-14, tylko GET)
 
+> **Zapis historyczny.** Tabela to stan z 2026-12-14 (m.in. `protected_tags=[]`, merge gate wyłączony).
+> Stan aktualny: §0 — protected tag `v*`=Maintainers i `only_allow_merge_if_pipeline_succeeds=true`
+> (API 2026-12-22), GitLab 19.6.4.
+
 | Ustawienie | Wartość |
 |---|---|
 | Projekt | `ip_cmc/wlb/golden-image`, id 62, GitLab 19.6.1, plan Free |
@@ -434,7 +455,11 @@ nowej wersji (`RB-05:19-21`).
 
 ### 5.2. P1 — bez tego nie ma wydania
 
-#### P1.1. Protected tag `v*`
+> **Status (2026-12-22):** P1.1–P1.5, P1.8, P1.9 i P1.12 są **zamknięte** (#481/#483/#488) — ich opisy
+> „Dlaczego/Stan” niżej to zapis stanu sprzed wdrożenia, zostawiony jako uzasadnienie decyzji.
+> Otwarte: **P1.6, P1.7, P1.10, P1.11**.
+
+#### P1.1. Protected tag `v*` — ✅ zamknięte
 
 - **Dlaczego:** `.etap5_rules` wymaga `CI_COMMIT_REF_PROTECTED=true` (`.gitlab-ci.yml:336-340`);
   runner `kvm` przyjmuje tylko chronione refy (`RB-runnery-testy.md:24-25,82`); protected variables
@@ -453,7 +478,7 @@ glab api --method POST projects/62/protected_tags \
 - **Decyzja:** `create_access_level=40` (Maintainer) czy `50` (Owner). Rekomendacja: 40 dla
   release managerów, z listą osób do zatwierdzenia.
 
-#### P1.2. Reguła tagowa w `workflow:rules`
+#### P1.2. Reguła tagowa w `workflow:rules` — ✅ zamknięte
 
 - **Dlaczego:** dziś push tagu nie tworzy pipeline'u (`.gitlab-ci.yml:14-21`).
 - **Akcja (pi):** dodać regułę przed regułami branch/schedule, np.:
@@ -470,7 +495,7 @@ workflow:
   niepasującego do regexu (np. `test-1`).
 - **Uwaga:** jeśli dopuszczasz RC (`v1.2.3-rc.1`), rozszerz regex i `ci/release.sh:13` (P2.2).
 
-#### P1.3. Job `release`
+#### P1.3. Job `release` — ✅ zamknięte
 
 - **Dlaczego:** nie ma joba, który składa/publikuje pakiet; GitHub robi to w `release.yml:79-88`.
 - **Rekomendacja:** job w **child pipeline** generowanym przez `ci/gitlab_stage5.py`, po
@@ -503,10 +528,12 @@ release:
 - **Uwaga:** jeśli job zostanie w parent pipeline, musi pobrać artefakty child pipeline przez API
   (parent `needs` nie widzi jobów child). To bardziej kruche — rekomendacja: child.
 
-#### P1.4. Wersja z tagu w etapie 5
+#### P1.4. Wersja z tagu w etapie 5 — ✅ zamknięte
 
-- **Dlaczego:** `ci/gitlab_stage5.py:65` ustawia `IMAGE_VERSION=0.0.0-ci.$PARENT_PIPELINE_ID`;
-  `ci/release.sh:37` wymaga wersji równej tagowi. Bez tego **każde** wydanie z GitLaba padnie.
+- **Stan: zamknięte.** `image_version()` (`ci/gitlab_stage5.py:44-49`) zwraca wersję z tagu `vX.Y.Z`;
+  `0.0.0-ci.*` tylko dla gałęzi/MR. `ci/release.sh:37` wymaga wersji równej tagowi.
+- **Dlaczego (przed wdrożeniem):** wersja była stała `0.0.0-ci.$PARENT_PIPELINE_ID`, więc **każde**
+  wydanie z GitLaba padałoby na bramce wersji.
 - **Akcja (pi):** w `ci/gitlab_stage5.py`:
 
 ```python
@@ -520,28 +547,29 @@ variables["IMAGE_VERSION"] = version
 - **Uwaga:** `IMAGE_DATE` musi być wspólna dla build-base i release; dziś build-base robi
   `date +%Y%m%d` i zapisuje `image_date` do handoffu (`ci/gitlab_stage5.py:84-88`) — to jest OK.
 
-#### P1.5. Token(y) CI/CD
+#### P1.5. Token(y) CI/CD — ✅ zamknięte (decyzja GitLab #5, 2026-12-14)
 
-- **Dlaczego:** bez tokenu nie ma publikacji; `telemetry` bez `GITLAB_TOKEN` jest no-op
-  (`.gitlab-ci.yml:403,424-430`).
-- **Wymagane zmienne (protected + masked):**
+- **Decyzja (`ip_cmc/wlb/golden-image` issue #5, notatki 2090 i 2092 z 2026-12-14):** osobny
+  token wydania nie jest tworzony. Publikację do Releases API oraz Generic Package Registry własnego
+  projektu obsługuje wbudowany **`CI_JOB_TOKEN`** (nagłówek `JOB-TOKEN`, `ci/gitlab_release.sh:7,40,55,64`).
+  *(Historycznie przed decyzją z 2026-12-14 rozważano project access token `GITLAB_RELEASE_TOKEN` ze
+  scope `api`; zastąpione przez `CI_JOB_TOKEN`, z zastrzeżeniem z notatki 2090, że osobny token
+  powstanie dopiero, gdyby skrypt publikacji napotkał odmowę w realnym przebiegu.)*
+- **Zmienne projektu 62 (stan po 2026-12-14, GitLab #5):**
 
 | Nazwa | Scope | Rola | Przeznaczenie |
 |---|---|---|---|
-| `GITLAB_RELEASE_TOKEN` | `api` | Maintainer/Developer | tworzenie Release + upload Generic Package |
-| `GITLAB_TOKEN` | `read_api` | Reporter/Developer | odczyt pipeline'ów/jobów dla `telemetry` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | — | już jest (protected); potwierdzić adres i sieć |
-| `OTEL_EXPORTER_OTLP_HEADERS` | — | — | już jest (protected), ale **nie jest masked**; ustawić masked, jeśli zawiera token |
+| `CI_JOB_TOKEN` *(wbudowany)* | job token własnego projektu | rola uruchamiająca pipeline | tworzenie Release + upload Generic Package (`ci/gitlab_release.sh:7,40,55,64`) |
+| `GITLAB_TOKEN` | `read_api` | Reporter | odczyt pipeline'ów/jobów dla `telemetry` (`wlb-ci-read`, protected + masked; wygasa 2027-12-13) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | — | protected; adres odbiornika logów OTLP/Loki |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | — | protected; nie zawiera sekretu (odwołanie `Authorization=Bearer $IPCMC_LOKI_WLB_CI_TOKEN` rozwijane w jobie) |
+| `IPCMC_LOKI_WLB_CI_TOKEN` | — | — | protected + masked; właściwy sekret używany przez `OTEL_EXPORTER_OTLP_HEADERS` (nie usuwać — notatka 2090) |
 
-- **Akcja (Owner):** utworzyć **project access token** `wlb-release` (nie osobisty PAT), scope `api`,
-  expiry ≤ 12 miesięcy; dodać jako protected+masked variable `GITLAB_RELEASE_TOKEN`. Osobny
-  `GITLAB_TOKEN` tylko do odczytu — nie reused tokenu release. Nie opieraj publikacji na
-  `CI_JOB_TOKEN`: projekt ma `ci_job_token_scope_enabled=false`, a komentarz w jobie telemetrii
-  wskazuje niepotwierdzony `READ_PIPELINES` dla job-tokena (`.gitlab-ci.yml:404-406`).
-- **Test odbioru:** `glab api projects/62/variables` pokazuje oba klucze z `protected=true`,
-  `masked=true`; job `release` tworzy Release; `telemetry` nie wypisuje „brak GITLAB_TOKEN”.
-- **Uwaga:** `IPCMC_LOKI_WLB_CI_TOKEN` istnieje, ale **nie ma referencji w repo** (`git grep` → 0);
-  wyjaśnić właściciela/przeznaczenie albo usunąć (P3.1).
+- **Uwaga:** do `telemetry` nadal pozostaje osobny `GITLAB_TOKEN` (`read_api`), ponieważ dla job
+  tokenu projektu 62 nie potwierdzono `READ_PIPELINES` (notatka 2090 w GitLab #5).
+- **Test odbioru:** `glab api projects/62/variables` pokazuje `GITLAB_TOKEN` z `protected=true`,
+  `masked=true`; `telemetry` nie wypisuje „brak GITLAB_TOKEN”; pierwszy realny tagowy job `release`
+  publikuje przez `CI_JOB_TOKEN` bez błędów 401/403 (`[Do potwierdzenia]` w pierwszym realnym wydaniu).
 
 #### P1.6. qcow2 z handoffu + metadane po akceptacji
 
@@ -577,7 +605,7 @@ libguestfs-test-tool >/dev/null
 - **Uwaga:** `LIBGUESTFS_BACKEND=direct` ustaw w jobie; GitHub ustawia to globalnie
   (`release.yml:18-21`). Na `kvm` runnerze `/dev/kvm` jest, ale `direct` nie wymaga libvirtd.
 
-#### P1.8. Timeout dłuższy niż build
+#### P1.8. Timeout dłuższy niż build — ✅ zamknięte
 
 - **Dlaczego:** projekt ma `build_timeout=3600` (1 h), a `etap-5` nie ma własnego `timeout`
   (`.gitlab-ci.yml:356-368`); `build-base` ma 90 min, `integration:general` 180 min
@@ -587,7 +615,7 @@ libguestfs-test-tool >/dev/null
 - **Test odbioru:** pełny tag pipeline na sucho (bez publikacji) kończy się w oknie > 1 h i nie jest
   anulowany przez timeout.
 
-#### P1.9. Publikacja idempotentna (Release + pliki)
+#### P1.9. Publikacja idempotentna (Release + pliki) — ✅ zamknięte
 
 - **Dlaczego:** GitLab nie ma `gh release create ... build/release/*`; Releases nie przyjmują
   uploadu. Trzeba zaprojektować Generic Package Registry + linki i obsłużyć rerun.
@@ -624,7 +652,7 @@ libguestfs-test-tool >/dev/null
 - **Test odbioru:** tag utworzony na GitHubie pojawia się na GitLabie z tym samym SHA w ciągu
   jednego cyklu mirrora; albo decyzja jest zapisana i nikt nie oczekuje Release GitLaba w dual-run.
 
-#### P1.12. Bramka `main`: pipeline wymagany
+#### P1.12. Bramka `main`: pipeline wymagany — ✅ zamknięte
 
 - **Dlaczego:** `only_allow_merge_if_pipeline_succeeds=false`; `allow_merge_on_skipped_pipeline=null`.
   `RB-cutover-gitlab.md:138-140` wymaga „pipeline wymagany” jako warunku przełączenia bramki.
@@ -684,16 +712,16 @@ libguestfs-test-tool >/dev/null
 
 ### 5.5. Request do Konrada — lista do wklejenia
 
-> Projekt 62 (`ip_cmc/wlb/golden-image`), GitLab 19.6.1 Free. Proszę o:
+> Projekt 62 (`ip_cmc/wlb/golden-image`), GitLab 19.6.4 Free. Proszę o:
 >
 > 1. **Protected tag `v*`** — `create_access_level=40` (Maintainer); potwierdzić, że tag pipeline
 >    dostaje `CI_COMMIT_REF_PROTECTED=true`.
-> 2. **Project access token `wlb-release`** — scope `api`, rola Maintainer, expiry ≤ 12 mies.;
->    dodać jako protected+masked `GITLAB_RELEASE_TOKEN`.
-> 3. **Token read-only `GITLAB_TOKEN`** — scope `read_api`, protected+masked, tylko dla `telemetry`;
->    nie używać tokenu release.
-> 4. **Potwierdzić `OTEL_EXPORTER_OTLP_ENDPOINT`/`HEADERS`** (są) i wyjaśnić
->    `IPCMC_LOKI_WLB_CI_TOKEN` (brak referencji w repo).
+> 2. *(Historyczne — zastąpione decyzją GitLab #5 z 2026-12-14)* ~~**Project access token `wlb-release`**~~:
+>    publikacja Release i Generic Package Registry używa wbudowanego `CI_JOB_TOKEN` (`ci/gitlab_release.sh:7,40,55,64`);
+>    osobny token wydania będzie potrzebny tylko w razie odrzucenia `CI_JOB_TOKEN` w pierwszym realnym wydaniu tagowym.
+> 3. **Token read-only `GITLAB_TOKEN`** — scope `read_api`, protected+masked, tylko dla `telemetry` (ustawione 2026-12-14, GitLab #5).
+> 4. **Potwierdzić `OTEL_EXPORTER_OTLP_ENDPOINT`/`HEADERS`** (wyjaśnione w GitLab #5, notatka 2090: sekret siedzi w
+>    masked `IPCMC_LOKI_WLB_CI_TOKEN`, używanym przez `OTEL_EXPORTER_OTLP_HEADERS` — nie usuwać).
 > 5. **Timeout** — `build_timeout` ≥ 5 h lub job-level timeout dla `etap-5`/`release`; dziś 1 h.
 > 6. **Merge gate** — włączyć „Pipelines must succeed”, wyłączyć „merge when pipeline skipped”.
 > 7. **Runner `kvm`** — potwierdzić, że przyjmuje **protected tagi** (nie tylko `main`), ma
@@ -736,7 +764,7 @@ libguestfs-test-tool >/dev/null
   (`RB-runnery-testy.md:22-25`); nie sprawdzałem konfiguracji `config.toml`.
 - **Rzeczywisty przebieg release** — nie wykonano; GitLab i GitHub mają 0 tagów/Release'ów.
 - **Zgodność `ci/release.sh` z GitLabem end-to-end** — nie uruchamiano; wnioski z kodu i docs.
-- **Limity GitLaba Free** — wersja 19.6.1; część funkcji (approvals) może wymagać płatnego planu.
+- **Limity GitLaba Free** — wersja 19.6.4; część funkcji (approvals) może wymagać płatnego planu.
 
 **Nie zmieniano** `.gitlab-ci.yml`, nie pushowano na tanuki, nie mergowano.
 

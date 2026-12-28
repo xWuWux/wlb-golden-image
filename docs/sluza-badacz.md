@@ -26,7 +26,7 @@
 Maszyna Laboratorium jest odizolowana: nie ma dostępu do internetu, a ruch wychodzący jest
 domyślnie zablokowany (dozwolone są tylko adresy z allowlisty Laboratorium) — dane **nie mogą** wyjść
 „przy okazji” (`docs/architektura/sluza-eksportu.md:17`;
-`ansible/roles/storage/files/docs-README.md:56`). Wynik trzeba więc wynieść **jedną, kontrolowaną
+`ansible/roles/storage/files/docs-README.md:68`). Wynik trzeba więc wynieść **jedną, kontrolowaną
 i audytowaną drogą**. Tą drogą jest śluza.
 
 Analogia: **śluza powietrzna**. Wrzucasz przesyłkę do przedziału, tracisz ją z oczu, a druga strona
@@ -39,9 +39,9 @@ decyduje, czy wypuścić. W WLB:
 
 Wzorzec „safe outputs” z Trusted Research Environments (HDR UK SAFE Outputs, OpenSAFELY airlock,
 Genomics England) zakłada, że badacz robi **pierwszy przegląd ujawnienia** jeszcze przed wysłaniem —
-w WLB odpowiada temu potwierdzenie z liczbą plików i rozmiarem, które masz porównać z zamiarem
-(`ansible/roles/storage/files/wlb-sluza-out-mover:100`). **[Kontekst zewnętrzny]** — to porównanie
-wzorca, nie twierdzenie o certyfikacji WLB.
+w WLB odpowiada temu potwierdzenie z liczbą plików, rozmiarem i sumą `sha256-inventory`, które masz
+porównać z oryginałem w `~` (`ansible/roles/storage/files/wlb-sluza-out-mover:98,100`).
+**[Kontekst zewnętrzny]** — to porównanie wzorca, nie twierdzenie o certyfikacji WLB.
 
 ---
 
@@ -58,7 +58,7 @@ wzorca, nie twierdzenie o certyfikacji WLB.
 | **potwierdzenie** | plik `*.potwierdzenie.*` w `/sluza-potwierdzenia`: metadane przyjęcia do kolejki — **nie zgoda** (`wlb-sluza-out-mover:85-114`). |
 | **powód odrzucenia** | plik `*.powod.*` w `/sluza-odrzucone`: dlaczego wpis nie został przyjęty (`wlb-sluza-out-mover:47-77`). |
 | **kwarantanna** | wpis `.incoming.*` w kolejce: źródło i ewentualna częściowa kopia po błędzie migawki; **nie** osobny katalog (`wlb-sluza-out-mover:126-130`, `184-186`). |
-| **sha256 / sha256-inventory** | suma kontrolna: dla pliku — SHA-256 bajtów; dla katalogu — SHA-256 kanonicznego spisu (`wlb-export-snapshot:270-273`). |
+| **sha256 / sha256-inventory** | suma kontrolna: dla pliku — SHA-256 bajtów; dla katalogu — SHA-256 kanonicznego spisu v1, **nie** `find \| sha256sum` (`wlb-export-snapshot:270-273`; `docs/runbooks/RB-eksport-kolejka.md:82-88`). |
 | **settle** | heurystyka „czy zapis już się skończył”: plik — 20 s od ostatniego zapisu + próbka rozmiaru po 1 s; katalog — 120 s bez zmian (`wlb-sluza-out-mover:18,28,31`). |
 
 ---
@@ -144,6 +144,21 @@ cp -r ~/wyniki /sluza-out/
 
 (`docs-README.md:28-30`; `ansible/roles/tljh/files/launcher/pomoc.md:83-84`).
 
+**Policz sumę SHA-256 oryginału, zanim skopiujesz.** Dla pliku lub archiwum:
+
+```sh
+sha256sum ~/wynik.csv          # albo: sha256sum ~/wynik.tar.gz
+```
+
+Wartość (64 małe znaki hex) zachowaj — przy pojedynczym pliku/archiwum to zwykły SHA-256 bajtów,
+a po przyjęciu zobaczysz go w potwierdzeniu jako `sha256-inventory`. Dla katalogu `sha256-inventory`
+to suma kanonicznego spisu v1, a **nie** zwykłe `sha256sum` plików — patrz Krok 4.
+
+**Między `sha256sum` a `cp` nie zmieniaj pliku** (nie zapisuj do niego z notebooka ani skryptu) i
+**nie przepakowuj archiwum** po policzeniu sumy — ponowne `tar -czf` może dać inną sumę mimo tej samej
+treści (metadane archiwum). Jeśli plik jest jeszcze zapisywany, poczekaj na koniec zapisu albo zrób
+kopię (`cp ~/wynik.csv ~/wynik-eksport.csv`) i licz sumę oraz wysyłaj właśnie ją.
+
 ### Krok 2 — skopiuj jednym poleceniem
 
 ```sh
@@ -202,17 +217,50 @@ Status:             przyjęto do kolejki — oczekuje na decyzję Kontrolera
 Porównaj liczbę plików i rozmiar z tym, co zamierzałeś wysłać. …
 ```
 
-**Co porównujesz:** `Liczba plików` i `Łączny rozmiar`. `Liczba plików` liczy **tylko pliki**
-(katalogi nie są liczone — `wlb-sluza-out-mover:171`). Jeśli liczby się nie zgadzają, wniosek jest
-niekompletny: popraw i wyślij ponownie jako jeden plik/archiwum.
+**Co porównujesz:** `Liczba plików`, `Łączny rozmiar` i `sha256-inventory` z tym, co policzyłeś
+dla oryginału w `~`. `Liczba plików` liczy **tylko pliki** (katalogi nie są liczone —
+`wlb-sluza-out-mover:171`). Jeśli liczby lub suma się nie zgadzają, wniosek jest niekompletny (np.
+kopia ucięta w trakcie kopiowania — #33): popraw i wyślij ponownie jako jeden plik/archiwum.
 
-Dwie uwagi do etykiet:
+**Jak policzyć i porównać sumę SHA-256:**
+
+- **Pojedynczy plik albo archiwum** (`digest_algorithm: sha256-file`): policz `sha256sum ~/wynik.csv`
+  (albo `sha256sum ~/wynik.tar.gz`) i porównaj z `sha256-inventory` z potwierdzenia. Muszą być
+  identyczne — to ta sama suma bajtów (`ansible/roles/storage/files/wlb-export-snapshot:270-273,298`;
+  `ansible/roles/storage/files/wlb-sluza-out-mover:98,175`; test
+  `tests/unit/wlb-sluza-out-mover.bats:122-140` — sprawdza sumę payloadu i logu względem źródła,
+  a w samym potwierdzeniu tylko rozmiar).
+- **Katalog** (`digest_algorithm: sha256-inventory-v1`): `sha256-inventory` to SHA-256 **kanonicznego
+  JSON spisu v1**, a **nie** `sha256sum` plików ani `find | sha256sum`
+  (`docs/runbooks/RB-eksport-kolejka.md:82-88`; `ansible/roles/storage/files/wlb-export-snapshot:153-155,270-273`).
+  W obrazie **nie ma** narzędzia badacza, które liczy tę sumę (helpery `wlb-sluza-out-mover`,
+  `wlb-export-snapshot`, `wlb-export` instaluje Ansible z prawami `0750` root —
+  `ansible/roles/storage/tasks/main.yml:85-101`), więc samodzielne wyliczenie oczekiwanej sumy dla
+  katalogu jest **[Do potwierdzenia]**. Najprościej: spakuj pliki należące do siebie w jedno archiwum
+  przed kopiowaniem (`tar -czf ~/wynik.tar.gz ~/wyniki/`) — wtedy suma to zwykły `sha256sum` archiwum,
+  a `Liczba plików` = 1.
+- **Gdzie podać sumę:** Kontrolerowi / do zgłoszenia eksportu przekaż **dwie wartości osobno**:
+  (a) sumę, którą **sam policzyłeś** dla oryginału w `~` (Krok 1) — tylko ona jest niezależnym dowodem,
+  że do kolejki trafiło to, co zamierzałeś wysłać; (b) `Wniosek` (request_id) i `sha256-inventory` z
+  potwierdzenia — do powiązania z wnioskiem. Samo przepisanie `sha256-inventory` z potwierdzenia niczego
+  nie sprawdza: Kontroler porównałby wtedy sumę wyliczoną przez śluzę z nią samą. Dla katalogu nie
+  policzysz (a) — porównanie nie wykryje ucięcia; spakuj katalog w jedno archiwum. W obrazie nie ma automatycznego
+  kanału ani pola na sumę od badacza — manifest v1 ma tylko `sha256` wyliczone przez śluzę
+  (`ansible/roles/storage/files/wlb-export-snapshot:34-43`; `docs/runbooks/RB-eksport-kolejka.md:35-50`),
+  a kanał zgłoszenia jest poza obrazem — **[Do potwierdzenia]**. Jeśli suma z potwierdzenia nie zgadza
+  się z Twoim oryginałem w `~`, zgłoś to HelpDeskowi (`ansible/roles/tljh/files/launcher/pomoc.md:5-9`)
+  i zachowaj oryginał.
+
+Trzy uwagi do etykiet:
 
 - `Element` to nazwa **oczyszczona**: znaki spoza `a-zA-Z0-9._-` zamieniane są na `_`, a nazwa jest
   ucinana do 120 znaków (`wlb-sluza-out-mover:50-51,88-89`);
 - etykieta `sha256-inventory` jest **stała**, ale wartość zależy od rodzaju wniosku: dla pojedynczego
   pliku to SHA-256 jego bajtów, dla katalogu — SHA-256 kanonicznego spisu
-  (`wlb-export-snapshot:270-273,298`).
+  (`wlb-export-snapshot:270-273,298`);
+- tę samą wartość Kontroler widzi w kolejce (`payload_digest` z `wlb-export show`) i w logu
+  `export_request` (`sha256=…`) — porównuje ją z sumą podaną przez Ciebie
+  (`docs/sluza-kontroler.md`, podsekcja o porównaniu sumy SHA-256).
 
 **Czego to nie znaczy:** to **nie** zgoda na eksport i **nie** informacja, że dane opuściły VM
 (`wlb-sluza-out-mover:99-100`; `docs/runbooks/RB-sluza-zwrot-badaczowi.md:9-13`).
@@ -434,7 +482,9 @@ Lista jest długa, bo to uczciwy obraz stanu — nie lista życzeń:
 6. **Kompletność wniosku jest heurystyką, nie dowodem.** Próg 20 s + próbka 1 s może zawieść przy
    dłuższym przestoju zapisu (I/O throttling) — mówi to wprost komentarz w kodzie
    (`wlb-sluza-out-mover:19-27`) i CHANGELOG (`CHANGELOG.md:55-60`). Twarda gwarancja wymagałaby
-   sygnału od nadawcy (temp+rename albo manifest) — świadomie poza zakresem.
+   sygnału od nadawcy (temp+rename albo manifest) — świadomie poza zakresem. Twoja kontrola to
+   porównanie `Liczba plików`, `Łączny rozmiar` i `sha256-inventory` z oryginałem w `~` (dla pliku
+   lub archiwum `sha256sum`; Krok 4) — to wykrywa ucięcie kopii.
 7. **Fail-stop: jeden utknięty wniosek wstrzymuje wszystkie kolejne.** Każdy `.incoming.*` blokuje
    sweep (`wlb-sluza-out-mover:184-186`). Zaakceptowane tylko przy **1 badaczu na VM**
    (`RESEARCHERS_PER_VM` domyślnie 1 — `ansible/roles/lab_config/files/wlb-firstboot:229`;
@@ -453,7 +503,7 @@ Lista jest długa, bo to uczciwy obraz stanu — nie lista życzeń:
     (`wlb-sluza-out-mover:41,167`), ale nie ma potwierdzenia dostarczenia do SIEM.
 14. **Brak sprawdzania wolnego miejsca przed przyjęciem** — wymóg IMG-008 (`IMG-008:27`) nie jest
     zaimplementowany w moverze (brak `df`/`statvfs`).
-15. **Dokumentacja lokalna bywa niekompletna.** `/docs/README.md` odsyła do `/docs/pakiety.md` (`ansible/roles/storage/files/docs-README.md:56`), ale takiego pliku **nie ma**
+15. **Dokumentacja lokalna bywa niekompletna.** `/docs/README.md` odsyła do `/docs/pakiety.md` (`ansible/roles/storage/files/docs-README.md:68`), ale takiego pliku **nie ma**
     w repo — **[Niezweryfikowane]**, czy istnieje na produkcji.
 16. **Nie mogę zweryfikować**, czy na produkcji prawa katalogów są egzekwowane identycznie jak
     w obrazie: na udziale CephFS/NFS egzekwuje je serwer (`cloud-init/lab-user-data.example.yaml:33-47`).
@@ -479,6 +529,7 @@ Lista jest długa, bo to uczciwy obraz stanu — nie lista życzeń:
 | prawa i rola katalogów `/sluza-*`, `/data-mart`, `/docs`, `/projekt`, kolejka | `ansible/group_vars/all.yml:24-41`; `ansible/roles/storage/tasks/main.yml:49-77` |
 | potwierdzenie trybów na żywej VM | `tests/acceptance-remote.sh:103-151` |
 | potwierdzenie: treść i „nie zgoda” | `ansible/roles/storage/files/wlb-sluza-out-mover:85-114` |
+| suma SHA-256: log `export_request`, potwierdzenie, `wlb-export show` | `ansible/roles/storage/files/wlb-sluza-out-mover:147,167,175`; `ansible/roles/storage/files/wlb-export:142-158` |
 | powód odrzucenia: treść i hinty | `ansible/roles/storage/files/wlb-sluza-out-mover:47-77` |
 | settle (20 s / 1 s / 120 s) i pomijanie nazw tymczasowych | `ansible/roles/storage/files/wlb-sluza-out-mover:18,28,31,119-124,201-218` |
 | przejęcie, kolejka, publikacja, log `export_request` | `ansible/roles/storage/files/wlb-sluza-out-mover:131-178` |

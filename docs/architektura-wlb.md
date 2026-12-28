@@ -1,8 +1,8 @@
 # Architektura i cykl życia WLB
 
-**Rewizja bazowa przeglądu** `09c8b298e0d385cf31ac4601d9b43e91c548f8ca` (2026-11-09). Po dołączeniu `main` do gałęzi dokumentacji sprawdzono różnicę do `ef1ee0f7bc8567819c7e4e3a7576d22bcd1e91b6`. Obejmuje helper porównania obrazów i jego zależności testowe. Kontrakty opisane poniżej nadal odnoszą się do rewizji bazowej.
+**Rewizja bazowa przeglądu** `bb9aa622a8be6069a89ace20941d5f2832b75c13` (2026-12-22). Poprzedni przegląd opierał się na `09c8b298e0d385cf31ac4601d9b43e91c548f8ca` (2026-11-09) i `ef1ee0f7bc8567819c7e4e3a7576d22bcd1e91b6`.
 
-Zakres obejmuje repozytorium obrazu, jego CI i procedury opisane w repozytorium. Inwentarz zewnętrznych usług i repozytoriów wymaga potwierdzenia w [#224](https://github.com/xWuWux/wlb-golden-image/issues/224). Właściciel aktualizacji dokumentu do wyznaczenia.
+Zakres obejmuje repozytorium obrazu, jego CI (dual-run GitHub Actions i GitLab CI) oraz procedury opisane w repozytorium. Inwentarz zewnętrznych usług, środowisk produkcyjnych i repozytoriów wymaga potwierdzenia (`[Do potwierdzenia]` w [#224](https://github.com/xWuWux/wlb-golden-image/issues/224)). Właściciel aktualizacji dokumentu: zespół platformy (`[Do potwierdzenia]` imiennego opiekuna).
 
 Oznaczenie **Plan** wskazuje etap zależny od decyzji lub odbioru, w tym UAT i PROD. Przy działających mechanizmach i procedurach odsyłacze wskazują kod, test lub runbook. Wynik próby należy powiązać z konkretnym przebiegiem.
 
@@ -19,7 +19,7 @@ flowchart TD
     V --> L["SIEM · granica sieci"]
 ```
 
-CI buduje obraz przez [Packer](../packer/) i [Ansible](../ansible/site.yml). Operator dostarcza konfigurację konkretnego Laboratorium przez [cloud-init](../cloud-init/lab-user-data.example.yaml). JupyterHub i narzędzia działają na VM, a dane na dysku roboczym i udziałach mają osobny cykl życia. Dostęp przeglądarki zależy od konfiguracji TLS i zapory. Eksport przechodzi przez śluzę, a logi mogą być przekazywane do SIEM. Docelowy backend storage oraz integracje portalu pozostają zależnościami do potwierdzenia. [Konfiguracja startowa](../ansible/roles/lab_config/files/wlb-firstboot) · [Kontrakt obserwowalności](../observability/contract.yml)
+CI działa dwuplatformowo (dual-run `#25`): GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) oraz GitLab CI ([`.gitlab-ci.yml`](../.gitlab-ci.yml), potok podrzędny etapu 5: [`ci/gitlab_stage5.py`](../ci/gitlab_stage5.py)). Buduje obraz przez [Packer](../packer/) i [Ansible](../ansible/site.yml). Operator dostarcza konfigurację konkretnego Laboratorium przez [cloud-init](../cloud-init/lab-user-data.example.yaml). JupyterHub (domyślnie Native Authenticator; wdrożony także kod `AUTH_MODE=entra` według [IMG-011](adr/IMG-011-logowanie-entra-id.md) — status: **Proponowana**) i narzędzia działają na VM, a dane na dysku roboczym i udziałach mają osobny cykl życia. Dostęp przeglądarki zależy od konfiguracji TLS i zapory. Eksport przechodzi przez śluzę, logi mogą być przekazywane do SIEM, a metryki przez `prometheus-node-exporter` i `wlb-health` (`MONITORING_CIDR` według [IMG-010](adr/IMG-010-monitoring.md) — status: **Proponowana**). Docelowy backend storage, aktywny tryb logowania i wartości produkcyjne (`MONITORING_CIDR`, `SIEM_HOST`) są `[Do potwierdzenia]`. [Konfiguracja startowa](../ansible/roles/lab_config/files/wlb-firstboot) · [Kontrakt obserwowalności](../observability/contract.yml)
 
 ### Model pojęciowy
 
@@ -57,18 +57,20 @@ Przypisanie ma historię. Ponowne użycie `u01` tworzy kolejne przypisanie, a wc
 
 ```mermaid
 flowchart TD
-    A["Tag obrazu vX.Y.Z"] --> B["CI · budowa i etap 5"]
+    A["Tag obrazu vX.Y.Z"] --> B["Dual-run CI · GH ci.yml / GL .gitlab-ci.yml"]
     B --> C{"Testy i pakowanie zakończone sukcesem"}
-    C -->|"Tak"| D["GitHub Release · metadane obrazu"]
+    C -->|"Tak (GH)"| D["GitHub Release · metadane obrazu"]
+    C -->|"Tak (GL)"| DG["GitLab etap-5 release · ci/gitlab_stage5.py"]
     C -->|"Nie"| E["Brak publikacji metadanych"]
     D --> F["Plan · manifest pełnego kandydata"]
+    DG --> F
     F --> G{"Plan · zgodne bajty, odbiór wariantów, podpis i decyzja"}
     G -->|"Tak"| H["Plan · promocja tego samego zestawu"]
     G -->|"Brak dowodu"| I["Wstrzymanie promocji"]
     H --> J["Osobna decyzja o wdrożeniu do Laboratorium"]
 ```
 
-Obecny release z tagu publikuje metadane obrazu. Walidator spójności jest osobnym punktem wejścia. Katalog obejmuje `wlb-general`, `wlb-memory`, `wlb-radiologia` i `wlb-histologia`. Pełny proces platformowy wymaga dowodu źródła bazowego qcow2, wyników wszystkich obowiązkowych prób, podpisu i powiązania decyzji z digestem manifestu. Błąd, brak lub pominięcie obowiązkowej próby powinny wstrzymać promocję. Zmiana bajtów wymaga nowego kandydata. [Workflow](../.github/workflows/release.yml) · [#224](https://github.com/xWuWux/wlb-golden-image/issues/224)
+Obecny release z tagu publikuje metadane obrazu na GitHubie ([`.github/workflows/release.yml`](../.github/workflows/release.yml)); na GitLabie tag `vX.Y.Z` uruchamia pipeline (`.gitlab-ci.yml:18`) z jobem `release` w potoku podrzędnym (`ci/gitlab_stage5.py:161-192`, `image_version()` z tagu w `ci/gitlab_stage5.py:44-49`, upload `qcow2` domyślnie wyłączony `WLB_RELEASE_UPLOAD_QCOW2=0` do czasu `#12b`). Walidator spójności jest osobnym punktem wejścia. Katalog (`release/image-catalog.json:1-7`) obejmuje **5 wariantów**: `wlb-general` (baza), `wlb-memory`, `wlb-radiologia`, `wlb-histologia` oraz `wlb-pediatria` (`ansible/pediatria.yml:8-12`: `desktop`, `postgres`, `dbeaver`, `office_apps`). Pełny proces platformowy wymaga dowodu źródła bazowego qcow2, wyników wszystkich obowiązkowych prób, podpisu i powiązania decyzji z digestem manifestu. Błąd, brak lub pominięcie obowiązkowej próby powinny wstrzymać promocję. Zmiana bajtów wymaga nowego kandydata. [Workflow](../.github/workflows/release.yml) · [GitLab etap 5](../ci/gitlab_stage5.py) · [#224](https://github.com/xWuWux/wlb-golden-image/issues/224)
 
 **Próba śledzenia na danych syntetycznych.** Dla planowanego wydania `1.2.0` recenzent odczytuje pełny SHA komponentu i digest bazowego `wlb-general` z manifestu kandydata. Rekord `wlb-memory` wskazuje ten digest jako wejście i ma osobną sumę qcow2. Weryfikator przelicza sumy plików stagingu. Rejestr wdrożeń powinien powiązać ten sam digest wariantu z identyfikatorem `vm-demo-01`, wynikiem odbioru i decyzją. Odczyt `/etc/wlb/image-release` na VM pozwala porównać wersję oraz commit, natomiast powiązanie z konkretnymi bajtami wymaga dowodu od operatora lub hypervisora. Ten ostatni krok jest wymaganiem procesu z #224.
 
@@ -200,7 +202,9 @@ Macierz grupuje próby według scenariusza. Wykaz powiązań zgłoszeń z testam
 
 | Decyzja i status | Konsekwencja | Alternatywa lub warunek zmiany |
 |---|---|---|
-| Stanowiska `uNN` i ograniczony `a01` według IMG-002/003 | Stabilne stanowiska wymagają historii przypisań, rozliczenia danych i wycofania dostępu poprzednika | Osobne konto na przypisanie upraszcza historię kosztem liczby kont. IdP wymaga uzgodnienia mapowania i autoryzacji |
+| Stanowiska `uNN` i ograniczony `a01` według IMG-002/003 | Stabilne stanowiska wymagają historii przypisań, rozliczenia danych i wycofania dostępu poprzednika | Osobne konto na przypisanie upraszcza historię kosztem liczby kont. Kod `AUTH_MODE=entra` jest już w repo (`ansible/roles/tljh/files/wlb_entra_auth.py:58`, `ansible/roles/lab_config/files/wlb-firstboot:719,796-807`), ale [IMG-011](adr/IMG-011-logowanie-entra-id.md) ma status **Proponowana** (lokalizacja rejestru do potwierdzenia przez IOD w `#102`; aktywny tryb wdrożeń `[Do potwierdzenia]`) |
+| IMG-010, **Proponowana** (monitoring metryk VM) | Wdrożono `MONITORING_CIDR` (`ansible/roles/lab_config/files/wlb-firstboot:93,125,994-998`) oraz kolektor `wlb-health` (`ansible/roles/monitoring/files/wlb-health:13,172`, `ansible/roles/monitoring/tasks/main.yml:64-84`); formalna akceptacja modelu ekspozycji oczekuje na decyzję | Wartości produkcyjne `MONITORING_CIDR` i odbiorca metryk `[Do potwierdzenia]` |
+| Dual-run CI GitHub / GitLab (`#25`, IC20-804) | Równoległe potoki `.github/workflows/ci.yml` i `.gitlab-ci.yml` (`net-preflight:105`, `formal-logic:265`, `flaky-detect:314`, `etap-5:401`, `telemetry:453`, `retry-scan:489`) oraz tagowy `release` (`ci/gitlab_stage5.py:161-192`) | Docelowy hypervisor dla `6b` (`#15`: OpenStack w `.github/workflows/ci.yml:739-743` vs Proxmox) `[Do potwierdzenia]` |
 | IMG-008, warunkowy fail-stop kolejki w MVP | Przerwany wniosek może zatrzymać kolejne. Wymagane alarm i reakcja operatora | Kwarantanna per wniosek przed wieloma badaczami na VM, osobny wolumen przed produkcją |
 | IMG-006, do potwierdzenia przez IOD | Zamknięcie zależy od możliwości storage, polityki kopii i dowodu usunięcia | Wstrzymanie czynności nieodwracalnych do rozstrzygnięcia retencji i wyjątków archiwizacji |
 | Promocja zestawu według #224, plan | Jeden manifest wiąże decyzję z kompletem wersji, zwiększa koszt odbioru | Wydania poszczególnych komponentów można utrzymać z macierzą kompatybilności. Promocja całego zestawu wymaga osobnej decyzji |
