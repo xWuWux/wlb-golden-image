@@ -93,6 +93,11 @@ def check_static(root: Path, contract: dict) -> list[str]:
             errors.append(f"{where}: format kv wymaga listy pól")
         if fmt == "text" and not ev.get("pattern"):
             errors.append(f"{where}: format text wymaga wzorca")
+        if (pattern := ev.get("pattern")) is not None:
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                errors.append(f"{where}: błędny wzorzec {pattern!r}: {error}")
         for field in ev.get("fields", {}):
             if not conv["field_name"].match(field):
                 errors.append(f"{where}: pole {field!r} niezgodne z konwencją")

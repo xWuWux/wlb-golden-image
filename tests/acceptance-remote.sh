@@ -408,11 +408,15 @@ echo "== 6b. Aktywne próby izolacji/eskalacji z konta badacza (#288, klasa 2, #
 # lub błąd DNS nie jest dowodem blokady; wymagamy korelacji z wpisem nft dla unikalnego celu/portu.
 
 w6b_probe() { as "$R1" python3 /tmp/wlb-net-probe.py "$@"; }
-R1_UID=$(id -u "jupyter-$R1")
+R1_UID=$(id -u "jupyter-$R1") || {
+  echo "brak UID konta jupyter-$R1 — sondy 6b nie mogą sprawdzić UID w logu nft"
+  exit 1
+}
 w6b_nft_log_has() {
   local pattern=$1
   for _ in $(seq 1 10); do
-    journalctl -k --since '-2 min' 2>/dev/null | grep -q "$pattern" && return 0
+    # ERE (-E): wzorce używają kwantyfikatora `+` (np. GID=[0-9]+), w BRE byłby to znak dosłowny.
+    journalctl -k --since '-2 min' 2>/dev/null | grep -Eq "$pattern" && return 0
     sleep 1
   done
   return 1

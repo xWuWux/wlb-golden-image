@@ -12,12 +12,13 @@ GROUP_VARS = REPO_ROOT / "ansible/group_vars/all.yml"
 
 
 def _ansible_bool(value: object) -> bool:
-    """Minimalny odpowiednik filtra Ansible `bool` (`ansible.module_utils.parsing.convert_bool`)."""
+    """Odpowiednik filtra Ansible `bool` (ansible.plugins.filter.core.to_bool): prawda tylko dla
+    True, 1 i napisów yes/on/1/true (bez względu na wielkość liter); wszystko inne — fałsz."""
     if isinstance(value, bool):
         return value
     if isinstance(value, str):
-        return value.strip().lower() in {"true", "t", "yes", "y", "on", "1"}
-    return bool(value)
+        value = value.lower()
+    return value in ("yes", "on", "1", "true", 1)
 
 
 def _render_rules(**overrides) -> str:
@@ -36,7 +37,7 @@ def test_wlb_audit_net_connect_domyslnie_wylaczone():
     assert "-S connect" not in rendered
 
 
-@pytest.mark.parametrize("value", [False, "false", "0", 0])
+@pytest.mark.parametrize("value", [False, "false", "0", 0, None, "", "no", "off", "False"])
 def test_wlb_audit_net_connect_off_nie_emituje_reguly(value):
     rendered = _render_rules(wlb_audit_net_connect=value)
     assert "wlb_net_connect" not in rendered
@@ -52,3 +53,8 @@ def test_wlb_audit_net_connect_on_emituje_reguly_ipv4_ipv6_b64_b32():
         "-a always,exit -F arch=b32 -S connect -F saddr_fam=10 -F euid>=10000 -F euid<=59999 -k wlb_net_connect",
     ]
     assert "a2!=110" not in rendered
+
+
+@pytest.mark.parametrize("value", [True, "true", "yes", "on", "1", 1, "TRUE"])
+def test_wlb_audit_net_connect_wartosci_prawdy_ansible(value):
+    assert "-k wlb_net_connect" in _render_rules(wlb_audit_net_connect=value)

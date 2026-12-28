@@ -398,3 +398,13 @@ def test_wazuh_brak_sekcji_i_reguly_audytu(repo):
     del data["wazuh"]
     save(repo, data)
     assert any("brak sekcji wazuh" in e for e in wazuh_errors(repo))
+
+
+def test_bledny_wzorzec_regex_jest_bledem_statycznym(repo):
+    # Wzorzec kernel/text kompilowany już w etapie 3.5, nie dopiero w verify-log etapu 5.
+    data = contract(repo)
+    egress = next(e for e in data["events"] if e["name"] == "network.egress_deny")
+    egress["pattern"] = r"UID=(?P<uid>\d+"
+    save(repo, data)
+    errors = oc.check_static(repo, oc.load_contract(repo))
+    assert any("network.egress_deny: błędny wzorzec" in e for e in errors)

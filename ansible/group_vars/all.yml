@@ -259,6 +259,7 @@ slicer_prefix: /opt
 # --- Audyt ------------------------------------------------------------------------
 # Próby połączeń sieciowych IPv4/IPv6 badaczy (wlb_net_connect, #513 PR 2). Domyślnie wyłączona:
 # notebooki łączą się z hubem po loopbacku i każde connect = rekord audytu; włączyć po pomiarze.
+# Zmiana wymaga PRZEBUDOWY obrazu: reguły są blokowane (-e 2), to nie jest przełącznik w lab.env.
 wlb_audit_net_connect: false
 # Po pierwszym starcie reguły są blokowane (auditctl -e 2) — nawet root nie zmieni ich bez restartu.
 wlb_audit_immutable: true
