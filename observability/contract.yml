@@ -260,8 +260,8 @@ events:
     format: kv
     fields:
       result: "^(resumed|waiting|failed)$"
-      free_mb: "^[0-9]*$"
-      threshold_mb: "^[0-9]*$"
+      free_mb: "^([0-9]+|-)$" # "-" gdy helper nie odczytał stanu (result=failed)
+      threshold_mb: "^([0-9]+|-)$"
       reason: "^[a-z_]+$"
     acceptance: false # wymaga zapełnienia partycji audytu; pokrywa test jednostkowy helpera
     wazuh_rule: 100139

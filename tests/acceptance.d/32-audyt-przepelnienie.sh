@@ -8,6 +8,10 @@ check_auditd_conf() {
 while read -r key expected; do
   expect_ok "auditd.conf: $key = $expected" check_auditd_conf "$key" "$expected"
 done <<'AUDITD'
+max_log_file 50
+num_logs 10
+space_left 25%
+admin_space_left 10%
 max_log_file_action ROTATE
 space_left_action SYSLOG
 admin_space_left_action ROTATE
@@ -18,6 +22,12 @@ AUDITD
 expect_fail "auditd.conf bez HALT/SINGLE (IMG-007)" grep -Eiq '_action[[:space:]]*=[[:space:]]*(halt|single)' /etc/audit/auditd.conf
 expect_ok "backlog_limit audytu 8192 w jądrze" bash -c 'auditctl -s | grep -qx "backlog_limit 8192"'
 expect_ok "timer wznowienia zapisu audytu aktywny" systemctl is-active --quiet wlb-audit-resume.timer
-# Helper bez wstrzymania zapisu: kod 0 i brak sygnału resume (nie zaśmieca logu auditd).
-expect_ok "wlb-audit-resume: bez SUSPEND kończy się kodem 0" /usr/local/sbin/wlb-audit-resume
+# Helper uruchomiony JAK Z TIMERA (sandbox systemd: ProtectSystem=strict, StateDirectory, limity) —
+# bez SUSPEND kończy się sukcesem i nie wysyła resume (nie zaśmieca logu auditd).
+expect_ok "wlb-audit-resume.service: bez SUSPEND kończy się sukcesem" systemctl start wlb-audit-resume.service
+# audit_resume_service_ok: kod 0, gdy ostatni przebieg usługi zakończył się Result=success.
+audit_resume_service_ok() {
+  [[ $(systemctl show -p Result --value wlb-audit-resume.service) == success ]]
+}
+expect_ok "wlb-audit-resume.service: Result=success" audit_resume_service_ok
 expect_ok "rsyslog → SIEM: queue.timeoutEnqueue=0 (IMG-007)" grep -q 'queue.timeoutEnqueue="0"' /etc/rsyslog.d/60-wlb-siem.conf

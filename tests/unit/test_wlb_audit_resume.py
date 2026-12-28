@@ -86,7 +86,7 @@ def test_parse_state_without_logging_fields_is_error():
     assert error.value.code == "state_incomplete"
 
 
-@pytest.mark.parametrize(("admin", "expected"), [(1024, 1536), (0, 1), (1, 2), (3, 5)])
+@pytest.mark.parametrize(("admin", "expected"), [(1024, 1536), (0, 1), (1, 2), (3, 5), (3072, 3584), (5120, 5632)])
 def test_threshold_has_margin_and_minimum(admin, expected):
     assert resume.resume_threshold_mb(resume.AuditState(True, 0, admin)) == expected
 
@@ -267,3 +267,79 @@ def test_units_are_hardened_and_periodic():
     for line in ("NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=true", "PrivateTmp=true"):
         assert line in service
     assert "OnUnitActiveSec=60s" in timer and "Unit=wlb-audit-resume.service" in timer
+
+
+class Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def test_dedup_emits_on_change_and_reminds_not_every_minute(tmp_path):
+    sent, clock = [], Clock()
+    log = resume.DedupLog(tmp_path / "s" / "last.json", lambda *a: sent.append(a), now=clock, remind_seconds=1800)
+    log("waiting", 300, 768, "low_space")
+    for _ in range(29):  # 29 kolejnych przebiegów timera co 60 s — bez nowych alertów
+        clock.t += 60
+        log("waiting", 310, 768, "low_space")
+    assert len(sent) == 1
+    clock.t += 60  # 30 min od pierwszego — przypomnienie
+    log("waiting", 320, 768, "low_space")
+    assert len(sent) == 2
+    log("failed", None, None, "state_unavailable")  # zmiana stanu — od razu
+    assert sent[-1][0] == "failed" and len(sent) == 3
+    log("resumed", 1200, 768, "space_available")  # przejście — zawsze, i czyści stan
+    log("resumed", 1200, 768, "space_available")
+    assert [s[0] for s in sent].count("resumed") == 2
+    assert not (tmp_path / "s" / "last.json").exists()
+
+
+def test_dedup_clear_and_broken_state_never_silence(tmp_path):
+    sent = []
+    path = tmp_path / "last.json"
+    log = resume.DedupLog(path, lambda *a: sent.append(a), now=Clock())
+    log("waiting", 1, 2, "low_space")
+    log.clear()
+    log("waiting", 1, 2, "low_space")
+    assert len(sent) == 2
+    path.write_text("[]")  # nie-słownik
+    log("waiting", 1, 2, "low_space")
+    path.write_text("{zepsuty")
+    log("waiting", 1, 2, "low_space")
+    assert len(sent) == 4
+
+
+def test_dedup_save_error_still_emits(tmp_path):
+    sent = []
+    blocker = tmp_path / "plik"
+    blocker.write_text("x")  # katalog stanu jest plikiem — zapis się nie uda
+    log = resume.DedupLog(blocker / "last.json", lambda *a: sent.append(a), now=Clock())
+    log("waiting", 1, 2, "low_space")
+    log("waiting", 1, 2, "low_space")
+    assert len(sent) == 2  # bez stanu: częściej, ale nigdy cicho
+
+
+def test_state_dir_from_systemd_or_default(monkeypatch):
+    monkeypatch.setenv("STATE_DIRECTORY", "/var/lib/wlb-audit-resume:/inny")
+    assert resume.state_dir() == Path("/var/lib/wlb-audit-resume")
+    monkeypatch.delenv("STATE_DIRECTORY")
+    assert resume.state_dir() == resume.DEFAULT_STATE_DIR
+
+
+def test_run_once_default_log_deduplicates_and_clears(tmp_path, monkeypatch):
+    monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
+    sent = []
+    monkeypatch.setattr(resume, "emit", lambda *a: sent.append(a))
+    low = parsed(free=100, admin=1024)
+    for _ in range(3):
+        assert resume.run_once(fetch_state=lambda: low, run=lambda argv: None) == 0
+    assert len(sent) == 1 and (tmp_path / "last.json").exists()
+    assert resume.run_once(fetch_state=lambda: parsed(suspended="no"), run=lambda argv: None) == 0
+    assert not (tmp_path / "last.json").exists()
+
+
+def test_service_has_state_directory():
+    service = (ROLE / "files/wlb-audit-resume.service").read_text()
+    assert "StateDirectory=wlb-audit-resume" in service and "StateDirectoryMode=0700" in service

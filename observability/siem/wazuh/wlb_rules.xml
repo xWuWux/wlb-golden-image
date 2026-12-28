@@ -309,12 +309,21 @@
     <group>wlb_audit,</group>
   </rule>
 
-  <!-- audit.resume (IMG-007): przerwa w lokalnym zapisie audytu — wymaga reakcji -->
+  <!-- audit.resume (IMG-007): zapis audytu wstrzymany (waiting) albo helper nie działa (failed) —
+       wymaga reakcji. Helper emituje przy zmianie stanu + przypomnienie co 30 min (bez burzy alertów). -->
   <rule id="100139" level="10">
     <if_sid>100101</if_sid>
     <field name="wlb.app" type="pcre2">^wlb-audit-resume$</field>
     <field name="wlb.marker" type="pcre2">^audit_resume$</field>
-    <description>WLB: zapis audytu był wstrzymany (brak miejsca) — $(wlb.result), wolne $(wlb.free_mb) MB</description>
+    <description>WLB: lokalny zapis audytu nie działa — $(wlb.result) ($(wlb.reason)), wolne $(wlb.free_mb) MB, próg $(wlb.threshold_mb) MB</description>
+    <group>wlb_ev_audit.resume,</group>
+  </rule>
+
+  <!-- audit.resume: zapis wznowiony — zamyka incydent, do przeglądu luki w audycie -->
+  <rule id="100143" level="5">
+    <if_sid>100139</if_sid>
+    <field name="wlb.result" type="pcre2">^resumed$</field>
+    <description>WLB: zapis audytu wznowiony po wstrzymaniu (wolne $(wlb.free_mb) MB) — przejrzyj lukę</description>
     <group>wlb_ev_audit.resume,</group>
   </rule>
 

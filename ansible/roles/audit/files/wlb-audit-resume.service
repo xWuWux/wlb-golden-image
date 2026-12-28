@@ -12,3 +12,6 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
+# Ostatni wyemitowany stan (deduplikacja alertów audit.resume); jedyna ścieżka zapisu.
+StateDirectory=wlb-audit-resume
+StateDirectoryMode=0700
