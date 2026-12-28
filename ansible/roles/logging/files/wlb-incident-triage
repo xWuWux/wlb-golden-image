@@ -356,7 +356,13 @@ def write_snapshot(output_dir: str | os.PathLike[str], name: str, payload: bytes
         os.makedirs(base_path, mode=0o700, exist_ok=True)
         base_fd = os.open(base_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            if os.fstat(base_fd).st_mode & 0o077:
+            base_stat = os.fstat(base_fd)
+            if base_stat.st_uid != os.geteuid():
+                # np. --output-dir w katalogu badacza: właściciel mógłby podmieniać/usuwać zrzuty
+                raise PermissionError(
+                    f"katalog zrzutów {base_path} nie należy do uruchamiającego (uid {base_stat.st_uid})"
+                )
+            if base_stat.st_mode & 0o077:
                 os.fchmod(base_fd, 0o700)
             for attempt in range(1, MAX_NAME_ATTEMPTS + 1):
                 candidate = name if attempt == 1 else f"{name}-{attempt}"
@@ -370,6 +376,9 @@ def write_snapshot(output_dir: str | os.PathLike[str], name: str, payload: bytes
             sub_fd = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base_fd)
             try:
                 _write_file(sub_fd, payload)
+                # trwałość wpisów katalogowych (dowód RB-09): fsync podkatalogu i katalogu zrzutów
+                os.fsync(sub_fd)
+                os.fsync(base_fd)
             except OSError:
                 for cleanup in (
                     lambda: os.unlink("snapshot.json", dir_fd=sub_fd),
@@ -458,6 +467,12 @@ def main(
     if not alive(args.pid):
         print(f"wlb-incident-triage: proces {args.pid} nie istnieje", file=sys.stderr)
         return 2
+    if args.with_files:
+        print(
+            "wlb-incident-triage: --with-files zapisuje nazwy otwartych plików procesu (dane badacza) "
+            "w lokalnym zrzucie — zakres i retencja wg decyzji IOD [Do potwierdzenia], RB-09",
+            file=sys.stderr,
+        )
     collected_at = now()
     snapshot = collect_snapshot(
         args.pid,

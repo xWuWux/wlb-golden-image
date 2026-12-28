@@ -755,3 +755,19 @@ def test_unknown_start_time_is_partial(tmp_path):
     rc, _runner, _log = invoke(tmp_path, start_of=lambda _pid: "")
     assert rc == 1
     assert json.loads(snapshot_path(tmp_path).read_text())["same_process"] is False
+
+
+def test_write_snapshot_refuses_base_dir_owned_by_someone_else(tmp_path, monkeypatch):
+    # recenzja Pi #516 P2: --output-dir w cudzym katalogu (np. badacza) — odmowa zamiast zapisu
+    output = tmp_path / "out"
+    output.mkdir()
+    monkeypatch.setattr(triage.os, "geteuid", lambda: os.stat(output).st_uid + 1)
+    with pytest.raises(PermissionError):
+        triage.write_snapshot(output, "z", b"{}")
+    assert list(output.iterdir()) == []
+
+
+def test_with_files_warns_about_iod_decision(tmp_path, capsys):
+    rc, _runner, _log = invoke(tmp_path, "--with-files")
+    assert rc == 0
+    assert "IOD" in capsys.readouterr().err
