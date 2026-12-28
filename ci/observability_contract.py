@@ -314,6 +314,8 @@ def event_matches(ev: dict, rec: dict, sd_id: str = "") -> tuple[bool, str, str]
     if ev["format"] == "kernel":
         if src["kernel_log_prefix"] not in msg:
             return False, "", ""
+        if (pattern := ev.get("pattern")) and re.search(pattern, msg) is None:
+            problem = f"pattern={pattern!r}"
     elif ev["format"] == "text":
         if re.search(ev["pattern"], msg) is None:
             return False, "", ""

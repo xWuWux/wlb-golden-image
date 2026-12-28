@@ -58,6 +58,19 @@ def test_zdarzenie_bez_nazwanego_pola(contract):
     assert "brak pól wlb.sha256" in tally.errors["sluza_out.export_request"][0]
 
 
+def test_egress_deny_wymaga_uid_i_gid_z_dekodera(contract):
+    kernel = '[wlb@32473 input="imklog" uid="" gid="" pid=""]'
+    line = (
+        f"<6>1 2026-10-30T10:29:51Z lab-test01 kernel - - {kernel}  "
+        "wlb-egress-deny IN= OUT=ens3 DST=172.66.147.243 PROTO=TCP DPT=443 UID=10000 GID=10001"
+    )
+    tally, *_ = run(contract, [result(line, ["wlb_ev_network.egress_deny"], {"uid": "10000", "gid": "10001"})])
+    assert tally.ok["network.egress_deny"] == 1
+    assert not tally.errors
+    tally, *_ = run(contract, [result(line, ["wlb_ev_network.egress_deny"], {"uid": "10000"})])
+    assert "brak pól wlb.gid" in tally.errors["network.egress_deny"][0]
+
+
 def test_podrobiony_wpis_musi_trafic_w_regule_podszycia(contract):
     forged = EXPORT.replace(ROOT, R1)
     tally, *_ = run(contract, [result(forged, ["wlb_spoof"], EXPORT_FIELDS)])

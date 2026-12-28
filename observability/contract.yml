@@ -250,11 +250,13 @@ events:
     wazuh_rule: 100122
 
   - name: network.egress_deny
-    description: Zablokowane połączenie wychodzące procesu badacza (nftables, obrona w głębi).
+    description: Zablokowane połączenie wychodzące procesu badacza (nftables flags skuid, obrona w głębi).
     regulamin: "§31.3"
     source: { kernel_log_prefix: "wlb-egress-deny ", file: ansible/roles/lab_config/files/wlb-firstboot }
     trusted: { input: imklog } # dziennik jądra — procesy użytkownika nie mają zapisu do /dev/kmsg
     format: kernel
+    # Jądro 6.8 (net/netfilter/nf_log_syslog.c:175,510-511,767-768) dopisuje "UID=%u GID=%u " przy NF_LOG_UID.
+    pattern: '\bUID=(?P<uid>\d+)\s+GID=(?P<gid>\d+)\b'
     acceptance: true
     wazuh_rule: 100123
 
@@ -293,6 +295,7 @@ audit:
     - { key: wlb_file_deletion, description: "Usunięcia/zmiany nazw plików przez użytkowników z sesją", regulamin: "§21", acceptance: false }
     - { key: wlb_perm_change, description: "Zmiany praw dostępu (DAC) przez użytkowników z sesją", regulamin: "§21", acceptance: false }
     - { key: wlb_mac_config, description: "Zmiany konfiguracji MAC (AppArmor)", regulamin: "§21", acceptance: true }
+    - { key: wlb_net_connect, description: "Połączenia IPv4/IPv6 badaczy (flaga wlb_audit_net_connect)", regulamin: "§21, §31.3", acceptance: false }
 
 # Dostarczanie do SIEM
 siem:

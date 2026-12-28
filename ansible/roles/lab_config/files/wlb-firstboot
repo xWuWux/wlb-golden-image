@@ -512,7 +512,7 @@ ${hub_rule}        jump monitoring_in
     }
 
     chain researcher_egress {
-${allow_rules}        limit rate 5/second log prefix "wlb-egress-deny " level info
+${allow_rules}        limit rate 5/second log prefix "wlb-egress-deny " level info flags skuid
         reject with icmpx type admin-prohibited
     }
 }

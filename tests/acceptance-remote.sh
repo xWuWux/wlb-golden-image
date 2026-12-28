@@ -408,6 +408,7 @@ echo "== 6b. Aktywne próby izolacji/eskalacji z konta badacza (#288, klasa 2, #
 # lub błąd DNS nie jest dowodem blokady; wymagamy korelacji z wpisem nft dla unikalnego celu/portu.
 
 w6b_probe() { as "$R1" python3 /tmp/wlb-net-probe.py "$@"; }
+R1_UID=$(id -u "jupyter-$R1")
 w6b_nft_log_has() {
   local pattern=$1
   for _ in $(seq 1 10); do
@@ -423,9 +424,9 @@ w6b_udp_dns_denied() {
     echo "sonda UDP DNS: rc=$rc (oczekiwano timeout/refused/error z wpisem nft)"
     return 1
   }
-  w6b_nft_log_has "wlb-egress-deny .*DST=1\.1\.1\.1 .*PROTO=UDP .*SPT=${sport} DPT=53" ||
+  w6b_nft_log_has "wlb-egress-deny .*DST=1\.1\.1\.1 .*PROTO=UDP .*SPT=${sport} DPT=53 .*UID=${R1_UID} GID=[0-9]+" ||
     {
-      echo "brak wpisu nft dla UDP SPT=${sport} DPT=53"
+      echo "brak wpisu nft z UID=${R1_UID} dla UDP SPT=${sport} DPT=53"
       return 1
     }
 }
@@ -436,25 +437,25 @@ w6b_tcp6_denied() {
     echo "sonda IPv6/TCP: rc=$rc"
     return 1
   }
-  w6b_nft_log_has 'wlb-egress-deny .*DST=2606:4700:4700::1111 .*PROTO=TCP .*DPT=80' ||
+  w6b_nft_log_has "wlb-egress-deny .*DST=2606:4700:4700::1111 .*PROTO=TCP .*DPT=80 .*UID=${R1_UID} GID=[0-9]+" ||
     {
-      echo "brak wpisu nft dla IPv6/TCP DPT=80"
+      echo "brak wpisu nft z UID=${R1_UID} dla IPv6/TCP DPT=80"
       return 1
     }
 }
 w6b_icmp_denied() {
   as "$R1" ping -c1 -W2 192.0.2.174 >/dev/null 2>&1 && return 1
-  w6b_nft_log_has 'wlb-egress-deny .*DST=192\.0\.2\.174 .*PROTO=ICMP' ||
+  w6b_nft_log_has "wlb-egress-deny .*DST=192\.0\.2\.174 .*PROTO=ICMP .*UID=${R1_UID} GID=[0-9]+" ||
     {
-      echo "brak wpisu nft dla ICMP DST=192.0.2.174"
+      echo "brak wpisu nft z UID=${R1_UID} dla ICMP DST=192.0.2.174"
       return 1
     }
 }
 w6b_icmp6_denied() {
   as "$R1" ping -6 -c1 -W2 2001:db8::1 >/dev/null 2>&1 && return 1
-  w6b_nft_log_has 'wlb-egress-deny .*DST=2001:db8::1' ||
+  w6b_nft_log_has "wlb-egress-deny .*DST=2001:db8::1 .*UID=${R1_UID} GID=[0-9]+" ||
     {
-      echo "brak wpisu nft dla ICMPv6 DST=2001:db8::1"
+      echo "brak wpisu nft z UID=${R1_UID} dla ICMPv6 DST=2001:db8::1"
       return 1
     }
 }
