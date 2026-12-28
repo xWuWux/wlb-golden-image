@@ -44,7 +44,7 @@ PR jest bezpieczny na lokalnym ext4, ale NFS/Ceph zmieniają semantykę `inotify
 `ci/requirements-unit.txt` pinuje wersje, ale **nie hashe**. „Niezgodna suma pobranego pakietu" to kontrola pip (pobrane bajty ≠ suma z indeksu PyPI): uszkodzone pobranie / popsute lustro / manipulacja. Przeszłego transientu nie przypiszemy po fakcie; **rozwiązaniem klasy problemu jest hash-pinning** — każda przyszła niezgodność staje się deterministycznym, audytowalnym sygnałem. Wdrożyć `--require-hashes` z `--hash=sha256:...` per pakiet (generowane pip-tools/hashin) dla wymagań CI.
 
 ### Granice (zaakceptowane jako znane; poza zakresem #147)
-Kopia eksportu: nie transakcja aplikacyjna (#33), nie WORM, nie weryfikuje anonimizacji; `fsync`/rename nie dowodzą odporności na utratę zasilania. **Format kolejki v1 (`sang256-inventory-v1`, pakiet payload+manifest) zamrażamy i tagujemy teraz**; maszyna stanów = `schema_version: 2`.
+Kopia eksportu: nie transakcja aplikacyjna (#33), nie WORM, nie weryfikuje anonimizacji; `fsync`/rename nie dowodzą odporności na utratę zasilania. **Format kolejki v1 (`sha256-inventory-v1`, pakiet payload+manifest) zamrażamy i tagujemy teraz**; maszyna stanów = `schema_version: 2`.
 
 ## Odstępstwo od specyfikacji
 
