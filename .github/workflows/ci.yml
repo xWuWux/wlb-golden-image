@@ -789,19 +789,27 @@ jobs:
       WLB_CLOUD_STACK: ${{ matrix.stack }}
       WLB_CLOUD_ENFORCE: "0" # stan Pulumi lokalny w build/cloud-6c (PULUMI_BACKEND_URL ustawia ci/cloud-6c.sh)
     steps:
+      # libvirt bootuje obraz z 5a: gdy etap 5 nie dał obrazu (pominięty po wcześniejszej porażce albo
+      # nieudany), stack libvirt nie ma czego uruchomić — informacja zamiast błędu pobierania artefaktu.
+      - name: Brak obrazu z etapu 5 — libvirt pominięty
+        if: matrix.stack == 'libvirt' && needs.integration.result != 'success'
+        run: echo "::notice title=6c libvirt::pominięty — brak obrazu z etapu 5 (integration=${{ needs.integration.result }})"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
         with:
           path: .tools
           key: tools-cloud-${{ runner.os }}-${{ hashFiles('ci/install-tools.sh') }}
       - run: ci/install-tools.sh cloud
+        if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: matrix.stack == 'libvirt'
+        if: matrix.stack == 'libvirt' && needs.integration.result == 'success'
         with:
           name: image-${{ github.run_id }}
           path: output
       - name: Dostęp do KVM i libvirt (tylko stack libvirt)
-        if: matrix.stack == 'libvirt'
+        if: matrix.stack == 'libvirt' && needs.integration.result == 'success'
         run: |
           ci/enable-kvm.sh
           sudo apt-get update -q
@@ -809,7 +817,8 @@ jobs:
           sudo virsh net-start default 2>/dev/null || true
           # runner nie jest w grupie libvirt w tej sesji — dostęp do gniazda tylko dla tego konta
           sudo setfacl -m "u:$USER:rw" /var/run/libvirt/libvirt-sock
-      - run: ci/guard.sh --name "6c. Wdrożenie w chmurze (${{ matrix.stack }})" --timeout 50m --memory auto -- ci/cloud-6c.sh
+      - if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
+        run: ci/guard.sh --name "6c. Wdrożenie w chmurze (${{ matrix.stack }})" --timeout 50m --memory auto -- ci/cloud-6c.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

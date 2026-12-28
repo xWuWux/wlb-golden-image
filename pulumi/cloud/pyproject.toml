@@ -13,3 +13,5 @@ dependencies = [
 
 [tool.uv]
 package = false
+# Karencja dla nowo wydanych wersji (jak cooldown 7 dni w .github/dependabot.yml): ochrona supply-chain.
+exclude-newer = "7 days"
