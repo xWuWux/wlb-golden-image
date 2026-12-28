@@ -264,3 +264,222 @@ def test_main_flagi_raportowe_zwracaja_0(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "[RAPORT --check-content]" in out
     assert "[RAPORT --check-status]" in out
+
+
+def test_iter_markdown_pomija_katalogi_techniczne(tmp_path):
+    root = _repo(
+        tmp_path,
+        {
+            "docs/d.md": "OK",
+            "docs/vendor/v.md": "`ci/nope.sh:1`",
+            "docs/node_modules/n.md": "`ci/nope.sh:2`",
+            "docs/.venv/x.md": "`ci/nope.sh:3`",
+        },
+    )
+    assert scan(root, "docs") == []
+    assert scan_content(root, "docs") == []
+    assert scan_status_contradictions(root, "docs") == []
+
+
+def test_pusta_linia_zakres_mieszany_i_plik_pusty(tmp_path):
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`ci/t.sh:2` `ci/t.sh:2-3` `ci/t.sh:3` `ci/t.sh:1-2` `ci/e.sh:1`"},
+        {"ci/t.sh": "L1\n   \n\nL4\n", "ci/e.sh": ""},
+    )
+    findings = scan(root, "docs")
+    assert [(f.citation.path, f.citation.bounds(), f.reason) for f in findings] == [
+        ("ci/t.sh", (2, 2), "pusta-linia"),
+        ("ci/t.sh", (2, 3), "pusta-linia"),
+        ("ci/t.sh", (3, 3), "pusta-linia"),
+        ("ci/e.sh", (1, 1), "linia-poza-zakresem"),
+    ]
+    assert findings[0].detail == "cytowana linia ci/t.sh:2 jest pusta"
+    assert findings[1].detail == "cytowana linia ci/t.sh:2-3 jest pusta"
+    assert "ma 0 linii" in findings[3].detail
+
+
+def test_sciezki_poza_repo_pomijane(tmp_path):
+    outer = tmp_path / "outside.sh"
+    outer.write_text(FIVE, encoding="utf-8")
+    root = _repo(tmp_path / "repo", {"docs/d.md": "`ci/link.sh:1` `../outside.sh:2`"})
+    (root / "ci").mkdir(parents=True, exist_ok=True)
+    (root / "ci/link.sh").symlink_to(outer)
+    findings = scan(root, "docs")
+    assert [f.reason for f in findings] == ["brak-pliku", "brak-pliku"]
+
+
+def test_citation_metadata_bounds_i_odwrocony_zakres():
+    (cit,) = find_citations("x `ci/t.sh:4-2` y", "docs/d.md")
+    assert (cit.doc, cit.doc_line, cit.path) == ("docs/d.md", 1, "ci/t.sh")
+    assert (cit.line_start, cit.line) == (2, 4)
+    assert cit.bounds() == (2, 4)
+    assert cit.doc_text == "x `ci/t.sh:4-2` y"
+    assert cit.doc_text[cit.match_start : cit.match_end] == "ci/t.sh:4-2"
+
+
+def test_root_docs_tylko_w_trybie_content():
+    assert find_citations("`README.md:2` `CHANGELOG.md:6`", "docs/d.md") == []
+    text = "`README.md:2` `docs/README.md:3` `xREADME.md:4` http://h/README.md:5 `CHANGELOG.md:6-7`"
+    cits = find_citations(text, "docs/d.md", include_root_docs=True)
+    assert {(c.path, c.line_start, c.line) for c in cits} == {
+        ("README.md", 2, 2),
+        ("docs/README.md", 3, 3),
+        ("CHANGELOG.md", 6, 7),
+    }
+
+
+def test_commonmark_plotki_tilde_dlugosc_i_info():
+    tilde = "~~~\n```\n`ci/nope.sh:1`\n~~~ extra\n`ci/nope.sh:2`\n~~~~\n`ci/t.sh:2`\n"
+    cits = find_citations(tilde, "docs/d.md")
+    assert [(c.path, c.line, c.doc_line) for c in cits] == [("ci/t.sh", 2, 7)]
+
+    longer = "````\n```\n`ci/nope.sh:3`\n````\n`ci/t.sh:3`\n"
+    cits = find_citations(longer, "docs/d.md")
+    assert [(c.path, c.line, c.doc_line) for c in cits] == [("ci/t.sh", 3, 5)]
+
+    # w CommonMark info płotka backtickowego nie może zawierać backticka -> linia nie otwiera bloku
+    not_fence = "```info` `ci/t.sh:1`\n`ci/t.sh:2`\n"
+    cits = find_citations(not_fence, "docs/d.md")
+    assert [(c.path, c.line, c.doc_line) for c in cits] == [("ci/t.sh", 1, 1), ("ci/t.sh", 2, 2)]
+
+    assert find_citations("   ```\n`ci/nope.sh:9`\n", "docs/d.md") == []
+
+
+def test_content_pomija_brak_pliku_i_poza_zakresem(tmp_path):
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`ci/nope.py:1` `ci/x.py:9` `README.md:9`"},
+        {"ci/x.py": "line\n", "README.md": "# H\n"},
+    )
+    assert scan_content(root, "docs") == []
+
+
+def test_content_fraza_w_zakresie_i_token_w_zakresie(tmp_path):
+    target = "def real_fn():\n    return   1\n"
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`ci/x.py:1-2` „return 1” oraz `real_fn` (`ci/x.py:1-2`)"},
+        {"ci/x.py": target},
+    )
+    assert scan_content(root, "docs") == []
+
+
+def test_tylko_naglowek_tilde_fence_zakres_i_plik_py(tmp_path):
+    target = "# Nagłówek\n\n~~~\n# komentarz\n~~~\n"
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`docs/t.md:1` `docs/t.md:1-2` `docs/t.md:4` `ci/x.py:1`"},
+        {"docs/t.md": target, "ci/x.py": "# komentarz\n"},
+    )
+    findings = scan_content(root, "docs")
+    assert [(f.reason, f.citation.path, f.citation.line) for f in findings] == [("tylko-naglowek", "docs/t.md", 1)]
+
+
+def test_parse_diff_shifts_wiele_przypadkow():
+    diff = (
+        "@@ -1,0 +2,1 @@\n+x\n"
+        "+++ b/a.py\n"
+        "@@ -10 +10 @@\n-a\n+b\n"
+        "@@ -20,0 +21,2 @@\n+x\n+y\n"
+        "@@ -5,0 +6,1 @@\n+z\n"
+        "+++ b/b.py\n"
+        "@@ -5,3 +4,0 @@\n-a\n-b\n-c\n"
+        "@@ zly naglowek @@\n"
+        "+++ b/c.py\n"
+    )
+    assert parse_diff_shifts(diff) == {"a.py": 6, "b.py": 4}
+
+
+def test_find_drifted_citations_granica_bez_zmian_i_root_docs(tmp_path):
+    import shutil
+    import subprocess
+
+    git_bin = shutil.which("git") or "/usr/bin/git"
+
+    def _git(*args: str) -> None:
+        subprocess.run([git_bin, "-C", str(tmp_path), *args], check=True)  # noqa: S603  # nosec B603
+
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`ci/x.py:2` `ci/x.py:3` `ci/nope.py:9` `README.md:2`"},
+        {"ci/x.py": "a\nb\nc\n", "README.md": "# T\nx\n"},
+    )
+    _git("init", "-q")
+    _git("config", "user.email", "t@example.com")
+    _git("config", "user.name", "t")
+    _git("add", ".")
+    _git("commit", "-qm", "init")
+
+    (tmp_path / "ci/x.py").write_text("a\nb\nNEW\nc\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# NEW\n# T\nx\n", encoding="utf-8")
+    _git("add", ".")
+    _git("commit", "-qm", "shift")
+
+    assert find_drifted_citations(root, "docs", "HEAD") == []
+    drift = find_drifted_citations(root, "docs", "HEAD~1")
+    assert [(f.citation.path, f.citation.line, f.reason) for f in drift] == [
+        ("ci/x.py", 3, "mozliwy-dryf"),
+        ("README.md", 2, "mozliwy-dryf"),
+    ]
+
+
+def test_scan_status_contradictions_sekcje_limit_i_pierwsze_piec(tmp_path):
+    late = "x\n" * 25 + "STATUS: OPERACYJNY\n\n- [ ] todo\n"
+    other = "# RB\n\nSTATUS: OPERACYJNY\n\n## Opis\n\n- [ ] nie checklista\n"
+    after = "# RB\n\nSTATUS: OPERACYJNY\n\n## 0. Checklista\n\n- [x] ok\n\n## 1. Opis\n\n- [ ] poza\n"
+    allowed = "# RB\n\nstatus: zatwierdzony\n\n## 0. Wstęp\n\n" + "".join(f"- [ ] punkt {i}\n" for i in range(1, 7))
+    root = _repo(
+        tmp_path,
+        {
+            "docs/late.md": late,
+            "docs/other.md": other,
+            "docs/after.md": after,
+            "docs/allowed.md": allowed,
+        },
+    )
+    findings = scan_status_contradictions(root, "docs")
+    assert len(findings) == 1
+    f = findings[0]
+    assert f.citation.doc == "docs/allowed.md"
+    assert f.citation.doc_line == 3
+    assert f.citation.path == "docs/allowed.md"
+    assert f.citation.line == 7
+    assert f.reason == "status-vs-checklist"
+    assert "w :3" in f.detail
+    assert "7, 8, 9, 10, 11" in f.detail
+    assert "12" not in f.detail
+
+
+def test_main_diff_base_raport_i_blad_ref(tmp_path, capsys):
+    import shutil
+    import subprocess
+
+    git_bin = shutil.which("git") or "/usr/bin/git"
+
+    def _git(*args: str) -> None:
+        subprocess.run([git_bin, "-C", str(tmp_path), *args], check=True)  # noqa: S603  # nosec B603
+
+    root = _repo(tmp_path, {"docs/d.md": "`ci/x.py:2`"}, {"ci/x.py": "a\nb\n"})
+    _git("init", "-q")
+    _git("config", "user.email", "t@example.com")
+    _git("config", "user.name", "t")
+    _git("add", ".")
+    _git("commit", "-qm", "init")
+
+    (tmp_path / "ci/x.py").write_text("NEW\na\nb\n", encoding="utf-8")
+    _git("add", ".")
+    _git("commit", "-qm", "shift")
+
+    assert main(["--root", str(root), "--scope", "docs", "--diff-base", "HEAD~1", "--gate"]) == 0
+    out = capsys.readouterr().out
+    assert "[RAPORT --diff-base HEAD~1]" in out
+    assert "mozliwy-dryf" in out
+
+    assert main(["--root", str(root), "--scope", "docs", "--diff-base", "brak-ref"]) == 2
+    err = capsys.readouterr().err
+    assert "BŁĄD: błąd konfiguracji lub parsera:" in err
+
+
+def test_main_nieznany_argument_zwraca_2():
+    assert main(["--nie-ma-takiego-flag"]) == 2
