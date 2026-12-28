@@ -80,7 +80,7 @@ _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,(?P<old_n>\d+))? \+(?P<new_s>\d+)(?:,(?P<new_n>\d+))? @@")
 _STATUS_HEADER_RE = re.compile(r"\bSTATUS\s*:\s*.*\b(?:OPERACYJNY|ZATWIERDZONY)\b", re.IGNORECASE)
 _CHECKLIST_HEADING_RE = re.compile(r"^##\s+(?:0\.\s+|.*(?:checklist|warunk|gotowo))", re.IGNORECASE)
-_UNCHECKED_RE = re.compile(r"^\s*-\s+\[\s\]\s+")
+_UNCHECKED_RE = re.compile(r"^\s*-\s+\[\s\](?:\s|$)")
 
 
 @dataclass(frozen=True)
@@ -89,13 +89,13 @@ class Citation:
     doc_line: int  # numer linii w dokumencie, gdzie jest cytat
     path: str  # cytowana ścieżka
     line: int  # cytowany numer linii (większy koniec zakresu)
-    line_start: int = 0  # mniejszy koniec zakresu (0 -> użyj `line`)
+    line_start: int | None = None  # mniejszy koniec zakresu (None -> użyj `line`)
     doc_text: str = ""  # surowa linia z dokumentu (dla kontroli treści)
     match_start: int = 0
     match_end: int = 0
 
     def bounds(self) -> tuple[int, int]:
-        start = self.line_start or self.line
+        start = self.line if self.line_start is None else self.line_start
         return (min(start, self.line), max(start, self.line))
 
 
@@ -302,6 +302,9 @@ def parse_diff_shifts(diff_text: str) -> dict[str, int]:
     for raw in diff_text.splitlines():
         if raw.startswith("+++ b/"):
             current_file = raw[6:].strip()
+            continue
+        if raw.startswith("+++ "):
+            current_file = None
             continue
         if current_file is None or not raw.startswith("@@ "):
             continue

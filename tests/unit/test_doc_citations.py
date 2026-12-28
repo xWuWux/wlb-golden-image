@@ -483,3 +483,19 @@ def test_main_diff_base_raport_i_blad_ref(tmp_path, capsys):
 
 def test_main_nieznany_argument_zwraca_2():
     assert main(["--nie-ma-takiego-flag"]) == 2
+
+
+def test_regresje_z_review_opencode(tmp_path):
+    # (1) :0-N nie gubi 0 w bounds() -> nadal wyłapywane jako linia-poza-zakresem
+    (cit,) = find_citations("`ci/t.sh:0-3`", "docs/d.md")
+    assert cit.bounds() == (0, 3)
+    root = _repo(tmp_path, {"docs/d.md": "`ci/t.sh:0-3`"}, {"ci/t.sh": FIVE})
+    assert [f.reason for f in scan(root, "docs")] == ["linia-poza-zakresem"]
+
+    # (2) +++ /dev/null resetuje current_file w parse_diff_shifts()
+    diff = "+++ b/a.py\n@@ -10,0 +11,1 @@\n+x\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n"
+    assert parse_diff_shifts(diff) == {"a.py": 11}
+
+    # (3) gołe '- [ ]' bez tekstu po ']' jest wykrywane w scan_status_contradictions
+    root_s = _repo(tmp_path / "s", {"docs/runbooks/r.md": "# R\n\nSTATUS: OPERACYJNY\n\n- [ ]\n"})
+    assert [f.reason for f in scan_status_contradictions(root_s, "docs")] == ["status-vs-checklist"]
