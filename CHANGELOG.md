@@ -14,6 +14,13 @@ pierwszym Laboratorium na klastrze).
 
 ## Niewydane
 
+- **Etap 6c: warstwa wdrożeniowa w chmurze — Pulumi (#497, IMG-019).** Nowy niebramkujący etap
+  (`WLB_CLOUD_ENFORCE=0`) w GitHub Actions, macierz stacków z `ci/changes.sh` (`cloud_stacks`):
+  `aws-emu` — konfiguracja AWS na emulatorze moto (bez bootu, $0, bez sekretów) i `libvirt` — realny
+  boot obrazu z etapu 5a na KVM z kontraktem `lab.env` → `wlb-firstboot`. Teardown zawsze, odmowa
+  stacków `*prod*`, artefakt bez kluczy. Wyzwalanie: etykieta `cloud-test`, `workflow_dispatch`,
+  nocny build; zmiana warstwy 6c na PR — `aws-emu`. GitLab CI: jeszcze nie (parytet: niezaimplementowany).
+
 - **Anty-halucynacja: walidator cytatów `plik:linia` w dokumentacji (#394).** Nowy
   `ci/doc_citations.py` sprawdza, że cytaty `ścieżka:LINIA` (i zakresy `:A-B`) w Markdown
   wskazują istniejący plik oraz linię w jego zakresie. URL-e, wersje obrazów, porty, SCP

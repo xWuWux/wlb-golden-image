@@ -159,6 +159,17 @@ PARITY_JOBS: tuple[JobSpec, ...] = (
         "WP10 / #15 (docelowo Proxmox)",
     ),
     JobSpec(
+        "cloud",
+        "ci.yml",
+        "6c. Wdrożenie w chmurze",  # prefiks nazwy joba-macierzy (jak "5. Integracja")
+        "cloud",
+        False,
+        False,
+        False,
+        False,
+        "#497: report-only, macierz stacków aws-emu/libvirt; GitLab do wdrożenia (decyzja 2026-12-28)",
+    ),
+    JobSpec(
         "ready",
         "ci.yml",
         "Gotowe do code review",
@@ -215,6 +226,7 @@ GL_OBSERVABILITY_SPLITS: dict[str, tuple[str, str]] = {
 }
 STAGE5_SKIPPED_JOB = "etap-5-pominiety"
 MATRIX_PREFIX_GH = re.compile(r"^5\.\s*Integracja\s*\(([^)]+)\)$")
+CLOUD_MATRIX_GH = re.compile(r"^6c\.\s*Wdrożenie w chmurze\s*\(Pulumi,\s*([^)]+)\)$")
 MATRIX_SUFFIX_GL = re.compile(r"^([a-z0-9-]+)(?::\s*\[([^\]]+)\]|:\s*([a-z0-9_-]+)|\s+\(([^)]+)\))$")
 RUNBOOK_PIPELINE_RE = re.compile(r"^##\s+2\.\s+[^\n]*?#(\d+)\b(?:[^\n]*?\bref=([^\s),]+))?", re.MULTILINE)
 
@@ -370,6 +382,11 @@ def normalize_github_job_name(raw_name: str) -> tuple[str | None, str | None]:
     if match:
         flavor = match.group(1).strip()
         return "integration", None if "${{" in flavor else flavor
+    # 6c (#497): macierz stacków — „6c. Wdrożenie w chmurze (Pulumi, aws-emu)" → ("cloud", "aws-emu")
+    match = CLOUD_MATRIX_GH.match(raw_name.strip())
+    if match:
+        stack = match.group(1).strip()
+        return "cloud", None if "${{" in stack else stack
     return None, None
 
 

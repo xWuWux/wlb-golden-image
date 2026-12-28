@@ -29,6 +29,7 @@ stages.extend([
     ("integration", "5. Integracja i migracja", image),
     ("perf", "6a. Benchmarki (opcjonalne)", False),
     ("ephemeral", "6b. Wdrożenie tymczasowe (opcjonalne)", False),
+    ("cloud", "6c. Wdrożenie w chmurze (opcjonalne)", False),
 ])
 rows, ok = [], True
 for job, label, required in stages:

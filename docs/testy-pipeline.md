@@ -90,6 +90,8 @@ flowchart TD
     integ == "if: ephemeral==true<br/>&amp; OPENSTACK" ==> eph["<b>6b. Wdrożenie tymczasowe</b><br/>OpenStack"]
     lint --> perf
     lint --> eph
+    lint == "if: cloud_stacks != []<br/>(aws-emu bez obrazu)" ==> cloud["<b>6c. Wdrożenie w chmurze</b><br/>Pulumi: aws-emu / libvirt (report-only)"]
+    integ -. "libvirt: obraz z 5a" .-> cloud
 
     mut --> ready
     formal4d --> ready

@@ -9,7 +9,7 @@ CHANGES="$REPO_ROOT/ci/changes.sh"
 # Izolacja: zmienne IN_* (workflow_dispatch) wyciekają z pipeline'u do procesu bats
 # (np. globalne IN_PERF=true przy ręcznym „Run pipeline" na GitLabie), co zmieniałoby wynik
 # ci/changes.sh. Każdy test ustala wejścia jawnie, więc czyścimy je przed każdym testem.
-setup() { unset IN_PERF IN_EPHEMERAL; }
+setup() { unset IN_PERF IN_EPHEMERAL IN_CLOUD; }
 
 # has_line WZORZEC — czy wyjście skryptu zawiera dokładnie taką linię klucz=wartość
 has_line() { echo "$output" | grep -qxF "$1"; } # -F: linia klucz=wartość jest literałem (JSON z [ ] nie jest regexem)
@@ -46,6 +46,7 @@ repo_with_base() {
   has_line "perf=false"
   has_line "ephemeral=false"
   has_line "flavors=[]" # brak etapu 5 -> pusta macierz flavorów (#317/P1-5)
+  has_line "cloud_stacks=[]" # 6c tylko na żądanie lub przy zmianie warstwy 6c (#497)
 }
 
 @test "PR ze zmianą poza siecią, bez etykiety: bez etapu 5 (#86)" {
@@ -388,4 +389,48 @@ repo_with_base() {
   run env EVENT=pull_request LABELS='[]' bash "$BATS_TEST_TMPDIR/changes-noformal.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q "formal-paths.txt"
+}
+
+# --- Etap 6c (#497): macierz stacków Pulumi, report-only ---
+
+@test "6c: zmiana warstwy Pulumi na PR — tylko aws-emu, bez obrazu (#497)" {
+  repo_with_base pulumi/cloud/__main__.py
+  run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "image=false"
+  has_line 'cloud_stacks=["aws-emu"]'
+}
+
+@test "6c: zmiana ci/cloud_stack.py lub ci/cloud-6c.sh na PR — aws-emu (#497)" {
+  repo_with_base ci/cloud_stack.py ci/cloud-6c.sh
+  run env EVENT=pull_request LABELS='[]' bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line 'cloud_stacks=["aws-emu"]'
+}
+
+@test "6c: etykieta cloud-test — obraz z etapu 5 i oba stacki (#497)" {
+  repo_with_base docs/x.md
+  run env EVENT=pull_request LABELS='["cloud-test"]' bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "image=true"
+  has_line 'cloud_stacks=["aws-emu", "libvirt"]'
+}
+
+@test "6c: workflow_dispatch z IN_CLOUD=true — oba stacki; bez wejścia — brak (#497)" {
+  run env EVENT=workflow_dispatch IN_CLOUD=true BASE= bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line 'cloud_stacks=["aws-emu", "libvirt"]'
+  run env EVENT=workflow_dispatch BASE= bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "cloud_stacks=[]"
+}
+
+@test "6c: nocny pełny build — oba stacki; push do main — brak (#497)" {
+  run env EVENT=schedule SCHEDULE="0 3 * * 2" bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line 'cloud_stacks=["aws-emu", "libvirt"]'
+  repo_with_base ansible/roles/base/tasks/main.yml
+  run env EVENT=push bash "$CHANGES"
+  [ "$status" -eq 0 ]
+  has_line "cloud_stacks=[]"
 }

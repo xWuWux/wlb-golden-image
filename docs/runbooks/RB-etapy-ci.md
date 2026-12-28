@@ -155,6 +155,19 @@ Deterministyczny walidator offline (bez sieci i LLM, ci/symbol_refs.py:10) uruch
 - **W repo:** pozostaje wariant OpenStack (`ci/ephemeral-openstack.sh` i job GitHub Actions), ale
   jest nieużywany w GUMed.
 
+## 6c. Wdrożenie w chmurze (Pulumi) — `ci/cloud-6c.sh` (report-only, #497)
+- **Co robi:** warstwa IaC Pulumi (`pulumi/cloud/`) w macierzy stacków `cloud_stacks` z `ci/changes.sh`:
+  `aws-emu` — konfiguracja AWS na emulatorze moto (VPC, SG z `lab.env`, AMI, instancja z `user_data`), **bez bootu**;
+  `libvirt` — realny boot obrazu z 5a na KVM (cloud-init → `lab.env` → `wlb-firstboot`, gotowość `firstboot.done`).
+  Decyzja i uzasadnienie: [IMG-019](../adr/IMG-019-warstwa-wdrozeniowa-pulumi-6c.md).
+- **Kiedy:** etykieta `cloud-test`, `workflow_dispatch` (`cloud`) i nocny build — oba stacki; zmiana samej warstwy 6c
+  na PR (`pulumi/cloud/`, `ci/cloud-6c.sh`, `ci/cloud_stack.py`, jego test) — tylko `aws-emu`.
+- **Co sprawdza:** `WLB_CLOUD_ENFORCE=0` → niezaliczony test to ostrzeżenie (rc 0); błąd konfiguracji (rc 2) blokuje
+  „Gotowe do code review”. Teardown (`pulumi destroy`) zawsze, także po błędzie; stack `*prod*` odrzucany.
+- **Czego wymaga:** `ci/install-tools.sh cloud` (Pulumi CLI + `uv`, przypięte sumami); `aws-emu` — docker;
+  `libvirt` — `/dev/kvm`, libvirt (`virsh`, `virt-install`), `cloud-localds`, artefakt obrazu z 5a; limit 60 min.
+- **Artefakt:** `cloud-6c-<stack>` — tylko logi i `outputs.json` (katalog roboczy ma klucze i `user-data`).
+
 ## Gotowe do code review — `ci/ready.sh`
 - **Co robi:** końcowa bramka agregująca wyniki jobów (wymagany status check dla main).
 - **Co sprawdza:** etapy 1–4b (z 3.5) muszą przejść zawsze; 3r — gdy etap 3 wykonał skan; 5 — gdy zmiana dotyczy obrazu (`image=true`); 6 — gdy uruchomiony. Wejście: `NEEDS` (JSON wyników), `GITHUB_BASE_REF`.
@@ -193,6 +206,7 @@ Stan `.gitlab-ci.yml` po #488 (zweryfikowany 2026-12-15): parent stages
 | Release (tag) | `release` w child, stage `release`; tylko tag `vX.Y.Z`; `needs:[integration:general]` z artefaktami; `ci/release.sh` + `ci/gitlab_release.sh`; `WLB_RELEASE_UPLOAD_QCOW2=0` (qcow2 nie publikowany); `timeout:240m`; protected tag `v*` | **jest** (#481); pierwszy tag/release E2E pending; **ryzyko:** projekt 62 ma `build_timeout=3600` (60 min), więc 240m może zostać przerwane, jeśli Konrad nie podniesie limitu |
 | powiadom-infrastrukture | trigger `ip_cmc/infrastructure` (project 3) po push na main; `needs:[changes,etap-5]`; tylko `image=true`; token grupy `IPCMC_INFRA_TRIGGER_TOKEN`; `.gitlab-ci.yml:394-416` | jest |
 | 6b Proxmox | wdrożenie tymczasowe na Proxmoxie (WP10, P4); GUMed nie ma OpenStacka — bez `OPENSTACK_*`/`OS_*` | **poza sprintem** |
+| 6c Pulumi | brak (decyzja 2026-12-28): joby KVM na tanuki to kontener bez dockera i libvirtd; w `ci/dual_run_parity.py` oznaczony jako niezaimplementowany | **tylko GitHub** (IMG-019) |
 | Retry (GitLab) | natywne `retry:` w `default:` (parent `.gitlab-ci.yml`) i child (`build-base`/`integration:*`/`wazuh-siem:*`) + cykliczny job `retry-scan` (`WLB_RETRY_SCAN=1`, `ci/ci_failures.py scan --token-env GITLAB_RETRY_TOKEN`) | **jest** (wymaga harmonogramu `WLB_RETRY_SCAN=1` po stronie instancji) |
 | Gotowe do review | **brak odpowiednika `needs(results)`** — zastępuje go status całego pipeline'u | redesign (#428/#436) |
 

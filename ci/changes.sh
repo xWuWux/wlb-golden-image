@@ -3,8 +3,8 @@
 # (GitHub Actions / GitLab dotenv); format wyjścia jest neutralny platformowo.
 #   EVENT    pull_request | merge_group | push | workflow_dispatch | schedule
 #   BASE     baza do porównania zmian: PR → base.sha gałęzi docelowej; push → event.before (poprzedni main)
-#   LABELS   JSON z etykietami PR, np. ["perf","deploy-test","run-integration"]
-#   IN_PERF, IN_EPHEMERAL   wejścia workflow_dispatch (true/false)
+#   LABELS   JSON z etykietami PR, np. ["perf","deploy-test","cloud-test","run-integration"]
+#   IN_PERF, IN_EPHEMERAL, IN_CLOUD   wejścia workflow_dispatch (true/false)
 #   SCHEDULE wyrażenie cron, które wyzwoliło przebieg (github.event.schedule)
 #
 # Oszczędność minut CI (#86): ETAP 5 (budowa obrazu na KVM, ~22 min) NIE uruchamia się domyślnie na
@@ -23,6 +23,7 @@ BASE=${BASE:-}
 # ustaw tutaj dokładnie ten sam cron, który jest w on.schedule w ci.yml (github.event.schedule zwraca napis crona).
 NIGHTLY_CRON="0 3 * * 2"            # wt. nocny pełny build; musi dokładnie zgadzać się ze schedule w ci.yml
 INTEGRATION_LABEL="run-integration" # etykieta PR wymuszająca etap 5 na żądanie
+CLOUD_LABEL="cloud-test"            # etykieta PR: etap 6c w obu stackach (libvirt potrzebuje obrazu z 5)
 
 # Pliki czysto tekstowe pakowane do obrazu, bez wpływu na jego DZIAŁANIE: strona pomocy Launchera i inne
 # .md pod launcher/ (#84/#79). Zmiana samej treści nie wymaga budowy obrazu na KVM (etap 5) — treść tych
@@ -106,6 +107,16 @@ pediatria_change() {
 # wprowadza, nie zadziałałaby na PR dotykającym właśnie tych plików. ZAKRES wąski i świadomy: tylko pliki
 # aparatury. Zmiany ZAWARTOŚCI obrazu (packer/base/desktop/tljh) celowo NIE wyzwalają 6a na PR — pokrywa je
 # build nocny; szersze bramkowanie przepaliłoby budżet minut (#86). Wymusza image=true (6a mierzy obraz 5a).
+# #497: zmiana samej warstwy 6c (program Pulumi, skrypt etapu, kontrakt stacka i jego test) uruchamia
+# na PR tani stack aws-emu (emulator API, BEZ obrazu i BEZ KVM). Realny boot (libvirt) — tylko gdy jest
+# obraz z etapu 5 (etykieta cloud-test / run-integration, workflow_dispatch, nocny build).
+cloud_change() {
+  local changed
+  [[ -n $1 ]] || return 1
+  changed=$(git diff --name-only "$1" HEAD) || return 1
+  grep -qE '^(pulumi/cloud/|ci/cloud-6c\.sh$|ci/cloud_stack\.py$|tests/unit/test_cloud_stack\.py$)' <<<"$changed"
+}
+
 perf_change() {
   local changed
   [[ -n $1 ]] || return 0
@@ -118,7 +129,7 @@ image=false
 case $EVENT in
   pull_request | merge_group)
     # Sieć/utwardzenie (#63/#16) oraz limity śluzy (#149) zawsze; pozostałe zmiany na etykietę (#86).
-    if network_change "$BASE" || storage_change || perf_change "$BASE" || has_label "$INTEGRATION_LABEL" || has_label perf || has_label deploy-test; then
+    if network_change "$BASE" || storage_change || perf_change "$BASE" || has_label "$INTEGRATION_LABEL" || has_label perf || has_label deploy-test || has_label "$CLOUD_LABEL"; then
       image=true
     fi
     ;;
@@ -230,6 +241,22 @@ ephemeral=false
 # etap 6 potrzebuje obrazu z etapu 5
 [[ $image == true ]] || perf=false ephemeral=false
 
+# Etap 6c (#497, report-only): macierz stacków jak flavors (JSON). aws-emu nie potrzebuje obrazu; libvirt —
+# tak (boot qcow2 z 5a). Na żądanie (etykieta/workflow_dispatch) i w nocnym buildzie oba; zmiana kodu 6c
+# na PR — co najmniej aws-emu.
+cloud_aws=false cloud_libvirt=false
+if has_label "$CLOUD_LABEL" || [[ ${IN_CLOUD:-false} == true ]] || [[ $EVENT == schedule && $SCHEDULE == "$NIGHTLY_CRON" ]]; then
+  cloud_aws=true
+  [[ $image == true ]] && cloud_libvirt=true
+fi
+[[ $EVENT == pull_request || $EVENT == merge_group ]] && cloud_change "$BASE" && cloud_aws=true
+cloud_stacks="[]"
+if [[ $cloud_aws == true && $cloud_libvirt == true ]]; then
+  cloud_stacks='["aws-emu", "libvirt"]'
+elif [[ $cloud_aws == true ]]; then
+  cloud_stacks='["aws-emu"]'
+fi
+
 # 4d checks release and export decision contracts. A failed diff requires the proof.
 # Lista ścieżek 4d: ci/formal-paths.txt — WSPÓLNE źródło z formal-logic.rules:changes w
 # .gitlab-ci.yml (kontrakt sprawdza tests/unit/test_gitlab_ci_contract.py). Brak pliku = fail-closed.
@@ -254,3 +281,4 @@ echo "pediatria=$pediatria"
 echo "flavors=$flavors_json"
 echo "perf=$perf"
 echo "ephemeral=$ephemeral"
+echo "cloud_stacks=$cloud_stacks"

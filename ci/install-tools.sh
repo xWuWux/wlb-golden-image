@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Instaluje przypięte wersje narzędzi CI do $TOOLS_DIR (domyślnie .tools/) — bez sudo.
 #
-#   ci/install-tools.sh [lint] [unit] [security] [e2e]   # bez argumentów: wszystko poza e2e
+#   ci/install-tools.sh [lint] [unit] [security] [e2e] [flaky] [cloud]   # bez argumentów: lint unit security
 #
 # kcov (pokrycie testów powłoki) instaluje osobno CI (apt) — lokalnie: sudo apt install kcov.
 set -euo pipefail
@@ -21,6 +21,12 @@ ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3
 BATS_VERSION=1.13.0
 PACKER_VERSION=1.16.1
 PACKER_SHA256=af38a9e93e4ed1b9ca68206ae969c64c300c82a3dde46a780dfa629f0867f651
+# Etap 6c (#497): CLI Pulumi w wersji SDK z pulumi/cloud/pyproject.toml oraz uv (środowisko programu
+# Pulumi z pulumi/cloud/uv.lock). Sumy z oficjalnych plików checksum wydań, zweryfikowane lokalnie.
+PULUMI_VERSION=3.282.0
+PULUMI_SHA256=6168fab330f12ffc33db930d171a83f85059d959ad20c9931a4d14755c4f3f3b
+UV_VERSION=0.13.7
+UV_SHA256=c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83
 
 mkdir -p "$TOOLS_DIR/bin"
 TMP=$(mktemp -d)
@@ -147,13 +153,30 @@ install_flaky() {
   venv venv-flaky ci/requirements-flaky.txt
 }
 
+install_cloud() {
+  # Etap 6c (#497, report-only): pulumi + wtyczki językowe w .tools/pulumi, linki w .tools/bin (PATH z common.sh).
+  if [[ ! -x $TOOLS_DIR/pulumi/pulumi ]]; then
+    download "https://github.com/pulumi/pulumi/releases/download/v$PULUMI_VERSION/pulumi-v$PULUMI_VERSION-linux-x64.tar.gz" \
+      "$PULUMI_SHA256" "$TMP/pulumi.tar.gz"
+    tar -xzf "$TMP/pulumi.tar.gz" -C "$TOOLS_DIR"
+  fi
+  local bin
+  for bin in "$TOOLS_DIR"/pulumi/*; do ln -sf "$bin" "$TOOLS_DIR/bin/${bin##*/}"; done
+  if [[ ! -x $TOOLS_DIR/bin/uv ]]; then
+    download "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz" \
+      "$UV_SHA256" "$TMP/uv.tar.gz"
+    tar -xzf "$TMP/uv.tar.gz" -C "$TMP"
+    install -m 0755 "$TMP/uv-x86_64-unknown-linux-gnu/uv" "$TOOLS_DIR/bin/uv"
+  fi
+}
+
 groups=("$@")
 ((${#groups[@]})) || groups=(lint unit security)
 for g in "${groups[@]}"; do
   case $g in
-    lint | unit | security | e2e | flaky) "install_$g" ;;
+    lint | unit | security | e2e | flaky | cloud) "install_$g" ;;
     *)
-      echo "Nieznana grupa: $g (lint | unit | security | e2e | flaky)"
+      echo "Nieznana grupa: $g (lint | unit | security | e2e | flaky | cloud)"
       exit 2
       ;;
   esac

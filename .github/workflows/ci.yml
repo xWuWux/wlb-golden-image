@@ -47,6 +47,10 @@ on:
         description: "Stage 6b: wdrożenie tymczasowe na OpenStack"
         type: boolean
         default: false
+      cloud:
+        description: "Stage 6c: warstwa Pulumi (aws-emu na moto + realny boot libvirt), report-only"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -90,6 +94,7 @@ jobs:
       flavors: ${{ steps.changes.outputs.flavors }}
       perf: ${{ steps.changes.outputs.perf }}
       ephemeral: ${{ steps.changes.outputs.ephemeral }}
+      cloud_stacks: ${{ steps.changes.outputs.cloud_stacks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,6 +116,7 @@ jobs:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           IN_PERF: ${{ inputs.perf }}
           IN_EPHEMERAL: ${{ inputs.ephemeral }}
+          IN_CLOUD: ${{ inputs.cloud }}
           SCHEDULE: ${{ github.event.schedule }}
         run: ci/changes.sh | tee -a "$GITHUB_OUTPUT"
 
@@ -764,9 +770,59 @@ jobs:
           printf '%s\n' "$CLOUDS_YAML" > ~/.config/openstack/clouds.yaml
       - run: ci/guard.sh --name "6b. Wdrożenie tymczasowe" --timeout 80m --memory auto -- ci/ephemeral-openstack.sh
 
+  cloud:
+    name: "6c. Wdrożenie w chmurze (Pulumi, ${{ matrix.stack }})"
+    # #497, report-only (WLB_CLOUD_ENFORCE=0): niezaliczony test = ostrzeżenie, rc 0; błąd konfiguracji = rc 2.
+    # aws-emu nie potrzebuje obrazu (emulator API moto); libvirt bootuje obraz z 5a — wtedy integration musi
+    # być sukcesem. Teardown (pulumi destroy) robi trap w ci/cloud-6c.sh, także po błędzie.
+    needs: [lint, integration]
+    if: >-
+      !cancelled() && needs.lint.outputs.cloud_stacks != '[]' && needs.lint.outputs.cloud_stacks != '' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ fromJSON(needs.lint.outputs.cloud_stacks) }}
+    env:
+      WLB_CLOUD_STACK: ${{ matrix.stack }}
+      WLB_CLOUD_ENFORCE: "0" # stan Pulumi lokalny w build/cloud-6c (PULUMI_BACKEND_URL ustawia ci/cloud-6c.sh)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: tools-cloud-${{ runner.os }}-${{ hashFiles('ci/install-tools.sh') }}
+      - run: ci/install-tools.sh cloud
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.stack == 'libvirt'
+        with:
+          name: image-${{ github.run_id }}
+          path: output
+      - name: Dostęp do KVM i libvirt (tylko stack libvirt)
+        if: matrix.stack == 'libvirt'
+        run: |
+          ci/enable-kvm.sh
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libvirt-daemon-system libvirt-clients virtinst qemu-system-x86 qemu-utils cloud-image-utils
+          sudo virsh net-start default 2>/dev/null || true
+          # runner nie jest w grupie libvirt w tej sesji — dostęp do gniazda tylko dla tego konta
+          sudo setfacl -m "u:$USER:rw" /var/run/libvirt/libvirt-sock
+      - run: ci/guard.sh --name "6c. Wdrożenie w chmurze (${{ matrix.stack }})" --timeout 50m --memory auto -- ci/cloud-6c.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cloud-6c-${{ matrix.stack }}
+          # tylko logi i wyjścia stacka — katalog roboczy ma klucze (SSH, testowe PKI) i user-data
+          path: |
+            build/cloud-6c/*/*.log
+            build/cloud-6c/*/outputs.json
+          if-no-files-found: ignore
+
   ready:
     name: "Gotowe do code review"
-    needs: [lint, build-check, security, security-report, observability, unit, mutation, formal-logic, build-base, integration, perf, ephemeral]
+    needs: [lint, build-check, security, security-report, observability, unit, mutation, formal-logic, build-base, integration, perf, ephemeral, cloud]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

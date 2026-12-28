@@ -23,6 +23,11 @@ class RequiredCheckTests(unittest.TestCase):
             ("mutation skipped", False, "mutation", "skipped", 1),
             ("benchmark failed", False, "perf", "failure", 1),
             ("openstack cancelled", False, "ephemeral", "cancelled", 1),
+            # 6c (#497): report-only — pominięty/sukces nie blokuje; porażka (rc 2 = błąd konfiguracji) blokuje
+            ("cloud skipped", False, "cloud", "skipped", 0),
+            ("cloud success", False, "cloud", "success", 0),
+            ("cloud failed", False, "cloud", "failure", 1),
+            ("cloud missing", False, "cloud", None, 0),
             ("mutation failed", False, "mutation", "failure", 1),
             ("mutation skipped", False, "mutation", "skipped", 1),
         )
@@ -72,7 +77,7 @@ class RequiredCheckTests(unittest.TestCase):
         needs["lint"]["outputs"] = {"image": str(image).lower()}
         if formal is not None:
             needs["lint"]["outputs"]["formal"] = formal
-        needs.update({key: {"result": "skipped"} for key in ("integration", "perf", "ephemeral")})
+        needs.update({key: {"result": "skipped"} for key in ("integration", "perf", "ephemeral", "cloud")})
         for job, result in overrides.items():
             if result is None:
                 del needs[job]

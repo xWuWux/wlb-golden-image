@@ -52,7 +52,7 @@ def _gl_job(
 
 
 def test_parity_jobs_matches_all_github_workflows():
-    """Macierz musi pokrywać wszystkie 15 jobów ci.yml + release + telemetry + retry."""
+    """Macierz musi pokrywać wszystkie 16 jobów ci.yml + release + telemetry + retry."""
     expected_ids = set()
     workflow_names: dict[str, str] = {}
     for wf in ("ci.yml", "release.yml", "ci-observability.yml", "ci-retry.yml"):
@@ -61,7 +61,7 @@ def test_parity_jobs_matches_all_github_workflows():
             expected_ids.add(jid)
             workflow_names[jid] = jcfg["name"]
 
-    assert len(expected_ids) == 18
+    assert len(expected_ids) == 19
     assert [s.canonical_id for s in drp.PARITY_JOBS] == [
         "net-preflight",
         "lint",
@@ -77,6 +77,7 @@ def test_parity_jobs_matches_all_github_workflows():
         "integration",
         "perf",
         "ephemeral",
+        "cloud",
         "ready",
         "release",
         "telemetry",
@@ -84,7 +85,7 @@ def test_parity_jobs_matches_all_github_workflows():
     ]
     assert {s.canonical_id for s in drp.PARITY_JOBS} == expected_ids
     for spec in drp.PARITY_JOBS:
-        if spec.canonical_id != "integration":
+        if spec.canonical_id not in ("integration", "cloud"):  # joby-macierze: nazwa = prefiks + (wartość)
             assert spec.gh_name == workflow_names[spec.canonical_id]
         else:
             assert workflow_names[spec.canonical_id].startswith(spec.gh_name)
@@ -240,7 +241,7 @@ def test_fetch_github_and_gitlab_with_stubbed_cli():
     before = len(calls)
     stub_grouped, stub_meta, stub_extra = drp.fetch_gitlab_pipeline("62", None, stub=True, run_cli=fake_cli)
     assert len(calls) == before
-    assert len(stub_grouped) == 18
+    assert len(stub_grouped) == 19
     assert stub_meta["status"] == "stub"
     assert stub_extra == []
 
@@ -999,3 +1000,13 @@ def test_retry_parity_flip_schedule_extra_pipeline_vs_normal_skip(capsys):
     out = capsys.readouterr().out
     retry_line = next(line for line in out.splitlines() if line.startswith("| `retry` |"))
     assert "**PASS**" in retry_line
+
+
+def test_cloud_matrix_job_names_6c_497():
+    # 6c to macierz stacków; nazwa joba GitHub zawiera stack (jak flavor w etapie 5).
+    assert drp.normalize_github_job_name("6c. Wdrożenie w chmurze (Pulumi, aws-emu)") == ("cloud", "aws-emu")
+    assert drp.normalize_github_job_name("6c. Wdrożenie w chmurze (Pulumi, libvirt)") == ("cloud", "libvirt")
+    # nierozwinięty szablon przy pominiętym jobie — bez fałszywego „stacka"
+    assert drp.normalize_github_job_name("6c. Wdrożenie w chmurze (Pulumi, ${{ matrix.stack }})") == ("cloud", None)
+    spec = drp.SPEC_BY_ID["cloud"]
+    assert spec.gl_name == "cloud" and spec.wp3_implemented is False and spec.github_only is False
