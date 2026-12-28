@@ -36,7 +36,7 @@ PY
 
 sast_bandit() {
   # bez fragmentu kodu i komunikatu (B105/B106 wklejają wartość hasła) — tylko plik:linia i id testu (#257)
-  bandit -q -ll --format custom --msg-template "{relpath}:{line} {test_id} {severity}/{confidence}" ci/*.py ansible/roles/tljh/files/wlb-hub-user ansible/roles/monitoring/files/wlb-health
+  bandit -q -ll --format custom --msg-template "{relpath}:{line} {test_id} {severity}/{confidence}" ci/*.py ansible/roles/tljh/files/wlb-hub-user ansible/roles/monitoring/files/wlb-health ansible/roles/logging/files/wlb-incident-triage
 }
 
 iac_checkov() {

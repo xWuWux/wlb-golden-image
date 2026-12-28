@@ -266,6 +266,26 @@ events:
     acceptance: false
     wazuh_rule: 100124
 
+  - name: forensics.snapshot
+    description: >-
+      Zrzut śledczy jednego procesu na żądanie roota (RB-09, #513, narzędzie wlb-incident-triage).
+      Pełny zrzut (comm, argv, otwarte pliki) zostaje lokalnie w katalogu roota 0700; do SIEM trafiają
+      wyłącznie metadane: kto (actor), PID i UID procesu, wynik (complete/partial), czy zbierano pliki
+      (lsof) i SHA-256 pliku zrzutu — bez nazw plików, argv i ścieżek badacza.
+    regulamin: "§21"
+    source: { tag: wlb-incident-triage, file: ansible/roles/logging/files/wlb-incident-triage, marker: forensics_snapshot }
+    trusted: { input: imuxsock, uid: "^0$" } # narzędzie roota uruchamiane ręcznie na żądanie (RB-09)
+    format: kv
+    fields:
+      actor: "^[A-Za-z0-9._-]+$"
+      pid: "^[1-9][0-9]*$"
+      uid: "^[0-9]*$"
+      result: "^(complete|partial)$"
+      files: "^[01]$"
+      sha256: "^[0-9a-f]{64}$"
+    acceptance: true # tests/acceptance.d/33-incident-triage.sh robi zrzut własnego procesu
+    wazuh_rule: 100142
+
 # Zdarzenia auditd (przekazywane do syslogu przez audisp-syslog; klucz w polu key="...").
 audit:
   rules_file: ansible/roles/audit/templates/50-wlb.rules.j2

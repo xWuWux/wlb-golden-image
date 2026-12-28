@@ -137,6 +137,15 @@
     <group>wlb_ev_monitoring.message,wlb_config_change,</group>
   </rule>
 
+  <!-- ===== Zrzut śledczy procesu na żądanie roota (wlb-incident-triage, RB-09, #513) ===== -->
+  <rule id="100142" level="5">
+    <if_sid>100101</if_sid>
+    <field name="wlb.app" type="pcre2">^wlb-incident-triage$</field>
+    <field name="wlb.marker" type="pcre2">^forensics_snapshot$</field>
+    <description>WLB: zrzut śledczy PID $(wlb.pid) (uid $(wlb.uid)) przez $(wlb.actor): $(wlb.result), files=$(wlb.files), sha256=$(wlb.sha256)</description>
+    <group>wlb_ev_forensics.snapshot,</group>
+  </rule>
+
   <!-- ===== PostgreSQL badacza (#271) ===== -->
   <rule id="100137" level="3">
     <if_sid>100101</if_sid>

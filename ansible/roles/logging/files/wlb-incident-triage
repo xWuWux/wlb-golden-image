@@ -1,0 +1,344 @@
+#!/usr/bin/python3
+"""Zrzut śledczy jednego procesu na żądanie roota (RB-09, #513).
+
+Narzędzie administracyjne — wyłącznie root, uruchamiane ręcznie (nigdy cyklicznie).
+Kolektory (stałe argv, bez powłoki, z limitem czasu): ps, pstree, readlink /proc/PID/exe,
+ss (tylko gniazda TCP danego PID) oraz opcjonalnie lsof (--with-files).
+
+Pełny zrzut trafia wyłącznie lokalnie do katalogu roota 0700 (/var/lib/wlb-incident/<UTC>-<pid>/)
+jako snapshot.json 0600 — dane badacza (comm, argv, nazwy plików) nie opuszczają VM. Do journald/SIEM
+idzie jedno zdarzenie forensics_snapshot z metadanymi i SHA-256 zrzutu (bez nazw plików i argv).
+
+Kody wyjścia: 0 — zrzut pełny, 1 — zrzut częściowy (np. proces zniknął w trakcie), 2 — błąd
+argumentów, brak uprawnień roota, brak procesu na starcie albo błąd zapisu (wtedy bez zdarzenia).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import syslog
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+DEFAULT_OUTPUT_DIR = "/var/lib/wlb-incident"
+COMMAND_TIMEOUT = 5
+TOOL_ENV = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
+ACTOR_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+PID_RE = re.compile(r"[1-9][0-9]*")
+
+PS_BIN = "/usr/bin/ps"
+PSTREE_BIN = "/usr/bin/pstree"
+READLINK_BIN = "/usr/bin/readlink"
+SS_BIN = "/usr/bin/ss"
+LSOF_BIN = "/usr/bin/lsof"
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    """Wynik jednego kolektora (argv stałe z kodu, bez powłoki)."""
+
+    argv: tuple[str, ...]
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool
+
+    def ok(self, *, allow_empty: bool = False) -> bool:
+        """Czy kolektor zakończył się sukcesem (rc 0, bez timeoutu, wynik niepusty gdy wymagany)."""
+        if self.timed_out or self.returncode != 0:
+            return False
+        return allow_empty or bool(self.stdout.strip())
+
+
+CollectorRunner = Callable[[tuple[str, ...]], CommandResult]
+LogFn = Callable[[str, int, str, str, int, str], None]
+
+
+def _decode(data: bytes | None) -> str:
+    """Dekoduje wyjście narzędzia (UTF-8, błędne bajty zamieniane — zrzut ma przetrwać)."""
+    return "" if data is None else data.decode("utf-8", errors="replace")
+
+
+def run_command(argv: Sequence[str], timeout: int = COMMAND_TIMEOUT) -> CommandResult:
+    """Uruchamia kolektor bez powłoki, z limitem czasu i minimalnym środowiskiem (LC_ALL=C)."""
+    args = tuple(argv)
+    try:
+        # Stałe argv z kodu (ścieżki absolutne), bez powłoki i bez danych procesu w poleceniu.
+        completed = subprocess.run(  # noqa: S603  # nosec B603
+            args,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env=TOOL_ENV,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return CommandResult(args, 124, _decode(exc.stdout), _decode(exc.stderr), True)
+    except OSError as exc:
+        return CommandResult(args, 127, "", str(exc), False)
+    return CommandResult(args, completed.returncode, _decode(completed.stdout), _decode(completed.stderr), False)
+
+
+def process_exists(pid: int) -> bool:
+    """Czy proces istnieje — katalog /proc/<pid> (kernel utrzymuje go do końca reaping)."""
+    return Path(f"/proc/{pid}").is_dir()
+
+
+def parse_uid(status: str) -> str:
+    """Efektywny UID z treści /proc/<pid>/status (drugie pole wiersza Uid:) albo pusty napis."""
+    for line in status.splitlines():
+        if not line.startswith("Uid:"):
+            continue
+        fields = line.split()
+        if len(fields) >= 3 and fields[2].isdigit():
+            return fields[2]
+        return ""
+    return ""
+
+
+def process_uid(pid: int) -> str:
+    """Odczytuje efektywny UID procesu z /proc/<pid>/status; brak dostępu → pusty napis."""
+    try:
+        status = Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return parse_uid(status)
+
+
+def filter_ss(stdout: str, pid: int) -> str:
+    """Zostawia tylko linie ss z gniazdami należącymi do pid (kolumna users: z pid=<pid>)."""
+    pattern = re.compile(rf"(?<![0-9])pid={pid}(?![0-9])")
+    return "".join(line for line in stdout.splitlines(keepends=True) if pattern.search(line))
+
+
+def _collect(
+    runner: CollectorRunner,
+    argv: tuple[str, ...],
+    *,
+    transform: Callable[[str], str] | None = None,
+    allow_empty: bool = False,
+) -> dict[str, object]:
+    """Uruchamia jeden kolektor i zwraca jego wpis do snapshot.json."""
+    result = runner(argv)
+    stdout = transform(result.stdout) if transform is not None else result.stdout
+    return {
+        "argv": list(result.argv),
+        "returncode": result.returncode,
+        "timed_out": result.timed_out,
+        "stdout": stdout,
+        "stderr": result.stderr,
+        "ok": result.ok(allow_empty=allow_empty),
+    }
+
+
+def collect_snapshot(
+    pid: int,
+    with_files: bool,
+    *,
+    runner: CollectorRunner = run_command,
+    alive: Callable[[int], bool] = process_exists,
+    uid_of: Callable[[int], str] = process_uid,
+) -> dict[str, object]:
+    """Zbiera dane kolektorami; complete tylko gdy wszystkie ok, proces żyje i znany jest UID."""
+    uid = uid_of(pid)
+    collectors: dict[str, dict[str, object]] = {
+        "ps": _collect(
+            runner,
+            (
+                PS_BIN,
+                "-ww",
+                "-p",
+                str(pid),
+                "-o",
+                "user=,uid=,pid=,ppid=,lstart=,comm=,args=",
+            ),
+        ),
+        "pstree": _collect(runner, (PSTREE_BIN, "-s", "-p", "-l", str(pid))),
+        "readlink": _collect(runner, (READLINK_BIN, f"/proc/{pid}/exe")),
+        "ss": _collect(
+            runner,
+            (SS_BIN, "-tnpH"),
+            transform=lambda text: filter_ss(text, pid),
+            allow_empty=True,
+        ),
+    }
+    if with_files:
+        collectors["lsof"] = _collect(runner, (LSOF_BIN, "-nP", "-p", str(pid)))
+    complete = alive(pid) and bool(uid) and all(item["ok"] for item in collectors.values())
+    return {
+        "pid": pid,
+        "uid": uid,
+        "with_files": with_files,
+        "result": "complete" if complete else "partial",
+        "collectors": collectors,
+    }
+
+
+def utcnow() -> datetime:
+    """Bieżący czas UTC (wstrzykiwany w testach)."""
+    return datetime.now(timezone.utc)
+
+
+def iso_utc(moment: datetime) -> str:
+    """Czas w formacie ISO 8601 UTC (np. 2026-12-28T12:00:00Z)."""
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def snapshot_name(moment: datetime, pid: int) -> str:
+    """Nazwa podkatalogu zrzutu: <UTC>-<pid> (np. 20261228T120000Z-4242)."""
+    return f"{moment.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{pid}"
+
+
+def encode_snapshot(snapshot: Mapping[str, object]) -> bytes:
+    """Kanoniczny JSON zrzutu (UTF-8, posortowane klucze) — te bajty są liczone do SHA-256."""
+    text = json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    return text.encode("utf-8")
+
+
+def write_snapshot(output_dir: str | os.PathLike[str], name: str, payload: bytes) -> Path:
+    """Zapisuje zrzut bez podążania za symlinkami: katalog 0700, plik snapshot.json 0600.
+
+    Katalog główny tworzony z 0700, podkatalog <name> — mkdir bez podążania za istniejącym wpisem
+    (kolizja/symlink = FileExistsError), plik otwierany O_EXCL|O_NOFOLLOW. Umask 077 tylko na czas
+    zapisu, przywracany w finally (także przy błędzie).
+    """
+    base_path = Path(output_dir)
+    previous_umask = os.umask(0o077)
+    try:
+        os.makedirs(base_path, mode=0o700, exist_ok=True)
+        base_fd = os.open(base_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.mkdir(name, 0o700, dir_fd=base_fd)
+            sub_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base_fd)
+            try:
+                fd = os.open(
+                    "snapshot.json",
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=sub_fd,
+                )
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            finally:
+                os.close(sub_fd)
+        finally:
+            os.close(base_fd)
+    finally:
+        os.umask(previous_umask)
+    return base_path / name / "snapshot.json"
+
+
+def actor_from_env(env: Mapping[str, str] | None = None) -> str:
+    """Kto uruchomił narzędzie: SUDO_USER (bezpieczny zestaw znaków) albo 'root'."""
+    source = os.environ if env is None else env
+    user = source.get("SUDO_USER", "")
+    if not user:
+        return "root"
+    if ACTOR_RE.fullmatch(user):
+        return user
+    return "unknown"
+
+
+def emit_event(actor: str, pid: int, uid: str, result: str, files: int, digest: str) -> None:
+    """Jedno miejsce emisji zdarzenia forensics.snapshot (observability/contract.yml).
+
+    Do journald/SIEM trafiają wyłącznie metadane zrzutu (kto, kiedy, PID, UID procesu, wynik,
+    liczba plików i SHA-256 zrzutu) — nigdy comm, argv ani nazwy plików badacza.
+    """
+    syslog.openlog(ident="wlb-incident-triage", facility=syslog.LOG_DAEMON)
+    syslog.syslog(
+        syslog.LOG_NOTICE,
+        f"forensics_snapshot actor={actor} pid={pid} uid={uid} result={result} files={files} sha256={digest}",
+    )
+
+
+def parse_pid(value: str) -> int:
+    """PID dodatni (> 0) bez zer wiodących; inaczej błąd argumentu (kod 2)."""
+    if not PID_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError("PID musi być liczbą całkowitą > 0")
+    return int(value)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Parser argumentów: --pid wymagany (> 0), --with-files opcjonalne, --output-dir."""
+    parser = argparse.ArgumentParser(
+        prog="wlb-incident-triage",
+        description="Zrzut śledczy jednego procesu na żądanie roota (RB-09).",
+    )
+    parser.add_argument("--pid", required=True, type=parse_pid, help="PID procesu do zrzutu (liczba > 0)")
+    parser.add_argument("--with-files", action="store_true", help="dodaj otwarte pliki procesu (lsof)")
+    parser.add_argument(
+        "--output-dir",
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"katalog zrzutów (domyślnie {DEFAULT_OUTPUT_DIR})",
+    )
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    runner: CollectorRunner = run_command,
+    now: Callable[[], datetime] = utcnow,
+    euid: Callable[[], int] = os.geteuid,
+    alive: Callable[[int], bool] = process_exists,
+    uid_of: Callable[[int], str] = process_uid,
+    log: LogFn = emit_event,
+) -> int:
+    """Główny przebieg: walidacja, zbiór, zapis 0700/0600, zdarzenie forensics_snapshot."""
+    parser = build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return int(exc.code)
+    if euid() != 0:
+        print("wlb-incident-triage: wymaga uprawnień roota", file=sys.stderr)
+        return 2
+    if not alive(args.pid):
+        print(f"wlb-incident-triage: proces {args.pid} nie istnieje", file=sys.stderr)
+        return 2
+    collected_at = now()
+    snapshot = collect_snapshot(
+        args.pid,
+        args.with_files,
+        runner=runner,
+        alive=alive,
+        uid_of=uid_of,
+    )
+    actor = actor_from_env()
+    document: dict[str, object] = {
+        "schema_version": 1,
+        "collected_at": iso_utc(collected_at),
+        "actor": actor,
+        "pid": args.pid,
+        "uid": snapshot["uid"],
+        "with_files": args.with_files,
+        "result": snapshot["result"],
+        "collectors": snapshot["collectors"],
+    }
+    payload = encode_snapshot(document)
+    digest = hashlib.sha256(payload).hexdigest()
+    name = snapshot_name(collected_at, args.pid)
+    try:
+        written = write_snapshot(args.output_dir, name, payload)
+    except OSError as exc:
+        print(f"wlb-incident-triage: nie zapisano zrzutu: {exc}", file=sys.stderr)
+        return 2
+    files = 1 if args.with_files else 0
+    log(actor, args.pid, str(snapshot["uid"]), str(snapshot["result"]), files, digest)
+    print(written)
+    return 0 if snapshot["result"] == "complete" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

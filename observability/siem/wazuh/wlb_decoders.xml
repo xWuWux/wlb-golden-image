@@ -103,6 +103,13 @@
   <order>wlb.nft_prefix, wlb.in_if, wlb.out_if, wlb.src_ip, wlb.dst_ip, wlb.proto, wlb.src_port, wlb.dst_port</order>
 </decoder>
 
+<!-- forensics.snapshot (wlb-incident-triage, RB-09): tylko metadane zrzutu, uid może być pusty przy partial -->
+<decoder name="wlb-fields">
+  <parent>wlb</parent>
+  <regex type="pcre2">\] +(forensics_snapshot) actor=(\S+) pid=(\d+) uid=(\S*) result=(\S+) files=([01]) sha256=([0-9a-f]{64})$</regex>
+  <order>wlb.marker, wlb.actor, wlb.pid, wlb.uid, wlb.result, wlb.files, wlb.sha256</order>
+</decoder>
+
 <!-- auditd przez audisp-syslog. Jedno zdarzenie audytu to kilka wierszy (SYSCALL, EXECVE, CWD,
      PATH, PROCTITLE, EOE) połączonych wyłącznie przez msg=audit(czas:numer); klucz wlb_* jest tylko
      w SYSCALL. Wazuh nie skleja wierszy — korelacja po wlb.audit_id po stronie SIEM.
