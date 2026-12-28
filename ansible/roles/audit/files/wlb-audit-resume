@@ -5,7 +5,9 @@ auditd 3.1.2 po `disk_full_action=SUSPEND` NIE wznawia zapisu sam — wymaga syg
 (auditd.conf(5): „adding service auditd resume to the script"; auditctl(8): `--signal resume`).
 Ten helper uruchamiany z timera (co 60 s, jako root):
 
-1. prosi auditd o raport stanu (`auditctl --signal state` → `/var/run/auditd.state`),
+1. prosi auditd o raport stanu (`auditctl --signal state`; plik: `/var/run/auditd.state` w auditd 3.1.x
+   z Ubuntu 24.04, `/run/audit/auditd.state` w auditd 4.x — oba formaty obsługiwane, sprawdzone na
+   pakietach 3.1.2-2.1build1, 3.1.2-2.1ubuntu0.1 i 4.1.2-1ubuntu0.1),
 2. gdy `logging suspended = no` — kończy się bez śladu (SIGUSR2 bez potrzeby zostawiałby w logu
    „attempting to resume logging" co minutę — kod auditd nie sprawdza, czy zapis był wstrzymany),
 3. gdy zapis jest wstrzymany, a wolne miejsce na partycji audytu >= RESUME_MARGIN × admin_space_left
@@ -31,7 +33,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-STATE_FILE = Path("/var/run/auditd.state")
+# Kolejność bez znaczenia: czytamy ten plik, którego mtime zmienił się po żądaniu raportu.
+STATE_FILES: tuple[Path, ...] = (Path("/var/run/auditd.state"), Path("/run/audit/auditd.state"))
 AUDITCTL = "/usr/sbin/auditctl"
 # Wznów dopiero przy wolnym miejscu >= 1,5 × admin_space_left: margines nad progiem akcji awaryjnej.
 RESUME_MARGIN: float = 1.5
@@ -41,8 +44,10 @@ COMMAND_TIMEOUT_SECONDS: float = 10.0
 TAG = "wlb-audit-resume"
 
 _SUSPENDED_RE = re.compile(r"^logging suspended = (yes|no)$", re.MULTILINE)
-_FREE_RE = re.compile(r"^Logging partition free space (\d+) MB$", re.MULTILINE)
-_ADMIN_RE = re.compile(r"^admin_space_left setting (\d+) MB$", re.MULTILINE)
+# auditd 3.1.x: „... free space 123 MB"; auditd 4.x: „... free space = 123 MiB". Obie wartości w tej samej
+# jednostce, a decyzja to stosunek wolnego miejsca do progu — jednostka się skraca.
+_FREE_RE = re.compile(r"^Logging partition free space (?:= )?(\d+) (?:MB|MiB)$", re.MULTILINE)
+_ADMIN_RE = re.compile(r"^admin_space_left setting (?:= )?(\d+) (?:MB|MiB)$", re.MULTILINE)
 
 
 class ResumeError(Exception):
@@ -63,7 +68,7 @@ class AuditState:
 
 
 def parse_state(text: str) -> AuditState:
-    """Parsuje raport `write_logging_state` auditd 3.1.x; brak któregoś pola → ResumeError."""
+    """Parsuje raport `write_logging_state` auditd 3.1.x/4.x; brak któregoś pola → ResumeError."""
     suspended, free, admin = _SUSPENDED_RE.search(text), _FREE_RE.search(text), _ADMIN_RE.search(text)
     if not (suspended and free and admin):
         raise ResumeError("state_incomplete")
@@ -82,28 +87,42 @@ def _run(argv: Sequence[str]) -> None:
         raise ResumeError("auditctl_failed")
 
 
+def _mtime_ns(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
 def request_state(
-    state_file: Path = STATE_FILE,
+    state_files: Sequence[Path] = STATE_FILES,
     auditctl: str = AUDITCTL,
     *,
     run: Callable[[Sequence[str]], None] = _run,
     wait_seconds: float = STATE_WAIT_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
-) -> str:
-    """Prosi auditd o świeży raport stanu i czeka, aż plik się zmieni (auditd pisze go asynchronicznie)."""
-    try:
-        before = state_file.stat().st_mtime_ns
-    except FileNotFoundError:
-        before = None
+) -> AuditState:
+    """Prosi auditd o świeży raport stanu i czeka na jego KOMPLETNĄ treść.
+
+    auditd pisze raport asynchronicznie (fopen/fprintf/fclose, bez rename), więc odczyt tuż po zmianie
+    mtime może trafić na plik w trakcie zapisu — niepełny raport ponawiamy do końca okna czekania.
+    Błędy: `state_timeout` (raport się nie zmienił), `state_incomplete` (zmienił się, ale nie dał się
+    sparsować do końca okna).
+    """
+    before = {path: _mtime_ns(path) for path in state_files}
     run([auditctl, "--signal", "state"])
+    seen_change = False
     for _ in range(max(1, int(wait_seconds / STATE_POLL_SECONDS))):
-        try:
-            if state_file.stat().st_mtime_ns != before:
-                return state_file.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            pass
+        for path in state_files:
+            if _mtime_ns(path) in (before[path], None):
+                continue
+            seen_change = True
+            try:
+                return parse_state(path.read_text(encoding="utf-8"))
+            except (ResumeError, FileNotFoundError):
+                pass  # niepełny zapis albo rotacja pliku — następna próba
         sleep(STATE_POLL_SECONDS)
-    raise ResumeError("state_timeout")
+    raise ResumeError("state_incomplete" if seen_change else "state_timeout")
 
 
 def emit(result: str, free_mb: int | None, threshold_mb: int | None, reason: str) -> None:
@@ -118,14 +137,14 @@ def emit(result: str, free_mb: int | None, threshold_mb: int | None, reason: str
 
 def run_once(
     *,
-    fetch_state: Callable[[], str] = request_state,
+    fetch_state: Callable[[], AuditState] = request_state,
     run: Callable[[Sequence[str]], None] = _run,
     auditctl: str = AUDITCTL,
     margin: float = RESUME_MARGIN,
     log: Callable[[str, int | None, int | None, str], None] = emit,
 ) -> int:
     try:
-        state = parse_state(fetch_state())
+        state = fetch_state()
     except (ResumeError, OSError, subprocess.SubprocessError) as error:
         log("failed", None, None, error.code if isinstance(error, ResumeError) else "state_unavailable")
         return 1

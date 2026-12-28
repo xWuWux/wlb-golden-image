@@ -19,7 +19,8 @@ resume = importlib.util.module_from_spec(spec)
 sys.modules[loader.name] = resume  # @dataclass rozwiązuje adnotacje przez sys.modules
 loader.exec_module(resume)
 
-# Wycinek prawdziwego formatu write_logging_state (audit-userspace v3.1.2, src/auditd-event.c).
+# Formaty write_logging_state potwierdzone w binariach auditd (strings): 3.1.2-2.1build1 i
+# 3.1.2-2.1ubuntu0.1 (Ubuntu 24.04 — obraz WLB) oraz 4.1.2-1ubuntu0.1 (Ubuntu 26.04: „= ... MiB").
 STATE = """audit version = 3.1.2
 current time = 12/28/26 12:00:00
 process priority = -4
@@ -38,8 +39,21 @@ disk error detected = no
 """
 
 
+STATE_V4 = """audit version = 4.1.2
+writing to logs = yes
+Logging partition free space = {free} MiB
+space_left setting = 2560 MiB
+admin_space_left setting = {admin} MiB
+logging suspended = {suspended}
+"""
+
+
 def state(suspended="yes", free=2000, admin=1024, space="no"):
     return STATE.format(suspended=suspended, free=free, admin=admin, space=space)
+
+
+def parsed(suspended="yes", free=2000, admin=1024):
+    return resume.AuditState(suspended == "yes", free, admin)
 
 
 class Recorder:
@@ -60,6 +74,11 @@ def test_parse_state_reads_suspension_and_space():
     assert resume.parse_state(state(suspended="no")).suspended is False
 
 
+def test_parse_state_auditd4_format():
+    text = STATE_V4.format(suspended="yes", free=321, admin=12)
+    assert resume.parse_state(text) == resume.AuditState(True, 321, 12)
+
+
 def test_parse_state_without_logging_fields_is_error():
     # auditd bez zapisu do pliku (write_logs=no) nie wypisuje pól miejsca — nie zgadujemy stanu.
     with pytest.raises(resume.ResumeError) as error:
@@ -74,14 +93,14 @@ def test_threshold_has_margin_and_minimum(admin, expected):
 
 def test_not_suspended_does_nothing_and_logs_nothing():
     rec = Recorder()
-    assert resume.run_once(fetch_state=lambda: state(suspended="no"), run=rec.run, log=rec.log) == 0
+    assert resume.run_once(fetch_state=lambda: parsed(suspended="no"), run=rec.run, log=rec.log) == 0
     assert rec.commands == [] and rec.events == []
 
 
 def test_suspended_with_space_sends_resume_and_reports():
     rec = Recorder()
     rc = resume.run_once(
-        fetch_state=lambda: state(free=2000, admin=1024), run=rec.run, auditctl="/x/auditctl", log=rec.log
+        fetch_state=lambda: parsed(free=2000, admin=1024), run=rec.run, auditctl="/x/auditctl", log=rec.log
     )
     assert rc == 0
     assert rec.commands == [["/x/auditctl", "--signal", "resume"]]
@@ -90,7 +109,7 @@ def test_suspended_with_space_sends_resume_and_reports():
 
 def test_suspended_below_threshold_waits_loudly_without_signal():
     rec = Recorder()
-    assert resume.run_once(fetch_state=lambda: state(free=1535, admin=1024), run=rec.run, log=rec.log) == 0
+    assert resume.run_once(fetch_state=lambda: parsed(free=1535, admin=1024), run=rec.run, log=rec.log) == 0
     assert rec.commands == []
     assert rec.events == [("waiting", 1535, 1536, "low_space")]
 
@@ -101,7 +120,7 @@ def test_resume_signal_failure_is_reported():
     def failing(argv):
         raise resume.ResumeError("auditctl_failed")
 
-    assert resume.run_once(fetch_state=lambda: state(), run=failing, log=rec.log) == 1
+    assert resume.run_once(fetch_state=lambda: parsed(), run=failing, log=rec.log) == 1
     assert rec.events == [("failed", 2000, 1536, "resume_signal_failed")]
 
 
@@ -109,6 +128,7 @@ def test_resume_signal_failure_is_reported():
     ("error", "reason"),
     [
         (resume.ResumeError("state_timeout"), "state_timeout"),
+        (resume.ResumeError("state_incomplete"), "state_incomplete"),
         (OSError("brak"), "state_unavailable"),
         (subprocess.TimeoutExpired("auditctl", 10), "state_unavailable"),
     ],
@@ -123,7 +143,7 @@ def test_state_failure_is_reported(error, reason):
     assert rec.events == [("failed", None, None, reason)] and rec.commands == []
 
 
-def test_request_state_waits_for_fresh_report(tmp_path):
+def test_request_state_waits_for_fresh_complete_report(tmp_path):
     state_file = tmp_path / "auditd.state"
     state_file.write_text("stary raport\n")
     old = state_file.stat().st_mtime_ns
@@ -134,26 +154,46 @@ def test_request_state_waits_for_fresh_report(tmp_path):
 
     def sleep(seconds):
         sleeps.append(seconds)
-        if len(sleeps) == 2:  # auditd pisze raport asynchronicznie, po chwili
-            state_file.write_text(state())
+        if len(sleeps) == 1:  # auditd w trakcie zapisu (fopen/fprintf) — raport niepełny
+            state_file.write_text("audit version = 3.1.2\nwriting to logs = yes\n")
             os.utime(state_file, ns=(old + 10**9, old + 10**9))
+        if len(sleeps) == 3:  # zapis dokończony
+            state_file.write_text(state())
+            os.utime(state_file, ns=(old + 2 * 10**9, old + 2 * 10**9))
 
-    text = resume.request_state(state_file, "/x/auditctl", run=run, sleep=sleep)
+    result = resume.request_state([state_file], "/x/auditctl", run=run, sleep=sleep)
     assert calls == [["/x/auditctl", "--signal", "state"]]
-    assert "logging suspended = yes" in text
-    assert len(sleeps) == 2
+    assert result == parsed()
+    assert len(sleeps) == 3
 
 
-def test_request_state_creates_missing_file_and_times_out(tmp_path):
-    state_file = tmp_path / "auditd.state"
-    with pytest.raises(resume.ResumeError) as error:
-        resume.request_state(state_file, "/x/auditctl", run=lambda argv: None, wait_seconds=0.3, sleep=lambda s: None)
-    assert error.value.code == "state_timeout"
+def test_request_state_picks_file_that_changed_auditd4_path(tmp_path):
+    v3, v4 = tmp_path / "auditd.state", tmp_path / "audit" / "auditd.state"
+    v4.parent.mkdir()
+    v3.write_text(state(suspended="no"))  # stary raport 3.x — bez zmiany mtime, ignorowany
 
     def run(argv):
-        state_file.write_text(state())
+        v4.write_text(STATE_V4.format(suspended="yes", free=10, admin=5))
 
-    assert "logging suspended" in resume.request_state(state_file, "/x/auditctl", run=run, sleep=lambda s: None)
+    assert resume.request_state([v3, v4], "/x/auditctl", run=run, sleep=lambda s: None) == parsed("yes", 10, 5)
+
+
+def test_request_state_timeout_and_incomplete(tmp_path):
+    state_file = tmp_path / "auditd.state"
+    with pytest.raises(resume.ResumeError) as error:
+        resume.request_state([state_file], "/x/auditctl", run=lambda argv: None, wait_seconds=0.3, sleep=lambda s: None)
+    assert error.value.code == "state_timeout"
+
+    def run_partial(argv):
+        state_file.write_text("writing to logs = no\n")
+
+    with pytest.raises(resume.ResumeError) as error:
+        resume.request_state([state_file], "/x/auditctl", run=run_partial, wait_seconds=0.3, sleep=lambda s: None)
+    assert error.value.code == "state_incomplete"
+
+
+def test_default_state_files_cover_auditd3_and_auditd4():
+    assert set(resume.STATE_FILES) == {Path("/var/run/auditd.state"), Path("/run/audit/auditd.state")}
 
 
 def test_run_raises_on_nonzero_exit(monkeypatch):
