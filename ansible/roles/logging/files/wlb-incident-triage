@@ -113,6 +113,25 @@ def process_uid(pid: int) -> str:
     return parse_uid(status)
 
 
+def parse_start_ticks(stat: str) -> str:
+    """Czas startu procesu (pole 22 /proc/<pid>/stat, w taktach zegara od uruchomienia) albo "".
+
+    Pole comm (2) może zawierać spacje i nawiasy, więc liczymy pola po OSTATNIM ')' (proc(5)):
+    po nim jest pole 3 (state), więc starttime to indeks 22 - 3 = 19.
+    """
+    rest = stat.rpartition(")")[2].split()
+    return rest[19] if len(rest) > 19 and rest[19].isdigit() else ""
+
+
+def process_start_ticks(pid: int) -> str:
+    """Czas startu procesu z /proc/<pid>/stat; brak dostępu albo zniknięcie → pusty napis."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return parse_start_ticks(stat)
+
+
 def filter_ss(stdout: str, pid: int) -> str:
     """Zostawia tylko linie ss z gniazdami należącymi do pid (kolumna users: z pid=<pid>)."""
     pattern = re.compile(rf"(?<![0-9])pid={pid}(?![0-9])")
@@ -146,8 +165,11 @@ def collect_snapshot(
     runner: CollectorRunner = run_command,
     alive: Callable[[int], bool] = process_exists,
     uid_of: Callable[[int], str] = process_uid,
+    start_of: Callable[[int], str] = process_start_ticks,
 ) -> dict[str, object]:
-    """Zbiera dane kolektorami; complete tylko gdy wszystkie ok, proces żyje i znany jest UID."""
+    """Zbiera dane kolektorami; complete tylko gdy wszystkie ok, proces żyje, znany jest UID i to
+    wciąż TEN SAM proces (czas startu przed i po zbiorze jest równy — PID mógł zostać użyty ponownie)."""
+    start_before = start_of(pid)
     uid = uid_of(pid)
     collectors: dict[str, dict[str, object]] = {
         "ps": _collect(
@@ -172,10 +194,13 @@ def collect_snapshot(
     }
     if with_files:
         collectors["lsof"] = _collect(runner, (LSOF_BIN, "-nP", "-p", str(pid)))
-    complete = alive(pid) and bool(uid) and all(item["ok"] for item in collectors.values())
+    same_process = bool(start_before) and start_of(pid) == start_before
+    complete = alive(pid) and same_process and bool(uid) and all(item["ok"] for item in collectors.values())
     return {
         "pid": pid,
         "uid": uid,
+        "start_ticks": start_before,
+        "same_process": same_process,
         "with_files": with_files,
         "result": "complete" if complete else "partial",
         "collectors": collectors,
@@ -293,6 +318,7 @@ def main(
     euid: Callable[[], int] = os.geteuid,
     alive: Callable[[int], bool] = process_exists,
     uid_of: Callable[[int], str] = process_uid,
+    start_of: Callable[[int], str] = process_start_ticks,
     log: LogFn = emit_event,
 ) -> int:
     """Główny przebieg: walidacja, zbiór, zapis 0700/0600, zdarzenie forensics_snapshot."""
@@ -314,6 +340,7 @@ def main(
         runner=runner,
         alive=alive,
         uid_of=uid_of,
+        start_of=start_of,
     )
     actor = actor_from_env()
     document: dict[str, object] = {
@@ -322,6 +349,8 @@ def main(
         "actor": actor,
         "pid": args.pid,
         "uid": snapshot["uid"],
+        "start_ticks": snapshot["start_ticks"],
+        "same_process": snapshot["same_process"],
         "with_files": args.with_files,
         "result": snapshot["result"],
         "collectors": snapshot["collectors"],
@@ -335,7 +364,8 @@ def main(
         print(f"wlb-incident-triage: nie zapisano zrzutu: {exc}", file=sys.stderr)
         return 2
     files = 1 if args.with_files else 0
-    log(actor, args.pid, str(snapshot["uid"]), str(snapshot["result"]), files, digest)
+    # Nieznany UID jako "-": Wazuh nie tworzy pola z pustego dopasowania (uid= gubiłoby wlb.uid).
+    log(actor, args.pid, str(snapshot["uid"]) or "-", str(snapshot["result"]), files, digest)
     print(written)
     return 0 if snapshot["result"] == "complete" else 1
 

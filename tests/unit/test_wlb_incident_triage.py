@@ -105,6 +105,7 @@ def invoke(
     euid=0,
     alive=None,
     uid_of=None,
+    start_of=None,
 ):
     runner = FakeRunner() if runner is None else runner
     log = LogRecorder() if log is None else log
@@ -116,6 +117,7 @@ def invoke(
         euid=lambda: euid,
         alive=(lambda _pid: True) if alive is None else alive,
         uid_of=(lambda _pid: "1000") if uid_of is None else uid_of,
+        start_of=(lambda _pid: "123456") if start_of is None else start_of,
         log=log,
     )
     return rc, runner, log
@@ -246,7 +248,7 @@ def test_partial_with_empty_uid_and_unknown_actor(tmp_path, monkeypatch):
     assert document["uid"] == ""
     assert document["result"] == "partial"
     assert log.calls[0][0] == "unknown"
-    assert log.calls[0][2] == ""
+    assert log.calls[0][2] == "-"  # Wazuh nie tworzy pola z pustej wartości
     assert log.calls[0][3] == "partial"
 
 
@@ -573,7 +575,7 @@ def test_emit_matches_contract_fields(monkeypatch):
     monkeypatch.setattr(triage.syslog, "openlog", lambda **kw: sent.append(("open", kw)))
     monkeypatch.setattr(triage.syslog, "syslog", lambda prio, msg: sent.append(("msg", prio, msg)))
     triage.emit_event("root", 4242, "1000", "complete", 0, "a" * 64)
-    triage.emit_event("unknown", 1, "", "partial", 1, "b" * 64)
+    triage.emit_event("unknown", 1, "-", "partial", 1, "b" * 64)
 
     contract = yaml.safe_load((ROOT / "observability/contract.yml").read_text())
     event = next(e for e in contract["events"] if e["name"] == "forensics.snapshot")
@@ -665,3 +667,35 @@ def test_runbook_documents_triage_privacy_and_open_decisions():
     assert "/var/lib/wlb-incident/<UTC>-<PID>/snapshot.json" in runbook
     assert "decyzja IOD" in runbook
     assert "Retencja zrzutów" in runbook
+
+
+# --- Recenzja claude (#516): ponowne użycie PID w trakcie zrzutu ---
+
+STAT = "4242 (python3 (x) y) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 200"
+
+
+def test_parse_start_ticks_counts_after_last_paren():
+    # comm z nawiasami i spacją nie przesuwa pól (proc(5): pole 22 = starttime)
+    assert triage.parse_start_ticks(STAT) == "987654"
+    assert triage.parse_start_ticks("1 (x) S 1") == ""
+    assert triage.parse_start_ticks("") == ""
+
+
+def test_process_start_ticks_reads_own_process_and_missing():
+    assert triage.process_start_ticks(os.getpid()).isdigit()
+    assert triage.process_start_ticks(2**22 + 12345) == ""
+
+
+def test_pid_reused_during_collection_is_partial(tmp_path):
+    starts = iter(["111", "222"])  # inny proces pod tym samym PID po zbiorze
+    rc, _runner, log = invoke(tmp_path, start_of=lambda _pid: next(starts))
+    assert rc == 1
+    document = json.loads(snapshot_path(tmp_path).read_text())
+    assert document["same_process"] is False and document["start_ticks"] == "111"
+    assert document["result"] == "partial" and log.calls[0][3] == "partial"
+
+
+def test_unknown_start_time_is_partial(tmp_path):
+    rc, _runner, _log = invoke(tmp_path, start_of=lambda _pid: "")
+    assert rc == 1
+    assert json.loads(snapshot_path(tmp_path).read_text())["same_process"] is False

@@ -104,3 +104,4 @@
 <30>1 2026-10-30T10:31:00.000000+01:00 lab-test01 python3 - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="1503"]  [W 2026-10-30 10:31:04.000 JupyterHub base:998] Failed login for 'u02'
 # syntetyczny: forensics.snapshot (wlb-incident-triage, #513 — zrzut na żądanie roota, RB-09)
 <29>1 2026-12-28T12:00:00Z lab-test01 wlb-incident-triage - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4321"]  forensics_snapshot actor=root pid=4242 uid=10000 result=complete files=0 sha256=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+<29>1 2026-12-28T12:00:00Z lab-test01 wlb-incident-triage - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4322"]  forensics_snapshot actor=root pid=4243 uid=- result=partial files=0 sha256=60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752

@@ -106,7 +106,7 @@
 <!-- forensics.snapshot (wlb-incident-triage, RB-09): tylko metadane zrzutu, uid może być pusty przy partial -->
 <decoder name="wlb-fields">
   <parent>wlb</parent>
-  <regex type="pcre2">\] +(forensics_snapshot) actor=(\S+) pid=(\d+) uid=(\S*) result=(\S+) files=([01]) sha256=([0-9a-f]{64})$</regex>
+  <regex type="pcre2">\] +(forensics_snapshot) actor=(\S+) pid=(\d+) uid=(\S+) result=(\S+) files=([01]) sha256=([0-9a-f]{64})$</regex>
   <order>wlb.marker, wlb.actor, wlb.pid, wlb.uid, wlb.result, wlb.files, wlb.sha256</order>
 </decoder>
 
