@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -36,10 +37,11 @@ PS_ARGV = (
 )
 PSTREE_ARGV = ("/usr/bin/pstree", "-s", "-p", "-l", "4242")
 READLINK_ARGV = ("/usr/bin/readlink", "/proc/4242/exe")
-SS_ARGV = ("/usr/bin/ss", "-tnpH")
-LSOF_ARGV = ("/usr/bin/lsof", "-nP", "-p", "4242")
+SS_ARGV = ("/usr/bin/ss", "-tnpeH")
+LSOF_ARGV = ("/usr/bin/lsof", "-b", "-w", "-S", "2", "-nP", "-p", "4242")
 
-SS_FILTERED = 'ESTAB 0 0 127.0.0.1:8000 127.0.0.1:5000 users:(("python3",pid=4242,fd=5))\n'
+SS_FILTERED = 'ESTAB 0 0 127.0.0.1:8000 127.0.0.1:5000 users:(("python3",pid=4242,fd=5)) uid:1000 ino:1001 sk:a\n'
+TARGET_INODES = frozenset({"1001"})
 
 DEFAULT_OUTPUTS = {
     triage.PS_BIN: (
@@ -51,9 +53,10 @@ DEFAULT_OUTPUTS = {
     triage.PSTREE_BIN: ("systemd(1)───python3(4242)───{python3}(4250)\n", "", 0, False),
     triage.READLINK_BIN: ("/usr/bin/python3\n", "", 0, False),
     triage.SS_BIN: (
-        'ESTAB 0 0 127.0.0.1:8000 127.0.0.1:5000 users:(("python3",pid=4242,fd=5))\n'
-        'ESTAB 0 0 127.0.0.1:8001 127.0.0.1:5001 users:(("inny",pid=42420,fd=6))\n'
-        'ESTAB 0 0 127.0.0.1:8002 127.0.0.1:5002 users:(("inny",pid=14242,fd=7))\n',
+        'ESTAB 0 0 127.0.0.1:8000 127.0.0.1:5000 users:(("python3",pid=4242,fd=5)) uid:1000 ino:1001 sk:a\n'
+        'ESTAB 0 0 127.0.0.1:8001 127.0.0.1:5001 users:(("inny",pid=42420,fd=6)) uid:1001 ino:2002 sk:b\n'
+        # podrobienie przez nazwę procesu (prctl PR_SET_NAME): comm zawiera „pid=4242 ino:1001"
+        'ESTAB 0 0 127.0.0.1:8002 127.0.0.1:5002 users:(("pid=4242 ino:1001",pid=999,fd=7)) uid:1002 ino:3003 sk:c\n',
         "",
         0,
         False,
@@ -118,6 +121,7 @@ def invoke(
         alive=(lambda _pid: True) if alive is None else alive,
         uid_of=(lambda _pid: "1000") if uid_of is None else uid_of,
         start_of=(lambda _pid: "123456") if start_of is None else start_of,
+        sockets_of=lambda _pid: TARGET_INODES,
         log=log,
     )
     return rc, runner, log
@@ -162,7 +166,7 @@ def test_complete_snapshot_without_files(tmp_path, capsys):
     assert collectors["ss"]["argv"] == list(SS_ARGV)
     assert collectors["ss"]["stdout"] == SS_FILTERED
     assert "pid=42420" not in collectors["ss"]["stdout"]
-    assert "pid=14242" not in collectors["ss"]["stdout"]
+    assert "pid=999" not in collectors["ss"]["stdout"]  # podrobiony comm nie przechodzi
     for entry in collectors.values():
         assert entry["ok"] is True
         assert entry["returncode"] == 0
@@ -398,46 +402,58 @@ def test_decode_handles_none_and_invalid_bytes():
     assert triage._decode(b"a\xffb") == "a\ufffdb"
 
 
-def test_run_command_invokes_without_shell_and_minimal_env(monkeypatch):
-    captured = {}
-
-    def fake_run(args, **kwargs):
-        captured["args"] = args
-        captured["kwargs"] = kwargs
-        return subprocess.CompletedProcess(args, 0, stdout=b"out\n", stderr=b"err\n")
-
-    monkeypatch.setattr(triage.subprocess, "run", fake_run)
-    result = triage.run_command(["/usr/bin/ps", "-p", "1"])
-    assert result == triage.CommandResult(("/usr/bin/ps", "-p", "1"), 0, "out\n", "err\n", False)
-    assert captured["args"] == ("/usr/bin/ps", "-p", "1")
-    assert captured["kwargs"] == {
-        "capture_output": True,
-        "timeout": 5,
-        "check": False,
-        "stdin": subprocess.DEVNULL,
-        "env": {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"},
-    }
-    assert "shell" not in captured["kwargs"]
+def test_run_command_real_process_minimal_env_and_new_session():
+    # prawdziwy proces: bez powłoki, środowisko TOOL_ENV, własna sesja (pgid = pid)
+    result = triage.run_command(["/usr/bin/env"])
+    assert result.returncode == 0 and not result.timed_out and not result.truncated
+    assert sorted(result.stdout.split()) == ["LANG=C", "LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"]
+    session = triage.run_command(["/usr/bin/python3", "-c", "import os; print(os.getsid(0) == os.getpid())"])
+    assert session.stdout.strip() == "True"
 
 
-def test_run_command_timeout_and_missing_binary(monkeypatch):
-    def timeout(args, **kwargs):
-        raise subprocess.TimeoutExpired(args, 5, output=b"cz\xff", stderr=None)
+def test_run_command_timeout_kills_group_and_returns_124():
+    started = time.monotonic()
+    result = triage.run_command(["/usr/bin/sleep", "30"], timeout=0.3)
+    assert time.monotonic() - started < 5
+    assert result.timed_out is True and result.returncode == 124
+    assert result.ok() is False
 
-    monkeypatch.setattr(triage.subprocess, "run", timeout)
-    result = triage.run_command(("/usr/bin/ss", "-tnpH"))
-    assert result == triage.CommandResult(("/usr/bin/ss", "-tnpH"), 124, "cz\ufffd", "", True)
 
-    def missing(args, **kwargs):
-        raise FileNotFoundError(2, "No such file or directory", args[0])
+def test_run_command_caps_output_bytes():
+    # recenzja opencode #516 P1: brak twardego limitu wyjścia — teraz obcięcie i flaga truncated
+    result = triage.run_command(["/usr/bin/yes"], timeout=5, max_bytes=10_000)
+    assert result.truncated is True
+    assert len(result.stdout.encode()) <= 10_000
+    assert result.ok() is False
 
-    monkeypatch.setattr(triage.subprocess, "run", missing)
-    result = triage.run_command(["/usr/bin/lsof"])
-    assert result.returncode == 127
-    assert result.timed_out is False
-    assert result.stdout == ""
-    assert "No such file" in result.stderr
-    assert result.argv == ("/usr/bin/lsof",)
+
+def test_run_command_missing_binary_and_decoding():
+    missing = triage.run_command(["/usr/bin/nie-ma-takiego-narzedzia"])
+    assert missing.returncode == 127 and missing.timed_out is False and "nie-ma-takiego" in missing.stderr
+    bad = triage.run_command(["/usr/bin/printf", "cz\\377"])
+    assert bad.stdout == "cz\ufffd"
+
+
+def test_run_command_abandons_unkillable_process(monkeypatch):
+    # proces w stanie D nie umiera po SIGKILL — narzędzie nie może wisieć
+    real_popen = subprocess.Popen
+
+    class Stuck(real_popen):
+        def wait(self, timeout=None):
+            if timeout is not None:
+                raise subprocess.TimeoutExpired(self.args, timeout)
+            return super().wait()
+
+    monkeypatch.setattr(triage.subprocess, "Popen", Stuck)
+    monkeypatch.setattr(triage, "KILL_GRACE_SECONDS", 0.1)
+    result = triage.run_command(["/usr/bin/sleep", "30"], timeout=0.2)
+    assert result.timed_out is True and result.returncode == 124
+    assert "porzucony" in result.stderr
+
+
+def test_lsof_uses_non_blocking_flags():
+    # recenzja opencode #516 P1: -b (bez blokad jądra) i -S (limit stat) — lsof 4.95.0 z noble je ma
+    assert LSOF_ARGV[1:5] == ("-b", "-w", "-S", "2")
 
 
 def test_process_exists_and_uid_read_from_proc():
@@ -462,18 +478,27 @@ def test_parse_uid(status, expected):
     assert triage.parse_uid(status) == expected
 
 
-def test_filter_ss_keeps_exact_pid_only():
+def test_filter_ss_by_socket_inode_not_by_spoofable_text():
     raw = (
-        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=42,fd=1))\n'
-        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=142,fd=2))\n'
-        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=420,fd=3))\n'
-        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=42,fd=4),("b",pid=7,fd=5))'
+        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=42,fd=1)) uid:1 ino:111 sk:1\n'
+        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=42,fd=2)) uid:1 ino:1110 sk:2\n'
+        # comm podrobiony: zawiera „ino:111", ale prawdziwy i-węzeł (ostatni) to 999
+        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("x ino:111",pid=7,fd=3)) uid:2 ino:999 sk:3\n'
+        'LISTEN 0 0 127.0.0.1:3 0.0.0.0:* users:(("a",pid=42,fd=4)) uid:1 ino:222 sk:4\n'
+        "linia bez i-wezla\n"
     )
-    expected = (
-        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=42,fd=1))\n'
-        'ESTAB 0 0 127.0.0.1:1 127.0.0.1:2 users:(("a",pid=42,fd=4),("b",pid=7,fd=5))'
-    )
-    assert triage.filter_ss(raw, 42) == expected
+    kept = triage.filter_ss(raw, frozenset({"111", "222"}))
+    assert kept.splitlines() == [raw.splitlines()[0], raw.splitlines()[3]]
+    assert triage.filter_ss(raw, frozenset()) == ""
+
+
+def test_socket_inodes_of_own_process():
+    import socket
+
+    with socket.socket() as sock:
+        inode = str(os.fstat(sock.fileno()).st_ino)
+        assert inode in triage.socket_inodes(os.getpid())
+    assert triage.socket_inodes(2**22 + 12345) == frozenset()
 
 
 def test_time_helpers_convert_to_utc():
@@ -522,7 +547,8 @@ def test_write_snapshot_rejects_symlink_output_dir(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["dir", "symlink"])
-def test_write_snapshot_refuses_existing_target(tmp_path, kind):
+def test_write_snapshot_collision_uses_suffix_and_never_follows(tmp_path, kind):
+    # recenzja opencode #516 P2: dwa zrzuty w tej samej sekundzie — sufiks zamiast rc 2; bez podążania
     output = tmp_path / "out"
     output.mkdir()
     target = tmp_path / "target"
@@ -530,13 +556,43 @@ def test_write_snapshot_refuses_existing_target(tmp_path, kind):
     subdir = output / "zrzut"
     if kind == "dir":
         subdir.mkdir()
-        expected = subdir
+        untouched = subdir
     else:
         subdir.symlink_to(target)
-        expected = target
+        untouched = target
+    written = triage.write_snapshot(output, "zrzut", b"{}")
+    assert written == output / "zrzut-2" / "snapshot.json"
+    assert list(untouched.iterdir()) == []
+
+
+def test_write_snapshot_gives_up_after_max_attempts(tmp_path, monkeypatch):
+    monkeypatch.setattr(triage, "MAX_NAME_ATTEMPTS", 2)
+    output = tmp_path / "out"
+    (output / "z").mkdir(parents=True)
+    (output / "z-2").mkdir()
+    with pytest.raises(FileExistsError):
+        triage.write_snapshot(output, "z", b"{}")
+
+
+def test_write_snapshot_tightens_loose_base_dir(tmp_path):
+    output = tmp_path / "out"
+    output.mkdir(mode=0o755)
+    os.chmod(output, 0o755)  # noqa: S103 — celowo luźny tryb: test zaostrzania do 0700
+    triage.write_snapshot(output, "z", b"{}")
+    assert os.stat(output).st_mode & 0o777 == 0o700
+
+
+def test_write_snapshot_cleans_up_on_write_error(tmp_path, monkeypatch):
+    output = tmp_path / "out"
+
+    def full_disk(sub_fd, payload):
+        os.close(os.open("snapshot.json", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=sub_fd))
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(triage, "_write_file", full_disk)
     with pytest.raises(OSError):
-        triage.write_snapshot(output, "zrzut", b"{}")
-    assert list(expected.iterdir()) == []
+        triage.write_snapshot(output, "z", b"{}")
+    assert list(output.iterdir()) == []  # ani pliku, ani podkatalogu
 
 
 def test_write_snapshot_rejects_file_as_output_dir(tmp_path):

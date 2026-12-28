@@ -54,3 +54,26 @@ wlb_triage_event() { # PID — czeka do 10 s na zdarzenie forensics_snapshot z p
   return 1
 }
 expect_ok "Zdarzenie forensics.snapshot w journald (t=wlb-incident-triage) (#513)" wlb_triage_event "$wlb_triage_pid"
+
+# Recenzja opencode #516 P2: nie tylko szczęśliwa ścieżka.
+# --with-files: gałąź lsof (-b -w -S 2) działa na żywej VM, a zdarzenie nadal bez ścieżek i argv.
+wlb_triage_files_out=$(/usr/local/sbin/wlb-incident-triage --pid "$wlb_triage_pid" --with-files 2>/dev/null) || true
+# shellcheck disable=SC2016  # $1 celowo rozwija wewnętrzny bash -c
+expect_ok "--with-files: kolektor lsof ok w zrzucie (#513)" \
+  bash -c '[[ -f $1 ]] && jq -e ".with_files == true and .collectors.lsof.ok == true" "$1" >/dev/null' _ "$wlb_triage_files_out"
+# shellcheck disable=SC2016  # $1 celowo rozwija wewnętrzny bash -c
+expect_fail "--with-files: zdarzenie w journald bez ścieżek plików (#513)" \
+  bash -c 'journalctl -t wlb-incident-triage --since "-2min" -o cat | grep -F "pid=$1 " | grep -q "/"' _ "$wlb_triage_pid"
+# Nieistniejący PID: kod 2 (błąd wejścia), bez zrzutu i bez zdarzenia.
+wlb_triage_missing_rc=0
+/usr/local/sbin/wlb-incident-triage --pid 2147483646 >/dev/null 2>&1 || wlb_triage_missing_rc=$?
+if [[ $wlb_triage_missing_rc -eq 2 ]]; then
+  ok "wlb-incident-triage: nieistniejący PID → kod 2 (#513)"
+else
+  ko "wlb-incident-triage: nieistniejący PID → kod 2 (rc=$wlb_triage_missing_rc) (#513)"
+fi
+expect_fail "Nieistniejący PID: brak zdarzenia w journald (#513)" \
+  bash -c 'journalctl -t wlb-incident-triage --since "-2min" -o cat | grep -qF "pid=2147483646 "'
+# Użytkownik bez roota nie uruchomi narzędzia (plik 0750 root:root, a w kodzie kontrola EUID).
+expect_fail "wlb-incident-triage: odmowa dla użytkownika nie-root (#513)" \
+  setpriv --reuid=65534 --regid=65534 --clear-groups /usr/local/sbin/wlb-incident-triage --pid "$wlb_triage_pid"

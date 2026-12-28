@@ -16,13 +16,17 @@ argumentów, brak uprawnień roota, brak procesu na starcie albo błąd zapisu (
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import selectors
+import signal
 import subprocess
 import sys
 import syslog
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -30,6 +34,10 @@ from pathlib import Path
 
 DEFAULT_OUTPUT_DIR = "/var/lib/wlb-incident"
 COMMAND_TIMEOUT = 5
+# Twardy limit wyjścia jednego kolektora (proces z ogromną liczbą fd/argv nie zaleje pamięci ani zrzutu).
+MAX_OUTPUT_BYTES = 4 * 1024 * 1024
+# Po SIGKILL grupy czekamy krótko; proces w stanie D (np. stat na zawieszonym NFS) porzucamy.
+KILL_GRACE_SECONDS = 1.0
 TOOL_ENV = {"LC_ALL": "C", "LANG": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 ACTOR_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 PID_RE = re.compile(r"[1-9][0-9]*")
@@ -50,10 +58,11 @@ class CommandResult:
     stdout: str
     stderr: str
     timed_out: bool
+    truncated: bool = False  # wyjście obcięte do MAX_OUTPUT_BYTES
 
     def ok(self, *, allow_empty: bool = False) -> bool:
-        """Czy kolektor zakończył się sukcesem (rc 0, bez timeoutu, wynik niepusty gdy wymagany)."""
-        if self.timed_out or self.returncode != 0:
+        """Czy kolektor zakończył się sukcesem (rc 0, bez timeoutu i obcięcia, wynik niepusty gdy wymagany)."""
+        if self.timed_out or self.truncated or self.returncode != 0:
             return False
         return allow_empty or bool(self.stdout.strip())
 
@@ -67,24 +76,80 @@ def _decode(data: bytes | None) -> str:
     return "" if data is None else data.decode("utf-8", errors="replace")
 
 
-def run_command(argv: Sequence[str], timeout: int = COMMAND_TIMEOUT) -> CommandResult:
-    """Uruchamia kolektor bez powłoki, z limitem czasu i minimalnym środowiskiem (LC_ALL=C)."""
+def _read_capped(proc: subprocess.Popen[bytes], timeout: float, max_bytes: int) -> tuple[bytes, bytes, bool, bool]:
+    """Czyta stdout/stderr strumieniowo do `max_bytes` na strumień i do `timeout` sekund łącznie.
+
+    Zwraca (stdout, stderr, timed_out, truncated). Nie buforuje ponad limit — nadmiar odrzuca i kończy.
+    """
+    if proc.stdout is None or proc.stderr is None:  # Popen zawsze z PIPE — obrona przed zmianą wywołania
+        raise OSError("kolektor bez potoków stdout/stderr")
+    buffers = {proc.stdout.fileno(): bytearray(), proc.stderr.fileno(): bytearray()}
+    deadline = time.monotonic() + timeout
+    timed_out = truncated = False
+    with selectors.DefaultSelector() as selector:
+        for fd in buffers:
+            selector.register(fd, selectors.EVENT_READ)
+        while selector.get_map() and not truncated:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            for key, _ in selector.select(remaining):
+                chunk = os.read(key.fd, 65536)
+                if not chunk:
+                    selector.unregister(key.fd)
+                    continue
+                buffer = buffers[key.fd]
+                room = max_bytes - len(buffer)
+                buffer += chunk[: max(room, 0)]
+                truncated = truncated or len(chunk) > room
+    return bytes(buffers[proc.stdout.fileno()]), bytes(buffers[proc.stderr.fileno()]), timed_out, truncated
+
+
+def _kill_group(proc: subprocess.Popen[bytes]) -> None:
+    """SIGKILL dla całej grupy procesów kolektora (start_new_session=True → pgid = pid)."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def run_command(
+    argv: Sequence[str], timeout: float = COMMAND_TIMEOUT, *, max_bytes: int = MAX_OUTPUT_BYTES
+) -> CommandResult:
+    """Uruchamia kolektor bez powłoki, z limitem czasu i wyjścia oraz minimalnym środowiskiem (LC_ALL=C).
+
+    Proces startuje w nowej sesji; po przekroczeniu czasu lub limitu bajtów cała grupa dostaje SIGKILL.
+    Jeśli proces nie umiera (stan D w jądrze), porzucamy go po KILL_GRACE_SECONDS — narzędzie nie wisi.
+    """
     args = tuple(argv)
     try:
         # Stałe argv z kodu (ścieżki absolutne), bez powłoki i bez danych procesu w poleceniu.
-        completed = subprocess.run(  # noqa: S603  # nosec B603
+        proc = subprocess.Popen(  # noqa: S603  # nosec B603
             args,
-            capture_output=True,
-            timeout=timeout,
-            check=False,
             stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=TOOL_ENV,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired as exc:
-        return CommandResult(args, 124, _decode(exc.stdout), _decode(exc.stderr), True)
     except OSError as exc:
         return CommandResult(args, 127, "", str(exc), False)
-    return CommandResult(args, completed.returncode, _decode(completed.stdout), _decode(completed.stderr), False)
+    try:
+        stdout, stderr, timed_out, truncated = _read_capped(proc, timeout, max_bytes)
+        if timed_out or truncated:
+            _kill_group(proc)
+        try:
+            returncode = proc.wait(timeout=KILL_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc)
+            timed_out, returncode = True, 124
+            stderr += b"\nkolektor porzucony: proces nie zakonczyl sie po SIGKILL (stan D?)"
+    finally:
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                stream.close()
+    if timed_out:
+        returncode = 124
+    return CommandResult(args, returncode, _decode(stdout), _decode(stderr), timed_out, truncated)
 
 
 def process_exists(pid: int) -> bool:
@@ -132,10 +197,42 @@ def process_start_ticks(pid: int) -> str:
     return parse_start_ticks(stat)
 
 
-def filter_ss(stdout: str, pid: int) -> str:
-    """Zostawia tylko linie ss z gniazdami należącymi do pid (kolumna users: z pid=<pid>)."""
-    pattern = re.compile(rf"(?<![0-9])pid={pid}(?![0-9])")
-    return "".join(line for line in stdout.splitlines(keepends=True) if pattern.search(line))
+_SOCKET_LINK_RE = re.compile(r"socket:\[(\d+)\]")
+_SS_INODE_RE = re.compile(r"(?<![\w:])ino:(\d+)(?![\w])")
+
+
+def socket_inodes(pid: int) -> frozenset[str]:
+    """I-węzły gniazd otwartych przez proces (`/proc/<pid>/fd/* -> socket:[N]`); źródło: jądro.
+
+    Nie da się ich podrobić nazwą procesu (comm), w przeciwieństwie do tekstu `pid=` w wyjściu `ss`.
+    """
+    inodes: set[str] = set()
+    try:
+        entries = os.listdir(f"/proc/{pid}/fd")
+    except OSError:
+        return frozenset()
+    for entry in entries:
+        try:
+            match = _SOCKET_LINK_RE.fullmatch(os.readlink(f"/proc/{pid}/fd/{entry}"))
+        except OSError:
+            continue
+        if match:
+            inodes.add(match.group(1))
+    return frozenset(inodes)
+
+
+def filter_ss(stdout: str, inodes: frozenset[str]) -> str:
+    """Zostawia linie `ss -tnpeH`, których i-węzeł gniazda należy do procesu.
+
+    Bierzemy OSTATNI `ino:N` w linii: pole procesu (`users:(("comm",...))`) poprzedza dane rozszerzone
+    (`-e`), więc `ino:` wpisane przez badacza w comm nie wygra z prawdziwym i-węzłem z jądra.
+    """
+    kept = []
+    for line in stdout.splitlines(keepends=True):
+        found = _SS_INODE_RE.findall(line)
+        if found and found[-1] in inodes:
+            kept.append(line)
+    return "".join(kept)
 
 
 def _collect(
@@ -152,6 +249,7 @@ def _collect(
         "argv": list(result.argv),
         "returncode": result.returncode,
         "timed_out": result.timed_out,
+        "truncated": result.truncated,
         "stdout": stdout,
         "stderr": result.stderr,
         "ok": result.ok(allow_empty=allow_empty),
@@ -166,11 +264,13 @@ def collect_snapshot(
     alive: Callable[[int], bool] = process_exists,
     uid_of: Callable[[int], str] = process_uid,
     start_of: Callable[[int], str] = process_start_ticks,
+    sockets_of: Callable[[int], frozenset[str]] = socket_inodes,
 ) -> dict[str, object]:
     """Zbiera dane kolektorami; complete tylko gdy wszystkie ok, proces żyje, znany jest UID i to
     wciąż TEN SAM proces (czas startu przed i po zbiorze jest równy — PID mógł zostać użyty ponownie)."""
     start_before = start_of(pid)
     uid = uid_of(pid)
+    inodes = sockets_of(pid)
     collectors: dict[str, dict[str, object]] = {
         "ps": _collect(
             runner,
@@ -187,13 +287,15 @@ def collect_snapshot(
         "readlink": _collect(runner, (READLINK_BIN, f"/proc/{pid}/exe")),
         "ss": _collect(
             runner,
-            (SS_BIN, "-tnpH"),
-            transform=lambda text: filter_ss(text, pid),
+            (SS_BIN, "-tnpeH"),
+            transform=lambda text: filter_ss(text, inodes),
             allow_empty=True,
         ),
     }
     if with_files:
-        collectors["lsof"] = _collect(runner, (LSOF_BIN, "-nP", "-p", str(pid)))
+        # -b: bez blokujących wywołań jądra (zawieszony NFS/Ceph/FUSE), -S 2: limit stat, -w: bez ostrzeżeń -b
+        # (potwierdzone w lsof 4.95.0 z Ubuntu 24.04: „-b avoid kernel blocks”, „-S [t] stat timeout”).
+        collectors["lsof"] = _collect(runner, (LSOF_BIN, "-b", "-w", "-S", "2", "-nP", "-p", str(pid)))
     same_process = bool(start_before) and start_of(pid) == start_before
     complete = alive(pid) and same_process and bool(uid) and all(item["ok"] for item in collectors.values())
     return {
@@ -228,12 +330,25 @@ def encode_snapshot(snapshot: Mapping[str, object]) -> bytes:
     return text.encode("utf-8")
 
 
+MAX_NAME_ATTEMPTS = 10  # sufiks -2..-10 przy kolizji nazwy w tej samej sekundzie
+
+
+def _write_file(sub_fd: int, payload: bytes) -> None:
+    fd = os.open("snapshot.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=sub_fd)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 def write_snapshot(output_dir: str | os.PathLike[str], name: str, payload: bytes) -> Path:
     """Zapisuje zrzut bez podążania za symlinkami: katalog 0700, plik snapshot.json 0600.
 
-    Katalog główny tworzony z 0700, podkatalog <name> — mkdir bez podążania za istniejącym wpisem
-    (kolizja/symlink = FileExistsError), plik otwierany O_EXCL|O_NOFOLLOW. Umask 077 tylko na czas
-    zapisu, przywracany w finally (także przy błędzie).
+    - katalog główny: tworzony 0700; istniejący o luźniejszym trybie jest zaostrzany do 0700 (fchmod
+      przez deskryptor — nazwy podkatalogów zawierają PID-y);
+    - podkatalog `<name>` (przy kolizji `<name>-2`…): mkdir bez podążania za istniejącym wpisem;
+    - plik O_EXCL|O_NOFOLLOW; przy błędzie zapisu plik i podkatalog są usuwane (bez śmieci);
+    - umask 077 tylko na czas zapisu, przywracany w finally.
     """
     base_path = Path(output_dir)
     previous_umask = os.umask(0o077)
@@ -241,26 +356,35 @@ def write_snapshot(output_dir: str | os.PathLike[str], name: str, payload: bytes
         os.makedirs(base_path, mode=0o700, exist_ok=True)
         base_fd = os.open(base_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            os.mkdir(name, 0o700, dir_fd=base_fd)
-            sub_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base_fd)
+            if os.fstat(base_fd).st_mode & 0o077:
+                os.fchmod(base_fd, 0o700)
+            for attempt in range(1, MAX_NAME_ATTEMPTS + 1):
+                candidate = name if attempt == 1 else f"{name}-{attempt}"
+                try:
+                    os.mkdir(candidate, 0o700, dir_fd=base_fd)
+                except FileExistsError:
+                    if attempt == MAX_NAME_ATTEMPTS:
+                        raise
+                    continue
+                break
+            sub_fd = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base_fd)
             try:
-                fd = os.open(
-                    "snapshot.json",
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                    0o600,
-                    dir_fd=sub_fd,
-                )
-                with os.fdopen(fd, "wb") as handle:
-                    handle.write(payload)
-                    handle.flush()
-                    os.fsync(handle.fileno())
+                _write_file(sub_fd, payload)
+            except OSError:
+                for cleanup in (
+                    lambda: os.unlink("snapshot.json", dir_fd=sub_fd),
+                    lambda: os.rmdir(candidate, dir_fd=base_fd),
+                ):
+                    with contextlib.suppress(OSError):
+                        cleanup()
+                raise
             finally:
                 os.close(sub_fd)
         finally:
             os.close(base_fd)
     finally:
         os.umask(previous_umask)
-    return base_path / name / "snapshot.json"
+    return base_path / candidate / "snapshot.json"
 
 
 def actor_from_env(env: Mapping[str, str] | None = None) -> str:
@@ -319,6 +443,7 @@ def main(
     alive: Callable[[int], bool] = process_exists,
     uid_of: Callable[[int], str] = process_uid,
     start_of: Callable[[int], str] = process_start_ticks,
+    sockets_of: Callable[[int], frozenset[str]] = socket_inodes,
     log: LogFn = emit_event,
 ) -> int:
     """Główny przebieg: walidacja, zbiór, zapis 0700/0600, zdarzenie forensics_snapshot."""
@@ -341,6 +466,7 @@ def main(
         alive=alive,
         uid_of=uid_of,
         start_of=start_of,
+        sockets_of=sockets_of,
     )
     actor = actor_from_env()
     document: dict[str, object] = {
