@@ -46,13 +46,12 @@ RESUME_EXTRA_MAX_MB: int = 512
 # Potwierdzenie wznowienia: tyle ponownych odczytów stanu po `--signal resume` (sygnał jest asynchroniczny).
 RESUME_VERIFY_ATTEMPTS: int = 3
 # Przypomnienie o trwającym problemie (waiting/failed) — rzadziej niż cykl timera.
-REMIND_SECONDS: int = 1800
+REMIND_SECONDS: int = 86400  # raz na dobę (decyzja właściciela 2026-12-28, recenzja Pi: 48 alertów/dobę)
 LAST_STATE_NAME = "last.json"
 DEFAULT_STATE_DIR = Path("/var/lib/wlb-audit-resume")
 STATE_WAIT_SECONDS: float = 3.0
 STATE_POLL_SECONDS: float = 0.1
 COMMAND_TIMEOUT_SECONDS: float = 10.0
-TAG = "wlb-audit-resume"
 
 _SUSPENDED_RE = re.compile(r"^logging suspended = (yes|no)$", re.MULTILINE)
 # auditd 3.1.x: „... free space 123 MB"; auditd 4.x: „... free space = 123 MiB". Obie wartości w tej samej

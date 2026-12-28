@@ -426,3 +426,9 @@ def test_timer_is_started_not_only_enabled():
     tasks = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
     timer = next(t for t in tasks if t["name"] == "Włącz timer wznowienia zapisu audytu")
     assert timer["ansible.builtin.systemd_service"]["state"] == "started"
+
+
+def test_default_reminder_is_once_per_day():
+    # decyzja właściciela 2026-12-28 (recenzja Pi): przypomnienie o trwającym problemie raz na dobę
+    assert resume.REMIND_SECONDS == 86400
+    assert resume.DedupLog(Path("/nonexistent"), lambda *a: None).remind_seconds == 86400

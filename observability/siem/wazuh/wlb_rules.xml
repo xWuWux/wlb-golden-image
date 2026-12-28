@@ -310,7 +310,7 @@
   </rule>
 
   <!-- audit.resume (IMG-007): zapis audytu wstrzymany (waiting) albo helper nie działa (failed) —
-       wymaga reakcji. Helper emituje przy zmianie stanu + przypomnienie co 30 min (bez burzy alertów). -->
+       wymaga reakcji. Helper emituje przy zmianie stanu + przypomnienie raz na dobę (bez burzy alertów). -->
   <rule id="100139" level="10">
     <if_sid>100101</if_sid>
     <field name="wlb.app" type="pcre2">^wlb-audit-resume$</field>
