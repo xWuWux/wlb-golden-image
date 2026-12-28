@@ -47,6 +47,9 @@ def test_strip_comments_hcl_block_and_line():
         "# var.hash_dead\n"
         'val = "http://host//path" // trailing\n'
         "ok = var.live\n"
+        "doc = <<EOF\n"
+        "  # var.in_heredoc\n"
+        "EOF\n"
     )
     cleaned = cv.strip_comments(hcl, "packer/test.pkr.hcl")
     assert "var.dead" not in cleaned
@@ -55,6 +58,68 @@ def test_strip_comments_hcl_block_and_line():
     assert "trailing" not in cleaned
     assert '"http://host//path"' in cleaned
     assert "var.live" in cleaned
+    assert "var.in_heredoc" in cleaned
+
+
+def test_strip_comments_shell_preserves_param_expansion_and_heredoc():
+    sh = (
+        "#!/usr/bin/env bash\n"
+        "len=${#arr[@]} # real comment\n"
+        "trimmed=${var#prefix}\n"
+        "echo $foo#notcomment $?\n"
+        "cat <<'SQL'\n"
+        "# w heredoc zostaje var_in_sql\n"
+        "SQL\n"
+        "#}# nie zamyka nieistniejacego jinja\n"
+        "echo after_var\n"
+    )
+    cleaned = cv.strip_comments(sh, "ansible/roles/demo/files/run-tool")
+    assert "len=${#arr[@]}" in cleaned
+    assert "real comment" not in cleaned
+    assert "trimmed=${var#prefix}" in cleaned
+    assert "$foo#notcomment" in cleaned
+    assert "var_in_sql" in cleaned
+    assert "after_var" in cleaned
+
+
+def test_strip_comments_python_preserves_strings():
+    py = 'x = "# nie komentarz"\ny = """wieloliniowy\n# dalej string\n"""  # prawdziwy komentarz\n'
+    cleaned = cv.strip_comments(py, "ci/sample.py")
+    assert "# nie komentarz" in cleaned
+    assert "# dalej string" in cleaned
+    assert "prawdziwy komentarz" not in cleaned
+
+
+def test_duplicate_definition_and_docs_mention_are_not_usage(tmp_path: Path):
+    _write(tmp_path, "ansible/group_vars/all.yml", "dead_dup: 1\ndead_doc: 2\n")
+    _write(tmp_path, "ansible/roles/x/defaults/main.yml", "dead_dup: 9\n")
+    _write(tmp_path, "ansible/README.md", "Opis zmiennej dead_doc w dokumentacji.\n")
+
+    findings, total = cv.check(tmp_path)
+    assert total == 3
+    pairs = {(f.var.path, f.var.name, f.status) for f in findings}
+    assert ("ansible/group_vars/all.yml", "dead_dup", "duplicate") in pairs
+    assert ("ansible/roles/x/defaults/main.yml", "dead_dup", "duplicate") in pairs
+    assert ("ansible/group_vars/all.yml", "dead_dup", "unused") in pairs
+    assert ("ansible/roles/x/defaults/main.yml", "dead_dup", "unused") in pairs
+    assert ("ansible/group_vars/all.yml", "dead_doc", "unused") in pairs
+
+
+def test_quoted_yaml_key_is_unused_not_self_only(tmp_path: Path):
+    _write(tmp_path, "ansible/group_vars/all.yml", "\"dead_quoted\": 1\n'dead_single': 2\n")
+    findings, total = cv.check(tmp_path)
+    assert total == 2
+    assert [(f.var.name, f.status) for f in findings] == [
+        ("dead_quoted", "unused"),
+        ("dead_single", "unused"),
+    ]
+
+
+def test_invalid_yaml_returns_rc2_without_traceback(tmp_path: Path, capsys):
+    _write(tmp_path, "ansible/group_vars/all.yml", "bad: [unclosed\n")
+    assert cv.main(["--root", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "błąd składni YAML" in err
 
 
 def test_ansible_statuses_commented_self_only_non_prod_and_used(tmp_path: Path):
