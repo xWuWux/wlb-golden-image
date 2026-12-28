@@ -309,6 +309,15 @@
     <group>wlb_audit,</group>
   </rule>
 
+  <!-- audit.resume (IMG-007): przerwa w lokalnym zapisie audytu — wymaga reakcji -->
+  <rule id="100139" level="10">
+    <if_sid>100101</if_sid>
+    <field name="wlb.app" type="pcre2">^wlb-audit-resume$</field>
+    <field name="wlb.marker" type="pcre2">^audit_resume$</field>
+    <description>WLB: zapis audytu był wstrzymany (brak miejsca) — $(wlb.result), wolne $(wlb.free_mb) MB</description>
+    <group>wlb_ev_audit.resume,</group>
+  </rule>
+
   <!-- ===== Podszycie (#44): treść zdarzenia WLB z niezaufanego źródła ===== -->
   <rule id="100180" level="12">
     <if_sid>100100</if_sid>

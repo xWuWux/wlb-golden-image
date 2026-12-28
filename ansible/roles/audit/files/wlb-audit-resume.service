@@ -1,0 +1,14 @@
+[Unit]
+Description=WLB: wznowienie zapisu auditd po SUSPEND, gdy wróci miejsce (IMG-007)
+After=auditd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wlb-audit-resume
+TimeoutStartSec=30s
+MemoryMax=64M
+TasksMax=8
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

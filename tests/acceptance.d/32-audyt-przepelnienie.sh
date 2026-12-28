@@ -1,0 +1,23 @@
+# shellcheck shell=bash
+echo "== Audyt: polityka przepełnienia i auto-wznowienie (IMG-007, #32, #513) =="
+# Niezależny kontrakt wartości z IMG-007 — nie odczyt konfiguracji Ansible jako oczekiwania.
+# check_auditd_conf KEY EXPECTED: kod 0, gdy w /etc/audit/auditd.conf jest dokładnie KEY = EXPECTED.
+check_auditd_conf() {
+  grep -Eq "^[[:space:]]*$1[[:space:]]*=[[:space:]]*$2[[:space:]]*$" /etc/audit/auditd.conf
+}
+while read -r key expected; do
+  expect_ok "auditd.conf: $key = $expected" check_auditd_conf "$key" "$expected"
+done <<'AUDITD'
+max_log_file_action ROTATE
+space_left_action SYSLOG
+admin_space_left_action ROTATE
+disk_full_action SUSPEND
+disk_error_action SYSLOG
+AUDITD
+# Akcje zatrzymujące VM odrzucone w IMG-007 (ryzyko DoS badaczy).
+expect_fail "auditd.conf bez HALT/SINGLE (IMG-007)" grep -Eiq '_action[[:space:]]*=[[:space:]]*(halt|single)' /etc/audit/auditd.conf
+expect_ok "backlog_limit audytu 8192 w jądrze" bash -c 'auditctl -s | grep -qx "backlog_limit 8192"'
+expect_ok "timer wznowienia zapisu audytu aktywny" systemctl is-active --quiet wlb-audit-resume.timer
+# Helper bez wstrzymania zapisu: kod 0 i brak sygnału resume (nie zaśmieca logu auditd).
+expect_ok "wlb-audit-resume: bez SUSPEND kończy się kodem 0" /usr/local/sbin/wlb-audit-resume
+expect_ok "rsyslog → SIEM: queue.timeoutEnqueue=0 (IMG-007)" grep -q 'queue.timeoutEnqueue="0"' /etc/rsyslog.d/60-wlb-siem.conf

@@ -1,0 +1,159 @@
+#!/usr/bin/python3
+"""Automatyczne wznowienie zapisu auditd po SUSPEND, gdy wróci miejsce na dysku (IMG-007, #32, #513).
+
+auditd 3.1.2 po `disk_full_action=SUSPEND` NIE wznawia zapisu sam — wymaga sygnału z zewnątrz
+(auditd.conf(5): „adding service auditd resume to the script"; auditctl(8): `--signal resume`).
+Ten helper uruchamiany z timera (co 60 s, jako root):
+
+1. prosi auditd o raport stanu (`auditctl --signal state` → `/var/run/auditd.state`),
+2. gdy `logging suspended = no` — kończy się bez śladu (SIGUSR2 bez potrzeby zostawiałby w logu
+   „attempting to resume logging" co minutę — kod auditd nie sprawdza, czy zapis był wstrzymany),
+3. gdy zapis jest wstrzymany, a wolne miejsce na partycji audytu >= RESUME_MARGIN × admin_space_left
+   (histereza: bez niej resume tuż przy progu od razu wraca do SUSPEND) — wysyła
+   `auditctl --signal resume`,
+4. w każdym przypadku z punktu 3 (wznowienie, dalsze czekanie, błąd) emituje zdarzenie
+   `audit.resume` do syslog → SIEM: przerwa w zapisie audytu ma być głośna, nie cicha.
+
+Kody wyjścia: 0 — bez działania albo wznowiono / czekamy na miejsce; 1 — błąd (brak raportu stanu,
+nieudany sygnał). Raport stanu z niepełnymi polami (np. auditd bez zapisu do pliku) to błąd.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+import subprocess
+import sys
+import syslog
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+STATE_FILE = Path("/var/run/auditd.state")
+AUDITCTL = "/usr/sbin/auditctl"
+# Wznów dopiero przy wolnym miejscu >= 1,5 × admin_space_left: margines nad progiem akcji awaryjnej.
+RESUME_MARGIN: float = 1.5
+STATE_WAIT_SECONDS: float = 3.0
+STATE_POLL_SECONDS: float = 0.1
+COMMAND_TIMEOUT_SECONDS: float = 10.0
+TAG = "wlb-audit-resume"
+
+_SUSPENDED_RE = re.compile(r"^logging suspended = (yes|no)$", re.MULTILINE)
+_FREE_RE = re.compile(r"^Logging partition free space (\d+) MB$", re.MULTILINE)
+_ADMIN_RE = re.compile(r"^admin_space_left setting (\d+) MB$", re.MULTILINE)
+
+
+class ResumeError(Exception):
+    """Błąd pobrania stanu lub wysłania sygnału; `code` trafia do pola reason zdarzenia."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class AuditState:
+    """Wycinek raportu stanu auditd potrzebny do decyzji o wznowieniu."""
+
+    suspended: bool
+    free_mb: int
+    admin_space_left_mb: int
+
+
+def parse_state(text: str) -> AuditState:
+    """Parsuje raport `write_logging_state` auditd 3.1.x; brak któregoś pola → ResumeError."""
+    suspended, free, admin = _SUSPENDED_RE.search(text), _FREE_RE.search(text), _ADMIN_RE.search(text)
+    if not (suspended and free and admin):
+        raise ResumeError("state_incomplete")
+    return AuditState(suspended.group(1) == "yes", int(free.group(1)), int(admin.group(1)))
+
+
+def resume_threshold_mb(state: AuditState, margin: float = RESUME_MARGIN) -> int:
+    """Minimalne wolne miejsce (MB) do wznowienia; co najmniej 1 MB."""
+    return max(1, math.ceil(state.admin_space_left_mb * margin))
+
+
+def _run(argv: Sequence[str]) -> None:
+    # Stałe argv bez powłoki; ścieżka auditctl pochodzi z kodu.
+    result = subprocess.run(list(argv), check=False, timeout=COMMAND_TIMEOUT_SECONDS, capture_output=True)  # noqa: S603  # nosec B603
+    if result.returncode != 0:
+        raise ResumeError("auditctl_failed")
+
+
+def request_state(
+    state_file: Path = STATE_FILE,
+    auditctl: str = AUDITCTL,
+    *,
+    run: Callable[[Sequence[str]], None] = _run,
+    wait_seconds: float = STATE_WAIT_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str:
+    """Prosi auditd o świeży raport stanu i czeka, aż plik się zmieni (auditd pisze go asynchronicznie)."""
+    try:
+        before = state_file.stat().st_mtime_ns
+    except FileNotFoundError:
+        before = None
+    run([auditctl, "--signal", "state"])
+    for _ in range(max(1, int(wait_seconds / STATE_POLL_SECONDS))):
+        try:
+            if state_file.stat().st_mtime_ns != before:
+                return state_file.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            pass
+        sleep(STATE_POLL_SECONDS)
+    raise ResumeError("state_timeout")
+
+
+def emit(result: str, free_mb: int | None, threshold_mb: int | None, reason: str) -> None:
+    """Jedno miejsce emisji zdarzenia audit.resume (observability/contract.yml)."""
+    free = "" if free_mb is None else free_mb
+    threshold = "" if threshold_mb is None else threshold_mb
+    syslog.openlog(ident="wlb-audit-resume", facility=syslog.LOG_DAEMON)
+    syslog.syslog(
+        syslog.LOG_WARNING, f"audit_resume result={result} free_mb={free} threshold_mb={threshold} reason={reason}"
+    )
+
+
+def run_once(
+    *,
+    fetch_state: Callable[[], str] = request_state,
+    run: Callable[[Sequence[str]], None] = _run,
+    auditctl: str = AUDITCTL,
+    margin: float = RESUME_MARGIN,
+    log: Callable[[str, int | None, int | None, str], None] = emit,
+) -> int:
+    try:
+        state = parse_state(fetch_state())
+    except (ResumeError, OSError, subprocess.SubprocessError) as error:
+        log("failed", None, None, error.code if isinstance(error, ResumeError) else "state_unavailable")
+        return 1
+    if not state.suspended:
+        return 0
+    threshold = resume_threshold_mb(state, margin)
+    if state.free_mb < threshold:
+        log("waiting", state.free_mb, threshold, "low_space")
+        return 0
+    try:
+        run([auditctl, "--signal", "resume"])
+    except (ResumeError, OSError, subprocess.SubprocessError):
+        log("failed", state.free_mb, threshold, "resume_signal_failed")
+        return 1
+    log("resumed", state.free_mb, threshold, "space_available")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args:
+        print("użycie: wlb-audit-resume (bez argumentów)", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("wlb-audit-resume: wymaga uprawnień roota", file=sys.stderr)
+        return 2
+    return run_once()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

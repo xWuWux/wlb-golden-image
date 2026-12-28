@@ -1,0 +1,229 @@
+"""wlb-audit-resume (IMG-007, #32, #513): wznowienie zapisu auditd po SUSPEND tylko przy miejscu."""
+
+import importlib.machinery
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+ROLE = ROOT / "ansible/roles/audit"
+loader = importlib.machinery.SourceFileLoader("wlb_audit_resume", str(ROLE / "files/wlb-audit-resume"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+resume = importlib.util.module_from_spec(spec)
+sys.modules[loader.name] = resume  # @dataclass rozwiązuje adnotacje przez sys.modules
+loader.exec_module(resume)
+
+# Wycinek prawdziwego formatu write_logging_state (audit-userspace v3.1.2, src/auditd-event.c).
+STATE = """audit version = 3.1.2
+current time = 12/28/26 12:00:00
+process priority = -4
+writing to logs = yes
+current log size = 2048 KB
+max log size = 51200 KB
+logs detected last rotate/shift = 0
+space left on partition = {space}
+Logging partition free space {free} MB
+space_left setting 2560 MB
+admin_space_left setting {admin} MB
+logging suspended = {suspended}
+file system space action performed = no
+admin space action performed = no
+disk error detected = no
+"""
+
+
+def state(suspended="yes", free=2000, admin=1024, space="no"):
+    return STATE.format(suspended=suspended, free=free, admin=admin, space=space)
+
+
+class Recorder:
+    def __init__(self):
+        self.events = []
+        self.commands = []
+
+    def log(self, result, free, threshold, reason):
+        self.events.append((result, free, threshold, reason))
+
+    def run(self, argv):
+        self.commands.append(list(argv))
+
+
+def test_parse_state_reads_suspension_and_space():
+    parsed = resume.parse_state(state(suspended="yes", free=123, admin=45))
+    assert parsed == resume.AuditState(suspended=True, free_mb=123, admin_space_left_mb=45)
+    assert resume.parse_state(state(suspended="no")).suspended is False
+
+
+def test_parse_state_without_logging_fields_is_error():
+    # auditd bez zapisu do pliku (write_logs=no) nie wypisuje pól miejsca — nie zgadujemy stanu.
+    with pytest.raises(resume.ResumeError) as error:
+        resume.parse_state("audit version = 3.1.2\nwriting to logs = no\n")
+    assert error.value.code == "state_incomplete"
+
+
+@pytest.mark.parametrize(("admin", "expected"), [(1024, 1536), (0, 1), (1, 2), (3, 5)])
+def test_threshold_has_margin_and_minimum(admin, expected):
+    assert resume.resume_threshold_mb(resume.AuditState(True, 0, admin)) == expected
+
+
+def test_not_suspended_does_nothing_and_logs_nothing():
+    rec = Recorder()
+    assert resume.run_once(fetch_state=lambda: state(suspended="no"), run=rec.run, log=rec.log) == 0
+    assert rec.commands == [] and rec.events == []
+
+
+def test_suspended_with_space_sends_resume_and_reports():
+    rec = Recorder()
+    rc = resume.run_once(
+        fetch_state=lambda: state(free=2000, admin=1024), run=rec.run, auditctl="/x/auditctl", log=rec.log
+    )
+    assert rc == 0
+    assert rec.commands == [["/x/auditctl", "--signal", "resume"]]
+    assert rec.events == [("resumed", 2000, 1536, "space_available")]
+
+
+def test_suspended_below_threshold_waits_loudly_without_signal():
+    rec = Recorder()
+    assert resume.run_once(fetch_state=lambda: state(free=1535, admin=1024), run=rec.run, log=rec.log) == 0
+    assert rec.commands == []
+    assert rec.events == [("waiting", 1535, 1536, "low_space")]
+
+
+def test_resume_signal_failure_is_reported():
+    rec = Recorder()
+
+    def failing(argv):
+        raise resume.ResumeError("auditctl_failed")
+
+    assert resume.run_once(fetch_state=lambda: state(), run=failing, log=rec.log) == 1
+    assert rec.events == [("failed", 2000, 1536, "resume_signal_failed")]
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (resume.ResumeError("state_timeout"), "state_timeout"),
+        (OSError("brak"), "state_unavailable"),
+        (subprocess.TimeoutExpired("auditctl", 10), "state_unavailable"),
+    ],
+)
+def test_state_failure_is_reported(error, reason):
+    rec = Recorder()
+
+    def fetch():
+        raise error
+
+    assert resume.run_once(fetch_state=fetch, run=rec.run, log=rec.log) == 1
+    assert rec.events == [("failed", None, None, reason)] and rec.commands == []
+
+
+def test_request_state_waits_for_fresh_report(tmp_path):
+    state_file = tmp_path / "auditd.state"
+    state_file.write_text("stary raport\n")
+    old = state_file.stat().st_mtime_ns
+    calls, sleeps = [], []
+
+    def run(argv):
+        calls.append(list(argv))
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 2:  # auditd pisze raport asynchronicznie, po chwili
+            state_file.write_text(state())
+            os.utime(state_file, ns=(old + 10**9, old + 10**9))
+
+    text = resume.request_state(state_file, "/x/auditctl", run=run, sleep=sleep)
+    assert calls == [["/x/auditctl", "--signal", "state"]]
+    assert "logging suspended = yes" in text
+    assert len(sleeps) == 2
+
+
+def test_request_state_creates_missing_file_and_times_out(tmp_path):
+    state_file = tmp_path / "auditd.state"
+    with pytest.raises(resume.ResumeError) as error:
+        resume.request_state(state_file, "/x/auditctl", run=lambda argv: None, wait_seconds=0.3, sleep=lambda s: None)
+    assert error.value.code == "state_timeout"
+
+    def run(argv):
+        state_file.write_text(state())
+
+    assert "logging suspended" in resume.request_state(state_file, "/x/auditctl", run=run, sleep=lambda s: None)
+
+
+def test_run_raises_on_nonzero_exit(monkeypatch):
+    monkeypatch.setattr(resume.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1))
+    with pytest.raises(resume.ResumeError):
+        resume._run(["/x/auditctl", "--signal", "state"])
+    monkeypatch.setattr(resume.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0))
+    resume._run(["/x/auditctl", "--signal", "state"])
+
+
+def test_emit_matches_contract_fields(monkeypatch):
+    sent = []
+    monkeypatch.setattr(resume.syslog, "openlog", lambda **kw: sent.append(("open", kw["ident"])))
+    monkeypatch.setattr(resume.syslog, "syslog", lambda prio, msg: sent.append(("msg", msg)))
+    resume.emit("failed", None, None, "state_unavailable")
+    resume.emit("resumed", 10, 5, "space_available")
+    contract = yaml.safe_load((ROOT / "observability/contract.yml").read_text())
+    event = next(e for e in contract["events"] if e["name"] == "audit.resume")
+    assert sent[0] == ("open", event["source"]["tag"])
+    for kind, msg in sent:
+        if kind != "msg":
+            continue
+        marker, _, rest = msg.partition(" ")
+        assert marker == event["source"]["marker"]
+        values = dict(item.split("=", 1) for item in rest.split(" "))
+        assert set(values) == set(event["fields"])
+        for name, pattern in event["fields"].items():
+            assert re.search(pattern, values[name]), (name, values[name])
+
+
+def test_main_rejects_arguments_and_non_root(monkeypatch, capsys):
+    assert resume.main(["--cokolwiek"]) == 2
+    monkeypatch.setattr(resume.os, "geteuid", lambda: 1000)
+    assert resume.main([]) == 2
+    assert "roota" in capsys.readouterr().err
+    monkeypatch.setattr(resume.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(resume, "run_once", lambda: 0)
+    assert resume.main([]) == 0
+
+
+def test_role_applies_img007_policy_and_backlog():
+    defaults = yaml.safe_load((ROOT / "ansible/group_vars/all.yml").read_text())
+    conf = defaults["wlb_auditd_conf"]
+    # IMG-007: ciągłość — żadnej akcji zatrzymującej VM; SUSPEND tylko przy pełnym dysku (z auto-resume).
+    assert not {v.upper() for v in conf.values()} & {"HALT", "SINGLE"}
+    assert conf["disk_full_action"] == "SUSPEND"
+    assert conf["admin_space_left_action"] == "ROTATE"
+    assert conf["space_left_action"] == "SYSLOG"
+    assert int(conf["space_left"].rstrip("%")) > int(conf["admin_space_left"].rstrip("%"))
+    assert int(defaults["wlb_audit_backlog_limit"]) >= 8192
+
+    tasks = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
+    by_name = {t["name"]: t for t in tasks}
+    conf_task = by_name["Polityka miejsca na dysku audytu (auditd.conf, IMG-007)"]
+    assert conf_task["ansible.builtin.lineinfile"]["path"] == "/etc/audit/auditd.conf"
+    assert conf_task["notify"] == "Restart auditd"
+    backlog = by_name["Limit buforów audytu (IMG-007, zgłoszenie 513)"]["ansible.builtin.copy"]
+    # augenrules(8): pliki w kolejności nazw, ostatnie -b wygrywa — nasz plik musi sortować się po audit.rules
+    assert Path(backlog["dest"]).name > "audit.rules"
+    assert "-b {{ wlb_audit_backlog_limit | int }}" in backlog["content"]
+    assert (
+        by_name["Helper wznowienia zapisu audytu"]["ansible.builtin.copy"]["dest"] == "/usr/local/sbin/wlb-audit-resume"
+    )
+    assert by_name["Włącz timer wznowienia zapisu audytu"]["ansible.builtin.systemd_service"]["enabled"] is True
+
+
+def test_units_are_hardened_and_periodic():
+    service = (ROLE / "files/wlb-audit-resume.service").read_text()
+    timer = (ROLE / "files/wlb-audit-resume.timer").read_text()
+    assert "ExecStart=/usr/local/sbin/wlb-audit-resume" in service
+    for line in ("NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=true", "PrivateTmp=true"):
+        assert line in service
+    assert "OnUnitActiveSec=60s" in timer and "Unit=wlb-audit-resume.service" in timer
