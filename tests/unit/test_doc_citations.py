@@ -114,10 +114,19 @@ def test_wersje_obrazow_i_porty_nie_pasuja():
         assert find_citations(s, "d.md") == []
 
 
-def test_jednoczlonowa_nazwa_pomijana(tmp_path):
-    # brak '/' w ścieżce -> zbyt wieloznaczne, pomijamy (bez fałszywego alarmu)
-    root = _repo(tmp_path, {"docs/d.md": "patrz README.md:9999"})
-    assert scan(root, "docs") == []
+def test_jednoczlonowa_nazwa_i_root_docs_w_scan(tmp_path):
+    # Znane dokumenty korzenia (README.md:9999) są sprawdzane w scan() / --gate;
+    # przypadkowa nazwa bez '/' (x.sh:10) nadal jest pomijana jako wieloznaczna.
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "patrz `README.md:9999` oraz `README.md:1` i `x.sh:10`"},
+        {"README.md": "# Tytuł\n"},
+    )
+    findings = scan(root, "docs")
+    assert [(f.citation.path, f.citation.line, f.reason) for f in findings] == [
+        ("README.md", 9999, "linia-poza-zakresem")
+    ]
+    assert main(["--root", str(root), "--scope", "docs", "--gate"]) == 1
 
 
 def test_rozwiazanie_wzgledem_katalogu_dokumentu(tmp_path):
@@ -127,7 +136,7 @@ def test_rozwiazanie_wzgledem_katalogu_dokumentu(tmp_path):
 
 
 def test_zakres_all_obejmuje_cale_repo(tmp_path):
-    root = _repo(tmp_path, {"README.md": "`ci/t.sh:9`"}, {"ci/t.sh": FIVE})
+    root = _repo(tmp_path, {"docs/d.md": "OK", "README.md": "`ci/t.sh:9`"}, {"ci/t.sh": FIVE})
     # scope docs: README poza zakresem -> brak; scope all: wykrywa
     assert scan(root, "docs") == []
     assert len(scan(root, "all")) == 1
@@ -158,8 +167,10 @@ def test_main_bramka_z_env(tmp_path, monkeypatch):
     assert main(["--root", str(root), "--scope", "docs"]) == 1
 
 
-def test_main_zly_root_zwraca_2(tmp_path):
+def test_main_zly_root_i_scope_zwracaja_2(tmp_path):
     assert main(["--root", str(tmp_path / "nie-ma"), "--scope", "docs"]) == 2
+    root = _repo(tmp_path, {"docs/d.md": "`ci/t.sh:1`"}, {"ci/t.sh": FIVE})
+    assert main(["--root", str(root), "--scope", "docs-all"]) == 2
 
 
 def test_pusta_linia_pojedyncza_i_zakres(tmp_path):
@@ -424,6 +435,56 @@ def test_find_drifted_citations_granica_bez_zmian_i_root_docs(tmp_path):
     ]
 
 
+def test_find_drifted_citations_three_dot_nie_zglosi_zmian_tylko_na_base(tmp_path):
+    import shutil
+    import subprocess
+
+    git_bin = shutil.which("git") or "/usr/bin/git"
+
+    def _git(*args: str) -> None:
+        subprocess.run([git_bin, "-C", str(tmp_path), *args], check=True)  # noqa: S603  # nosec B603
+
+    base_lines = "".join(f"L{i}\n" for i in range(1, 25))
+    root = _repo(tmp_path, {"docs/d.md": "`ci/x.py:10`"}, {"ci/x.py": base_lines})
+    _git("init", "-q", "-b", "main")
+    _git("config", "user.email", "t@example.com")
+    _git("config", "user.name", "t")
+    _git("add", ".")
+    _git("commit", "-qm", "base")
+
+    # Gałąź zmienia tylko linię 20 (po cytowanej :10).
+    _git("checkout", "-qb", "feat")
+    (tmp_path / "ci/x.py").write_text(base_lines.replace("L20\n", "L20\nFEAT\n"), encoding="utf-8")
+    _git("add", "ci/x.py")
+    _git("commit", "-qm", "feat change at 20")
+
+    # main dodaje 3 linie na początku pliku — dwukropkowy diff zgłosiłby dryf od :1.
+    _git("checkout", "-q", "main")
+    (tmp_path / "ci/x.py").write_text("M1\nM2\nM3\n" + base_lines, encoding="utf-8")
+    _git("add", "ci/x.py")
+    _git("commit", "-qm", "main change at top")
+
+    _git("checkout", "-q", "feat")
+    assert find_drifted_citations(root, "docs", "main") == []
+
+
+def test_main_blad_diff_base_nie_psuje_raportu(tmp_path, capsys):
+    root = _repo(tmp_path, {"docs/d.md": "`ci/t.sh:1`"}, {"ci/t.sh": FIVE})
+    assert main(["--root", str(root), "--scope", "docs", "--diff-base", "nie-ma-takiej-rewizji"]) == 0
+    err = capsys.readouterr().err
+    assert "[RAPORT --diff-base nie-ma-takiej-rewizji pominięty:" in err
+
+
+def test_scan_status_contradictions_pomija_bloki_kodu(tmp_path):
+    rb_fenced_todo = "# RB\n\n> **STATUS: OPERACYJNY**\n\n## 0. Checklista\n\n```md\n- [ ] przykład w kodzie\n```\n"
+    rb_fenced_status = "```md\nSTATUS: OPERACYJNY\n```\n\n- [ ] poza nagłówkiem\n"
+    root = _repo(
+        tmp_path,
+        {"docs/runbooks/fenced.md": rb_fenced_todo, "docs/runbooks/status_in_code.md": rb_fenced_status},
+    )
+    assert scan_status_contradictions(root, "docs") == []
+
+
 def test_scan_status_contradictions_sekcje_limit_i_pierwsze_piec(tmp_path):
     late = "x\n" * 25 + "STATUS: OPERACYJNY\n\n- [ ] todo\n"
     other = "# RB\n\nSTATUS: OPERACYJNY\n\n## Opis\n\n- [ ] nie checklista\n"
@@ -476,9 +537,8 @@ def test_main_diff_base_raport_i_blad_ref(tmp_path, capsys):
     assert "[RAPORT --diff-base HEAD~1]" in out
     assert "mozliwy-dryf" in out
 
-    assert main(["--root", str(root), "--scope", "docs", "--diff-base", "brak-ref"]) == 2
-    err = capsys.readouterr().err
-    assert "BŁĄD: błąd konfiguracji lub parsera:" in err
+    assert main(["--root", str(root), "--scope", "docs", "--diff-base", "brak-ref"]) == 0
+    assert "[RAPORT --diff-base brak-ref pominięty:" in capsys.readouterr().err
 
 
 def test_main_nieznany_argument_zwraca_2():

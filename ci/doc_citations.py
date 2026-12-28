@@ -7,18 +7,17 @@ Uzupełnia rodzinę testów anty-halucynacyjnych (symbol_refs.py — symbole; ch
 w jego zakresie oraz nie wskazują wyłącznie pustej linii (`pusta-linia`).
 
 Dodatkowe tryby raportowe (opcjonalne, bez wpływu na podstawową bramkę `--gate`):
-- `--check-content`: heurytyki treści (`niezgodna-fraza`, `brak-tokenu`, `tylko-naglowek`
-  z pominięciem bloków kodu w pliku docelowym); obejmuje też znane pliki korzenia repo
-  (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`).
+- `--check-content`: heurystyki treści (`niezgodna-fraza`, `brak-tokenu`, `tylko-naglowek`
+  z pominięciem bloków kodu w pliku docelowym).
 - `--diff-base REF`: detektor dryfu numerów linii — wypisuje cytaty do plików zmienionych
-  w `REF..HEAD` (z `line_end >= pierwsza zmieniona linia` przy przesunięciu liczby linii).
+  w `REF...HEAD` (od wspólnego przodka / merge-base).
 - `--check-status`: ostrzega, gdy runbook ma w nagłówku `STATUS:` z `OPERACYJNY`/`ZATWIERDZONY`,
-  a checklista wstępna zawiera jeszcze niezaznaczone `- [ ]`.
+  a checklista wstępna zawiera jeszcze niezaznaczone `- [ ]` (z pominięciem bloków kodu).
 
 Zasady:
 - Deterministyczny, offline, bez sieci i LLM.
-- Tylko cytaty z separatorem katalogu (`a/b.ext:N`) w trybie podstawowym; w `--check-content`
-  także jawna lista plików korzenia repo.
+- Cytaty z separatorem katalogu (`a/b.ext:N`) oraz jawna lista znanych dokumentów korzenia
+  repo (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`).
 - URL-e (`http://host/x.md:5`), wersje obrazów (`ubuntu:24.04`) i porty (`localhost:8080`) nie
   pasują (wymagane realne rozszerzenie pliku + brak `://` tuż przed cytatem).
 - Ścieżkę rozwiązujemy względem korzenia repo ORAZ katalogu cytującego dokumentu (dowolne trafia).
@@ -60,7 +59,7 @@ _EXTS = (
 )
 # `ścieżka-z-/-i-kropkami.ext:LINIA(-LINIA)?` — wymagamy co najmniej jednego `/` w ścieżce.
 _CITATION_RE = re.compile(r"(?P<path>[\w.\-]*/[\w./\-]*\.(?:" + "|".join(_EXTS) + r")):(?P<a>\d+)(?:-(?P<b>\d+))?")
-# Znane dokumenty w korzeniu repo — sprawdzane w trybie `--check-content`.
+# Znane dokumenty w korzeniu repo — sprawdzane w trybie podstawowym oraz raportowych.
 _ROOT_DOCS = ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md")
 _ROOT_CITATION_RE = re.compile(
     r"(?<![/\w.\-])(?P<path>" + "|".join(re.escape(name) for name in _ROOT_DOCS) + r"):(?P<a>\d+)(?:-(?P<b>\d+))?"
@@ -109,8 +108,8 @@ class Finding:
 def iter_markdown(root: Path, scope: str) -> list[Path]:
     """Lista plików .md w zakresie. scope='docs' -> docs/**; scope='all' -> całe repo (bez vendoru)."""
     base = root if scope == "all" else root / scope
-    if not base.exists():
-        return []  # brak katalogu zakresu = brak dokumentów do sprawdzenia (nie błąd)
+    if not base.is_dir():
+        raise ValueError(f"nieznany zakres --scope '{scope}' (katalog nie istnieje: {base})")
     out: list[Path] = []
     for p in sorted(base.rglob("*.md")):
         if any(part in _SKIP_DIRS for part in p.relative_to(root).parts):
@@ -263,7 +262,7 @@ def check_citation_content(cit: Citation, root: Path) -> list[Finding]:
         head = cit.doc_text[: cit.match_start]
         if tm := _TOKEN_BEFORE_RE.search(head):
             token = tm.group(1)
-            if "/" not in token and token not in segment:
+            if token not in segment:
                 findings.append(Finding(cit, "brak-tokenu", f"token `{token}` nie występuje w {cit.path}:{lo}-{hi}"))
 
     if lo == hi and resolved.suffix == ".md":
@@ -278,7 +277,7 @@ def scan(root: Path, scope: str) -> list[Finding]:
     for doc in iter_markdown(root, scope):
         rel = str(doc.relative_to(root))
         text = doc.read_text(encoding="utf-8", errors="replace")
-        for cit in find_citations(text, rel):
+        for cit in find_citations(text, rel, include_root_docs=True):
             f = check_citation(cit, root)
             if f is not None:
                 findings.append(f)
@@ -321,10 +320,10 @@ def parse_diff_shifts(diff_text: str) -> dict[str, int]:
 
 
 def find_drifted_citations(root: Path, scope: str, diff_base: str) -> list[Finding]:
-    """Szuka cytatów `plik:N`, gdzie `diff_base..HEAD` przesunął linie przed lub w `N`."""
+    """Szuka cytatów `plik:N`, gdzie `diff_base...HEAD` przesunął linie przed lub w `N`."""
     git_bin = shutil.which("git") or "/usr/bin/git"
     proc = subprocess.run(  # noqa: S603  # nosec B603
-        [git_bin, "-C", str(root), "diff", "-U0", f"{diff_base}..HEAD"],
+        [git_bin, "-C", str(root), "diff", "-U0", f"{diff_base}...HEAD"],
         capture_output=True,
         text=True,
         check=True,
@@ -359,9 +358,12 @@ def scan_status_contradictions(root: Path, scope: str) -> list[Finding]:
     findings: list[Finding] = []
     for doc in iter_markdown(root, scope):
         rel = str(doc.relative_to(root))
-        lines = _read_lines(doc)
+        text = doc.read_text(encoding="utf-8", errors="replace")
+        non_fenced = list(_iter_non_fenced_lines(text))
         status_line: int | None = None
-        for idx, line in enumerate(lines[:25], start=1):
+        for idx, line in non_fenced:
+            if idx > 25:
+                break
             if _STATUS_HEADER_RE.search(line):
                 status_line = idx
                 break
@@ -369,7 +371,7 @@ def scan_status_contradictions(root: Path, scope: str) -> list[Finding]:
             continue
         unchecked: list[int] = []
         in_allowed_section = True
-        for idx, line in enumerate(lines, start=1):
+        for idx, line in non_fenced:
             if idx > status_line and line.startswith("## "):
                 in_allowed_section = bool(_CHECKLIST_HEADING_RE.match(line))
                 continue
@@ -439,12 +441,28 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         findings = scan(root, args.scope)
-        content_findings = scan_content(root, args.scope) if args.check_content else []
-        status_findings = scan_status_contradictions(root, args.scope) if args.check_status else []
-        drift_findings = find_drifted_citations(root, args.scope, args.diff_base) if args.diff_base else []
     except Exception as exc:
         print(f"BŁĄD: błąd konfiguracji lub parsera: {exc}", file=sys.stderr)
         return 2
+
+    def _run_report(label: str, fn) -> list[Finding]:
+        try:
+            return fn()
+        except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError) as exc:
+            print(f"[RAPORT {label} pominięty: {exc}]", file=sys.stderr)
+            return []
+
+    content_findings = (
+        _run_report("--check-content", lambda: scan_content(root, args.scope)) if args.check_content else []
+    )
+    status_findings = (
+        _run_report("--check-status", lambda: scan_status_contradictions(root, args.scope)) if args.check_status else []
+    )
+    drift_findings = (
+        _run_report(f"--diff-base {args.diff_base}", lambda: find_drifted_citations(root, args.scope, args.diff_base))
+        if args.diff_base
+        else []
+    )
 
     if content_findings:
         print(f"\n[RAPORT --check-content] Wykryto {len(content_findings)} ostrzeżeń treści:")
