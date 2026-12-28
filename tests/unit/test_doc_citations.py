@@ -17,8 +17,12 @@ if str(REPO_ROOT) not in sys.path:
 from ci.doc_citations import (  # noqa: E402
     check_citation,
     find_citations,
+    find_drifted_citations,
     main,
+    parse_diff_shifts,
     scan,
+    scan_content,
+    scan_status_contradictions,
 )
 
 
@@ -156,3 +160,107 @@ def test_main_bramka_z_env(tmp_path, monkeypatch):
 
 def test_main_zly_root_zwraca_2(tmp_path):
     assert main(["--root", str(tmp_path / "nie-ma"), "--scope", "docs"]) == 2
+
+
+def test_pusta_linia_pojedyncza_i_zakres(tmp_path):
+    content = "L1\n\n\nL4\n"
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`ci/t.sh:2` i `ci/t.sh:2-3` oraz `ci/t.sh:1-2`"},
+        {"ci/t.sh": content},
+    )
+    findings = scan(root, "docs")
+    assert [f.reason for f in findings] == ["pusta-linia", "pusta-linia"]
+    assert [f.citation.bounds() for f in findings] == [(2, 2), (2, 3)]
+
+
+def test_niezgodna_fraza_i_root_docs(tmp_path):
+    readme = "## Otwarte kwestie\n\nInna treść\n"
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "(`README.md:3` „Otwarte kwestie”) oraz (`README.md:1` „otwarte  kwestie”)"},
+        {"README.md": readme},
+    )
+    findings = scan_content(root, "docs")
+    mismatch = [f for f in findings if f.reason == "niezgodna-fraza"]
+    assert len(mismatch) == 1
+    assert mismatch[0].citation.path == "README.md"
+    assert mismatch[0].citation.line == 3
+
+
+def test_brak_tokenu_obok_cytatu(tmp_path):
+    code = "def real_fn():\n    return 1\n"
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`real_fn` (`ci/x.py:1`) oraz `missing_fn` (`ci/x.py:1-2`)"},
+        {"ci/x.py": code},
+    )
+    findings = scan_content(root, "docs")
+    assert [f.reason for f in findings] == ["brak-tokenu"]
+    assert "missing_fn" in findings[0].detail
+
+
+def test_tylko_naglowek_pomija_komentarze_w_bloku_kodu(tmp_path):
+    target = "# Nagłówek\n\n```sh\n# komentarz bash\n```\n"
+    root = _repo(
+        tmp_path,
+        {"docs/d.md": "`docs/t.md:1` i `docs/t.md:4`"},
+        {"docs/t.md": target},
+    )
+    findings = scan_content(root, "docs")
+    assert [f.reason for f in findings] == ["tylko-naglowek"]
+    assert findings[0].citation.line == 1
+
+
+def test_parse_diff_shifts_i_find_drifted_citations(tmp_path):
+    import shutil
+    import subprocess
+
+    diff = "@@ -10,0 +11,3 @@\n+a\n+b\n+c\n"
+    assert parse_diff_shifts("+++ b/ci/x.py\n" + diff) == {"ci/x.py": 11}
+    assert parse_diff_shifts("+++ b/ci/x.py\n@@ -10,1 +10,1 @@\n-a\n+b\n") == {}
+
+    git_bin = shutil.which("git") or "/usr/bin/git"
+
+    def _git(*args: str) -> None:
+        subprocess.run([git_bin, "-C", str(tmp_path), *args], check=True)  # noqa: S603  # nosec B603
+
+    _repo(tmp_path, {"docs/d.md": "`ci/x.py:3` i `ci/x.py:1`"}, {"ci/x.py": "a\nb\nc\n"})
+    _git("init", "-q")
+    _git("config", "user.email", "t@example.com")
+    _git("config", "user.name", "t")
+    _git("add", ".")
+    _git("commit", "-qm", "init")
+
+    (tmp_path / "ci/x.py").write_text("NEW\na\nb\nc\n", encoding="utf-8")
+    _git("add", "ci/x.py")
+    _git("commit", "-qm", "shift")
+
+    drift = find_drifted_citations(tmp_path, "docs", "HEAD~1")
+    assert len(drift) == 2
+    assert all(f.reason == "mozliwy-dryf" for f in drift)
+
+
+def test_scan_status_contradictions(tmp_path):
+    rb_bad = "# RB\n\n> **STATUS: mechanizm OPERACYJNY**\n\n## 0. Checklista startu\n\n- [x] ok\n- [ ] brak\n"
+    rb_draft = "# RB\n\n> **STATUS: DRAFT**\n\n## 0. Checklista\n\n- [ ] brak\n"
+    rb_ok = "# RB\n\n> **STATUS: OPERACYJNY**\n\n## 0. Checklista\n\n- [x] ok\n"
+    root = _repo(
+        tmp_path,
+        {"docs/runbooks/bad.md": rb_bad, "docs/runbooks/draft.md": rb_draft, "docs/runbooks/ok.md": rb_ok},
+    )
+    findings = scan_status_contradictions(root, "docs")
+    assert [f.citation.doc for f in findings] == ["docs/runbooks/bad.md"]
+    assert findings[0].reason == "status-vs-checklist"
+
+
+def test_main_flagi_raportowe_zwracaja_0(tmp_path, capsys):
+    root = _repo(
+        tmp_path,
+        {"docs/runbooks/r.md": "# R\n\n> **STATUS: OPERACYJNY**\n\n- [ ] todo\n\n`README.md:1`"},
+        {"README.md": "# Tytuł\n"},
+    )
+    assert main(["--root", str(root), "--scope", "docs", "--gate", "--check-content", "--check-status"]) == 0
+    out = capsys.readouterr().out
+    assert "[RAPORT --check-content]" in out
+    assert "[RAPORT --check-status]" in out

@@ -63,7 +63,7 @@ Jednostronicowy obraz „gdzie jesteśmy” dla decydentów: co działa, co jest
 ## 11. Otwarte decyzje i ryzyka (TOP)
 - `[Fakt]` #15 — hypervisor/IaC (Proxmox + Pulumi — patrz aktualizacja w #15); #497 — warstwa wdrożenia do chmury (Pulumi, placeholder).
 - `[Fakt]` #20/#224 — plan wydania platformy/eksportu; #102 — rejestr Laboratoriów; G3 — sign-off parytetu cutoveru.
-- `[Do potwierdzenia]` Priorytety i terminy (`README.md:370` „Otwarte kwestie”).
+- `[Do potwierdzenia]` Priorytety i terminy (`README.md:364` „Otwarte kwestie”).
 
 ## 12. Rejestr dowodów, właściciel i kadencja
 - **Dowody `[Fakt]`:** `CHANGELOG.md:9-10`, `README.md:21`/`:303`, `.gitlab-ci.yml:18`, `ci/gitlab_stage5.py:161-190`, ADR `docs/adr/IMG-001-model-vm-i-limity-zasobow.md`…`IMG-011-logowanie-entra-id.md`, API tanuki 2026-12-21 (proj 62/63).
