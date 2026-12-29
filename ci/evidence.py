@@ -30,6 +30,11 @@ jest błędem, żeby nie porównywać np. sekund z bajtami.
 ale jest obowiązkowy, gdy `suite` oznacza pomiar obrazu/VM (`IMAGE_REQUIRED_SUITES`,
 w tym `perf` — zgodnie z #414). Brak digestu dla takiej suity to `EvidenceError`.
 
+`run_id` musi być dodatnią liczbą całkowitą bez wiodących zer (identyfikator przebiegu
+GitHub/GitLab) albo jawną wartością `"local"` zwracaną przez `ci_run_id()`
+(`ci/common.sh:53-54`). Wartości zastępcze (`"0"`, `"unknown"`, puste po `strip()`) są
+odrzucane — `ci/flaky_report.py:216` używa `"0"` jako cichego domyślnego `run_id`.
+
 `load_evidence` czyta maksymalnie `MAX_EVIDENCE_BYTES` bajtów i parsuje wyłącznie JSON
 (`object_pairs_hook` odrzuca duplikaty kluczy, `parse_constant` odrzuca NaN/Infinity);
 nie wykonuje kodu z raportu. `write_evidence` zapisuje deterministyczny JSON atomowo:
@@ -68,6 +73,8 @@ _KINDS: frozenset[str] = frozenset({"gauge", "counter", "ratio", "test_result"})
 _STATUSES: frozenset[str] = frozenset({"measured", "missing", "invalid", "not_applicable"})
 _SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_RUN_ID_RE = re.compile(r"^[1-9][0-9]*$")
+_RUN_ID_LOCAL = "local"
 _SUITE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _FLAVOR_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
@@ -162,7 +169,12 @@ class Observation:
 
 @dataclass(frozen=True)
 class EvidenceRequirement:
-    """Wymagania profilu pochodzące z zaufanej polityki, nigdy z walidowanego raportu."""
+    """Wymagania profilu pochodzące z zaufanej polityki, nigdy z walidowanego raportu.
+
+    Obecność ≠ sukces: wymagane identyfikatory muszą jedynie wystąpić w kopercie, więc
+    obserwacja ze statusem `missing`/`invalid` spełnia wymaganie obecności. Ocena wartości
+    i statusów należy do #416, nie do walidacji kontraktu.
+    """
 
     suite: str
     profile_id: str
@@ -223,6 +235,17 @@ def _require_nonempty_str(value: object, context: str) -> str:
     if "\x00" in value:
         raise EvidenceError(f"{context}: łańcuch nie może zawierać NUL")
     return value
+
+
+def _require_run_id(value: object, context: str) -> str:
+    run_id = _require_nonempty_str(value, context)
+    if run_id == _RUN_ID_LOCAL or _RUN_ID_RE.fullmatch(run_id):
+        return run_id
+    raise EvidenceError(
+        f"{context}: niedozwolona wartość {run_id!r}; oczekiwano dodatniej liczby całkowitej "
+        f"bez wiodących zer albo {_RUN_ID_LOCAL!r} (ci/common.sh:53-54); wartości zastępcze "
+        "takie jak '0' lub 'unknown' są odrzucane"
+    )
 
 
 def _require_sha(value: object, pattern: re.Pattern[str], context: str) -> str:
@@ -436,7 +459,12 @@ def validate_evidence(
       oznacza walidację wyłącznie strukturalną (używaną przez `load_evidence`). Gdy
       wymagania są podane, koperta musi pasować do co najmniej jednego z nich po
       `(suite, profile_id)`, a wszystkie wymagane identyfikatory muszą być obecne
-      (dla `required_test_ids` jako obserwacje `kind="test_result"`).
+      (dla `required_test_ids` jako obserwacje `kind="test_result"`). **Obecność ≠ sukces:**
+      obserwacja `missing`/`invalid` spełnia wymaganie obecności; ocena należy do #416.
+
+    `run_id` musi być dodatnią liczbą całkowitą bez wiodących zer albo jawnym `"local"`
+    z `ci_run_id()` (`ci/common.sh:53-54`); wartości zastępcze `"0"`/`"unknown"` i puste
+    są odrzucane.
 
     Wartości: nowy, znormalizowany `EvidenceEnvelope` (liczby jako `float`, `int` bez
     `bool`, `samples` jako krotka). Błąd: `EvidenceError` przy każdej niezgodności,
@@ -455,7 +483,7 @@ def validate_evidence(
     if schema_version != 1:
         raise EvidenceError(f"koperta.schema_version: nieznana wersja {schema_version!r} (obsługiwana: 1)")
 
-    run_id = _require_nonempty_str(mapping["run_id"], "koperta.run_id")
+    run_id = _require_run_id(mapping["run_id"], "koperta.run_id")
     attempt = _require_int(mapping["attempt"], "koperta.attempt", minimum=1)
     commit_sha = _require_sha(mapping["commit_sha"], _SHA1_RE, "koperta.commit_sha")
     image_raw = mapping["image_sha256"]
@@ -713,15 +741,16 @@ def matches_run(
 ) -> None:
     """Sprawdź, że koperta należy do wskazanego przebiegu; w razie różnicy podnieś `EvidenceError`.
 
-    Porównuje `commit_sha` (40 hex), `run_id`, `attempt` (>= 1), `flavor` oraz
-    `image_sha256` (64 hex albo `None`). `None` oznacza przebieg bez tożsamości obrazu,
-    więc koperta z innym obrazem (także z digestem, gdy oczekiwano `None`, i odwrotnie)
-    jest odrzucana. Sukces zwraca `None`; nic nie modyfikuje.
+    Porównuje `commit_sha` (40 hex), `run_id` (dodatnia liczba całkowita bez wiodących
+    zer albo `"local"` z `ci_run_id()`, `ci/common.sh:53-54`), `attempt` (>= 1),
+    `flavor` oraz `image_sha256` (64 hex albo `None`). `None` oznacza przebieg bez
+    tożsamości obrazu, więc koperta z innym obrazem (także z digestem, gdy oczekiwano
+    `None`, i odwrotnie) jest odrzucana. Sukces zwraca `None`; nic nie modyfikuje.
     """
     if not isinstance(envelope, EvidenceEnvelope):
         raise EvidenceError("matches_run: oczekiwano EvidenceEnvelope")
     expected_commit = _require_sha(commit_sha, _SHA1_RE, "commit_sha")
-    expected_run_id = _require_nonempty_str(run_id, "run_id")
+    expected_run_id = _require_run_id(run_id, "run_id")
     expected_attempt = _require_int(attempt, "attempt", minimum=1)
     expected_flavor = _require_nonempty_str(flavor, "flavor")
     expected_image = None if image_sha256 is None else _require_sha(image_sha256, _SHA256_RE, "image_sha256")
