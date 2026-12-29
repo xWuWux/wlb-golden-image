@@ -161,6 +161,16 @@ fi
   echo "cgroup_memory_max $(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo unknown)"
   echo "cgroup_cpu_max $(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown)"
   echo "qemu $(qemu-img --version 2>/dev/null | head -1)"
+  echo "kernel $(uname -r 2>/dev/null || echo unavailable)"
+  # ImageOS/ImageVersion ustawiane przez actions/runner-images na ubuntu-24.04;
+  # [Niezweryfikowane] w realnym logu 6a tego repo do pierwszego przebiegu — brak = jawne unavailable.
+  if [[ -n ${ImageOS:-} && -n ${ImageVersion:-} ]]; then
+    echo "runner_image ${ImageOS}-${ImageVersion}"
+  elif [[ -n ${ImageOS:-} ]]; then
+    echo "runner_image ${ImageOS}"
+  else
+    echo "runner_image unavailable"
+  fi
   echo "vm_cpus $VM_CPUS"
   echo "vm_memory_mb $VM_MEMORY"
   # polecenie ma się wykonać w VM — cudzysłów pojedynczy jest zamierzony (nproc gościa, nie hosta)
