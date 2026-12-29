@@ -18,6 +18,53 @@
     mode: "0640"
   notify: Load audit rules
 
+# Limit buforów audytu w jądrze. augenrules(8): pliki łączone w kolejności nazw, a „ostatnie
+# przetworzone -b" trafia na 2. linię wyniku — „wlb-backlog.rules" sortuje się po dystrybucyjnym
+# „audit.rules", więc to nasz limit obowiązuje. -e 2 ustawia osobno wlb-audit-rules.service (po load).
+- name: Limit buforów audytu (IMG-007, zgłoszenie 513)
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/wlb-backlog.rules
+    mode: "0640"
+    content: |
+      ## Zarządzane przez Ansible (rola audit, IMG-007/#513).
+      -b {{ wlb_audit_backlog_limit | int }}
+  notify: Load audit rules
+
+# Polityka przepełnienia dysku audytu (IMG-007): ciągłość + głośny alert, bez HALT/SINGLE.
+- name: Polityka miejsca na dysku audytu (auditd.conf, IMG-007)
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: "^\\s*{{ item.key }}\\s*="
+    line: "{{ item.key }} = {{ item.value }}"
+  loop: "{{ wlb_auditd_conf | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Restart auditd
+
+# auditd po disk_full_action=SUSPEND nie wznawia zapisu sam (auditd.conf(5)) — timer to robi,
+# gdy wróci miejsce, i emituje zdarzenie audit.resume do SIEM.
+- name: Helper wznowienia zapisu audytu
+  ansible.builtin.copy:
+    src: wlb-audit-resume
+    dest: /usr/local/sbin/wlb-audit-resume
+    mode: "0750"
+
+- name: Jednostki wznowienia zapisu audytu
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - wlb-audit-resume.service
+    - wlb-audit-resume.timer
+
+- name: Włącz timer wznowienia zapisu audytu
+  ansible.builtin.systemd_service:
+    name: wlb-audit-resume.timer
+    enabled: true
+    state: started # bez tego timer ruszyłby dopiero po reboocie (rekonfiguracja żywego hosta)
+    daemon_reload: true
+
 - name: Zdarzenia audytu przekazywane do syslogu (a stamtąd do SIEM)
   ansible.builtin.lineinfile:
     path: /etc/audit/plugins.d/syslog.conf

@@ -1,0 +1,272 @@
+#!/usr/bin/python3
+"""Automatyczne wznowienie zapisu auditd po SUSPEND, gdy wróci miejsce na dysku (IMG-007, #32, #513).
+
+auditd 3.1.2 po `disk_full_action=SUSPEND` NIE wznawia zapisu sam — wymaga sygnału z zewnątrz
+(auditd.conf(5): „adding service auditd resume to the script"; auditctl(8): `--signal resume`).
+Ten helper uruchamiany z timera (co 60 s, jako root):
+
+1. prosi auditd o raport stanu (`auditctl --signal state`; plik: `/var/run/auditd.state` w auditd 3.1.x
+   z Ubuntu 24.04, `/run/audit/auditd.state` w auditd 4.x — oba formaty obsługiwane, sprawdzone na
+   pakietach 3.1.2-2.1build1, 3.1.2-2.1ubuntu0.1 i 4.1.2-1ubuntu0.1),
+2. gdy `logging suspended = no` — kończy się bez śladu (SIGUSR2 bez potrzeby zostawiałby w logu
+   „attempting to resume logging" co minutę — kod auditd nie sprawdza, czy zapis był wstrzymany),
+3. gdy zapis jest wstrzymany, a wolne miejsce na partycji audytu >= RESUME_MARGIN × admin_space_left
+   (histereza: bez niej resume tuż przy progu od razu wraca do SUSPEND) — wysyła
+   `auditctl --signal resume`,
+4. emituje zdarzenie `audit.resume` do syslog → SIEM przy ZMIANIE stanu (wynik/przyczyna) oraz jako
+   przypomnienie co REMIND_SECONDS, dopóki stan problemowy trwa (bez tego timer co 60 s dawałby
+   1440 alertów poziomu 10 na dobę z jednej VM). Ostatni stan: `$STATE_DIRECTORY/last.json`
+   (systemd StateDirectory=, zapisywalny mimo ProtectSystem=strict).
+
+Kody wyjścia: 0 — bez działania albo wznowiono / czekamy na miejsce; 1 — błąd (brak raportu stanu,
+nieudany sygnał). Raport stanu z niepełnymi polami (np. auditd bez zapisu do pliku) to błąd.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import syslog
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+# Kolejność bez znaczenia: czytamy ten plik, którego mtime zmienił się po żądaniu raportu.
+STATE_FILES: tuple[Path, ...] = (Path("/var/run/auditd.state"), Path("/run/audit/auditd.state"))
+AUDITCTL = "/usr/sbin/auditctl"
+# Wznów przy wolnym miejscu >= admin_space_left + min(50% progu, 512 MB): histereza nad progiem akcji
+# awaryjnej, ale bez żądania 15% dysku na dużych partycjach (np. 30 GB → 3,5 GB zamiast 4,5 GB).
+RESUME_MARGIN: float = 1.5
+RESUME_EXTRA_MAX_MB: int = 512
+# Potwierdzenie wznowienia: tyle ponownych odczytów stanu po `--signal resume` (sygnał jest asynchroniczny).
+RESUME_VERIFY_ATTEMPTS: int = 3
+# Przypomnienie o trwającym problemie (waiting/failed) — rzadziej niż cykl timera.
+REMIND_SECONDS: int = 86400  # raz na dobę (decyzja właściciela 2026-12-28, recenzja Pi: 48 alertów/dobę)
+LAST_STATE_NAME = "last.json"
+DEFAULT_STATE_DIR = Path("/var/lib/wlb-audit-resume")
+STATE_WAIT_SECONDS: float = 3.0
+STATE_POLL_SECONDS: float = 0.1
+COMMAND_TIMEOUT_SECONDS: float = 10.0
+
+_SUSPENDED_RE = re.compile(r"^logging suspended = (yes|no)$", re.MULTILINE)
+# auditd 3.1.x: „... free space 123 MB"; auditd 4.x: „... free space = 123 MiB". Obie wartości w tej samej
+# jednostce, a decyzja to stosunek wolnego miejsca do progu — jednostka się skraca.
+_FREE_RE = re.compile(r"^Logging partition free space (?:= )?(\d+) (?:MB|MiB)$", re.MULTILINE)
+_ADMIN_RE = re.compile(r"^admin_space_left setting (?:= )?(\d+) (?:MB|MiB)$", re.MULTILINE)
+
+
+class ResumeError(Exception):
+    """Błąd pobrania stanu lub wysłania sygnału; `code` trafia do pola reason zdarzenia."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class AuditState:
+    """Wycinek raportu stanu auditd potrzebny do decyzji o wznowieniu."""
+
+    suspended: bool
+    free_mb: int
+    admin_space_left_mb: int
+
+
+def parse_state(text: str) -> AuditState:
+    """Parsuje raport `write_logging_state` auditd 3.1.x/4.x; brak któregoś pola → ResumeError."""
+    suspended, free, admin = _SUSPENDED_RE.search(text), _FREE_RE.search(text), _ADMIN_RE.search(text)
+    if not (suspended and free and admin):
+        raise ResumeError("state_incomplete")
+    return AuditState(suspended.group(1) == "yes", int(free.group(1)), int(admin.group(1)))
+
+
+def resume_threshold_mb(
+    state: AuditState, margin: float = RESUME_MARGIN, extra_max_mb: int = RESUME_EXTRA_MAX_MB
+) -> int:
+    """Minimalne wolne miejsce (MB) do wznowienia: min(próg × margin, próg + extra_max_mb), co najmniej 1."""
+    admin = state.admin_space_left_mb
+    return max(1, min(math.ceil(admin * margin), admin + extra_max_mb))
+
+
+def _run(argv: Sequence[str]) -> None:
+    # Stałe argv bez powłoki; ścieżka auditctl pochodzi z kodu.
+    result = subprocess.run(list(argv), check=False, timeout=COMMAND_TIMEOUT_SECONDS, capture_output=True)  # noqa: S603  # nosec B603
+    if result.returncode != 0:
+        raise ResumeError("auditctl_failed")
+
+
+def _mtime_ns(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
+def request_state(
+    state_files: Sequence[Path] = STATE_FILES,
+    auditctl: str = AUDITCTL,
+    *,
+    run: Callable[[Sequence[str]], None] = _run,
+    wait_seconds: float = STATE_WAIT_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> AuditState:
+    """Prosi auditd o świeży raport stanu i czeka na jego KOMPLETNĄ treść.
+
+    auditd pisze raport asynchronicznie (fopen/fprintf/fclose, bez rename), więc odczyt tuż po zmianie
+    mtime może trafić na plik w trakcie zapisu — niepełny raport ponawiamy do końca okna czekania.
+    Błędy: `state_timeout` (raport się nie zmienił), `state_incomplete` (zmienił się, ale nie dał się
+    sparsować do końca okna).
+    """
+    before = {path: _mtime_ns(path) for path in state_files}
+    run([auditctl, "--signal", "state"])
+    seen_change = False
+    for _ in range(max(1, math.ceil(wait_seconds / STATE_POLL_SECONDS))):
+        for path in state_files:
+            if _mtime_ns(path) in (before[path], None):
+                continue
+            seen_change = True
+            try:
+                return parse_state(path.read_text(encoding="utf-8"))
+            except (ResumeError, OSError, UnicodeDecodeError):
+                pass  # niepełny/uszkodzony zapis albo rotacja pliku — następna próba
+        sleep(STATE_POLL_SECONDS)
+    raise ResumeError("state_incomplete" if seen_change else "state_timeout")
+
+
+def emit(result: str, free_mb: int | None, threshold_mb: int | None, reason: str) -> None:
+    """Jedno miejsce emisji zdarzenia audit.resume (observability/contract.yml).
+
+    Nieznana wartość liczbowa to `-`, nie pusty napis: Wazuh nie tworzy pola z pustego dopasowania,
+    więc `free_mb=` gubiłoby pola wlb.free_mb / wlb.threshold_mb (wykryte przez ci/wazuh-logtest.sh)."""
+    free = "-" if free_mb is None else free_mb
+    threshold = "-" if threshold_mb is None else threshold_mb
+    syslog.openlog(ident="wlb-audit-resume", facility=syslog.LOG_DAEMON)
+    syslog.syslog(
+        syslog.LOG_WARNING, f"audit_resume result={result} free_mb={free} threshold_mb={threshold} reason={reason}"
+    )
+
+
+def state_dir() -> Path:
+    """Katalog stanu: $STATE_DIRECTORY od systemd (StateDirectory=), poza usługą — domyślny."""
+    return Path(os.environ.get("STATE_DIRECTORY", "").split(":")[0] or DEFAULT_STATE_DIR)
+
+
+class DedupLog:
+    """Emituje zdarzenie tylko przy zmianie (wynik, przyczyna) albo co `remind_seconds` dla tego samego
+    stanu problemowego. `resumed` to przejście — emitowane zawsze. Błąd zapisu stanu nie wycisza alertu."""
+
+    def __init__(
+        self,
+        path: Path,
+        emit_fn: Callable[[str, int | None, int | None, str], None],
+        *,
+        now: Callable[[], float] = time.time,
+        remind_seconds: int = REMIND_SECONDS,
+    ) -> None:
+        self.path, self.emit_fn, self.now, self.remind_seconds = path, emit_fn, now, remind_seconds
+
+    def _load(self) -> dict[str, object]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _save(self, data: dict[str, object] | None) -> None:
+        try:
+            if data is None:
+                self.path.unlink(missing_ok=True)
+                return
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            os.replace(tmp, self.path)
+            # trwałość rename po awarii zasilania (recenzja Pi #514); błąd = najwyżej częstsze alerty
+            dir_fd = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass  # brak stanu = najwyżej częstsze alerty, nigdy ich brak
+
+    def __call__(self, result: str, free_mb: int | None, threshold_mb: int | None, reason: str) -> None:
+        last, now = self._load(), self.now()
+        same = last.get("result") == result and last.get("reason") == reason
+        last_ts = last.get("ts")
+        due = not isinstance(last_ts, (int, float)) or now - last_ts >= self.remind_seconds
+        if result == "resumed" or not same or due:
+            self.emit_fn(result, free_mb, threshold_mb, reason)
+            self._save(None if result == "resumed" else {"result": result, "reason": reason, "ts": now})
+
+    def clear(self) -> None:
+        """Zapis audytu działa — następny problem ma dać alert od razu."""
+        self._save(None)
+
+    def recovered(self) -> None:
+        """Zapis audytu działa: jeśli wcześniej zgłoszono problem (waiting/failed), zamknij incydent
+        zdarzeniem `resumed` (np. ktoś wznowił auditd ręcznie albo go zrestartował), potem wyczyść stan."""
+        if self._load().get("result") in ("waiting", "failed"):
+            self.emit_fn("resumed", None, None, "not_suspended")
+        self._save(None)
+
+
+def run_once(
+    *,
+    fetch_state: Callable[[], AuditState] = request_state,
+    run: Callable[[Sequence[str]], None] = _run,
+    auditctl: str = AUDITCTL,
+    margin: float = RESUME_MARGIN,
+    log: Callable[[str, int | None, int | None, str], None] | None = None,
+) -> int:
+    if log is None:
+        log = DedupLog(state_dir() / LAST_STATE_NAME, emit)
+    try:
+        state = fetch_state()
+    except (ResumeError, OSError, ValueError, subprocess.SubprocessError) as error:
+        log("failed", None, None, error.code if isinstance(error, ResumeError) else "state_unavailable")
+        return 1
+    if not state.suspended:
+        if isinstance(log, DedupLog):
+            log.recovered()
+        return 0
+    threshold = resume_threshold_mb(state, margin)
+    if state.free_mb < threshold:
+        log("waiting", state.free_mb, threshold, "low_space")
+        return 0
+    try:
+        run([auditctl, "--signal", "resume"])
+    except (ResumeError, OSError, subprocess.SubprocessError):
+        log("failed", state.free_mb, threshold, "resume_signal_failed")
+        return 1
+    # rc 0 auditctl = sygnał wysłany, nie dowód wznowienia — `resumed` dopiero po stanie suspended=no.
+    for _ in range(RESUME_VERIFY_ATTEMPTS):
+        try:
+            after = fetch_state()
+        except (ResumeError, OSError, ValueError, subprocess.SubprocessError):
+            continue
+        if not after.suspended:
+            log("resumed", after.free_mb, threshold, "space_available")
+            return 0
+    log("failed", state.free_mb, threshold, "resume_unverified")
+    return 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args:
+        print("użycie: wlb-audit-resume (bez argumentów)", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("wlb-audit-resume: wymaga uprawnień roota", file=sys.stderr)
+        return 2
+    return run_once()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

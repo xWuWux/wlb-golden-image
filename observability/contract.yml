@@ -249,6 +249,23 @@ events:
     acceptance: false
     wazuh_rule: 100122
 
+  - name: audit.resume
+    description: >-
+      Zapis auditd wstrzymany po zapełnieniu dysku (disk_full_action=SUSPEND, IMG-007): wznowienie
+      (resumed), dalsze czekanie na miejsce (waiting) albo błąd helpera (failed). Każde zdarzenie
+      oznacza lukę w lokalnym audycie — alert, nie ślad.
+    regulamin: "§21"
+    source: { tag: wlb-audit-resume, file: ansible/roles/audit/files/wlb-audit-resume, marker: audit_resume }
+    trusted: { input: imuxsock, uid: "^0$" } # timer systemd jako root
+    format: kv
+    fields:
+      result: "^(resumed|waiting|failed)$"
+      free_mb: "^([0-9]+|-)$" # "-" gdy helper nie odczytał stanu (result=failed)
+      threshold_mb: "^([0-9]+|-)$"
+      reason: "^[a-z_]+$"
+    acceptance: false # wymaga zapełnienia partycji audytu; pokrywa test jednostkowy helpera
+    wazuh_rule: 100139
+
   - name: network.egress_deny
     description: Zablokowane połączenie wychodzące procesu badacza (nftables flags skuid, obrona w głębi).
     regulamin: "§31.3"
