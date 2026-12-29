@@ -363,6 +363,9 @@ def write_snapshot(output_dir: str | os.PathLike[str], name: str, payload: bytes
                     f"katalog zrzutów {base_path} nie należy do uruchamiającego (uid {base_stat.st_uid})"
                 )
             if base_stat.st_mode & 0o077:
+                # 0o700 ZAOSTRZA tryb (tylko właściciel-root) — reguła semgrepa zakłada, że wszystko poza 0o644
+                # jest „zbyt szerokie”; tu jest odwrotnie (katalog dowodów RB-09 z PID-ami w nazwach).
+                # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
                 os.fchmod(base_fd, 0o700)
             for attempt in range(1, MAX_NAME_ATTEMPTS + 1):
                 candidate = name if attempt == 1 else f"{name}-{attempt}"
