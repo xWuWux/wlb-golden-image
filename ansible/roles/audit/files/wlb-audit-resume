@@ -186,6 +186,12 @@ class DedupLog:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data), encoding="utf-8")
             os.replace(tmp, self.path)
+            # trwałość rename po awarii zasilania (recenzja Pi #514); błąd = najwyżej częstsze alerty
+            dir_fd = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
         except OSError:
             pass  # brak stanu = najwyżej częstsze alerty, nigdy ich brak
 

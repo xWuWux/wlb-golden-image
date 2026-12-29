@@ -18,6 +18,16 @@ admin_space_left_action ROTATE
 disk_full_action SUSPEND
 disk_error_action SYSLOG
 AUDITD
+# lineinfile podmienia tylko OSTATNIE wystąpienie klucza (recenzja Pi #514) — każdy klucz polityki ma być
+# w auditd.conf dokładnie raz, inaczej wcześniejszy duplikat mógłby zmienić znaczenie konfiguracji.
+# check_auditd_conf_unique KEY: kod 0, gdy KEY występuje w /etc/audit/auditd.conf dokładnie raz.
+check_auditd_conf_unique() {
+  [[ $(grep -Ec "^[[:space:]]*$1[[:space:]]*=" /etc/audit/auditd.conf) == 1 ]]
+}
+for key in max_log_file num_logs max_log_file_action space_left space_left_action admin_space_left \
+  admin_space_left_action disk_full_action disk_error_action; do
+  expect_ok "auditd.conf: $key występuje dokładnie raz" check_auditd_conf_unique "$key"
+done
 # Akcje zatrzymujące VM odrzucone w IMG-007 (ryzyko DoS badaczy).
 expect_fail "auditd.conf bez HALT/SINGLE (IMG-007)" grep -Eiq '_action[[:space:]]*=[[:space:]]*(halt|single)' /etc/audit/auditd.conf
 expect_ok "backlog_limit audytu 8192 w jądrze" bash -c 'auditctl -s | grep -qx "backlog_limit 8192"'
