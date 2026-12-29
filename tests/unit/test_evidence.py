@@ -222,10 +222,16 @@ def test_requirements_matching_and_test_result_ids():
     envelope = ev.validate_evidence(document, (requirement,))
     assert len(envelope.observations) == 3
 
-    # presence of an observation with status=missing still satisfies completeness; ocena należy do #416
-    missing_metric = make_observation(status="missing", value=None, samples=[])
+    # obecność ≠ sukces: missing/invalid spełnia wymaganie obecności; ocena należy do #416
+    for status in ("missing", "invalid"):
+        unavailable_metric = make_observation(status=status, value=None, samples=[])
+        assert ev.validate_evidence(
+            make_document(observations=[unavailable_metric, make_ratio(), make_test_result()]), (requirement,)
+        )
+
+    missing_test = make_test_result(status="missing", value=None, detail_ref=None)
     assert ev.validate_evidence(
-        make_document(observations=[missing_metric, make_ratio(), make_test_result()]), (requirement,)
+        make_document(observations=[make_observation(), make_ratio(), missing_test]), (requirement,)
     )
 
 
@@ -267,6 +273,63 @@ def test_invalid_attempt_rejected(attempt):
 def test_empty_or_invalid_identifiers_rejected(field, value):
     with pytest.raises(ev.EvidenceError):
         ev.validate_evidence(make_document(**{field: value}), ())
+
+
+@pytest.mark.parametrize("run_id", ["1", "123456", "987654321012345678901234567890", "local"])
+def test_run_id_accepts_positive_integer_or_explicit_local(run_id):
+    envelope = ev.validate_evidence(make_document(run_id=run_id), ())
+    assert envelope.run_id == run_id
+
+
+# "0" to cichy default z ci/flaky_report.py:216; "local" to jawna wartość ci_run_id()
+# z ci/common.sh:53-54 dla przebiegów lokalnych. Wszystko inne jest odrzucane.
+@pytest.mark.parametrize(
+    "run_id",
+    [
+        "0",
+        "00",
+        "000000",
+        "unknown",
+        "UNKNOWN",
+        "Unknown",
+        "local ",
+        " local",
+        "LOCAL",
+        "Local",
+        "",
+        "   ",
+        "\t\n",
+        "-1",
+        "+1",
+        "01",
+        "0123",
+        "1.0",
+        "1e5",
+        "1a",
+        "a1",
+        "1 2",
+        "123\n",
+        " 123",
+        "123 ",
+        "0x10",
+        "None",
+        "null",
+        "NaN",
+        "١٢٣",
+    ],
+)
+def test_run_id_rejects_placeholders_and_unexpected_formats(run_id):
+    with pytest.raises(ev.EvidenceError, match="run_id"):
+        ev.validate_evidence(make_document(run_id=run_id), ())
+
+
+@pytest.mark.parametrize("run_id", ["0", "unknown", "", "   ", "other"])
+def test_run_id_rejects_placeholders_in_python_envelope_write(tmp_path, run_id):
+    envelope = valid_envelope(run_id=run_id)
+    target = tmp_path / "should-not-be-created.json"
+    with pytest.raises(ev.EvidenceError, match="run_id"):
+        ev.write_evidence(target, envelope)
+    assert not target.exists()
 
 
 @pytest.mark.parametrize(
@@ -821,11 +884,12 @@ def test_load_evidence_size_limit(tmp_path, monkeypatch):
 
 def test_load_evidence_does_not_execute_code_from_report(tmp_path):
     marker = tmp_path / "PWNED"
-    payload = make_document(run_id=f"$(touch {marker})")
+    injected = f"$(touch {marker})"
+    payload = make_document(collected_at_utc=injected)
     path = tmp_path / "payload.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
     envelope = ev.load_evidence(path)
-    assert envelope.run_id == f"$(touch {marker})"
+    assert envelope.collected_at_utc == injected
     assert not marker.exists()
 
 
@@ -1072,6 +1136,19 @@ def test_matches_run_accepts_matching_identity():
         is None
     )
 
+    local_envelope = ev.validate_evidence(make_document(run_id="local"), ())
+    assert (
+        ev.matches_run(
+            local_envelope,
+            commit_sha=COMMIT,
+            run_id="local",
+            attempt=1,
+            flavor="general",
+            image_sha256=IMAGE,
+        )
+        is None
+    )
+
 
 @pytest.mark.parametrize(
     ("field", "value"),
@@ -1132,6 +1209,10 @@ def test_matches_run_validates_arguments_and_envelope_type():
     for field, value in (
         ("commit_sha", "short"),
         ("run_id", ""),
+        ("run_id", "0"),
+        ("run_id", "unknown"),
+        ("run_id", "   "),
+        ("run_id", "other"),
         ("attempt", 0),
         ("attempt", True),
         ("flavor", " "),
@@ -1139,7 +1220,7 @@ def test_matches_run_validates_arguments_and_envelope_type():
     ):
         arguments = dict(valid)
         arguments[field] = value
-        with pytest.raises(ev.EvidenceError):
+        with pytest.raises(ev.EvidenceError, match=field):
             ev.matches_run(envelope, **arguments)
 
     with pytest.raises(ev.EvidenceError, match="EvidenceEnvelope"):
@@ -1152,7 +1233,7 @@ def test_matches_run_reports_all_mismatches():
         ev.matches_run(
             envelope,
             commit_sha="f" * 40,
-            run_id="other",
+            run_id="999999",
             attempt=3,
             flavor="radiologia",
             image_sha256="f" * 64,
