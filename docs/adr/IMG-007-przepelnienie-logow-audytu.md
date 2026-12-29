@@ -19,6 +19,14 @@ Dwa niezależne tryby awarii dają dziury w logu centralnym (§21) bez sygnału:
 
 **Opcja 1 — ciągłość + głośny alert.** `queue.timeoutEnqueue=0`, żeby niedostępny SIEM **nie blokował lokalnego logowania** (naprawa obecnego błędu); zdarzenie „kolejka SIEM > X% / odrzucono zdarzenia" w kontrakcie obserwowalności i w monitoringu (#22); **auto-resume auditd** po zwolnieniu miejsca. Przy awarii SIEM gubimy forwarding (lokalny `audit.log` i praca badaczy trwają), a luka w SIEM jest zaalarmowana.
 
+## Wdrożenie (#513)
+
+* `queue.timeoutEnqueue="0"` w akcji omfwd (`ansible/roles/lab_config/files/wlb-firstboot`, plik `60-wlb-siem.conf`).
+* `auditd.conf` z `ansible/group_vars/all.yml` (`wlb_auditd_conf`): `space_left=25%`→SYSLOG, `admin_space_left=10%`→ROTATE (najstarsze lokalne logi, obecne w SIEM), `disk_full_action=SUSPEND`, `max_log_file=50`×`num_logs=10`; bez HALT/SINGLE.
+* Auto-resume: auditd 3.1.2 nie wznawia zapisu sam po SUSPEND (auditd.conf(5)). `wlb-audit-resume.timer` co 60 s czyta raport stanu (`auditctl --signal state`) i przy `logging suspended = yes` oraz wolnym miejscu ≥ 1,5 × `admin_space_left` wysyła `auditctl --signal resume`; każda taka sytuacja to zdarzenie `audit.resume` (Wazuh 100139, poziom 10).
+* `-b 8192` (`/etc/audit/rules.d/wlb-backlog.rules`) — wartość startowa do kalibracji pod obciążeniem.
+* Otwarte: alert o odrzuconych wpisach kolejki rsyslog (licznik `discarded.full` wymaga `impstats`) — dziś widoczny tylko rozmiar kolejki `wlb_siem_spool_file_bytes`.
+
 ## Odstępstwo od specyfikacji
 
 * **Czy stanowi odstępstwo:** Nie — realizuje rozliczalność §21 przez alertowanie luki zamiast cichej utraty; świadomie wybieramy ciągłość pracy nad twardą blokadą.

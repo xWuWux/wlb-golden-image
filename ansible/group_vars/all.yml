@@ -260,6 +260,26 @@ slicer_prefix: /opt
 # Po pierwszym starcie reguły są blokowane (auditctl -e 2) — nawet root nie zmieni ich bez restartu.
 wlb_audit_immutable: true
 
+# Polityka przepełnienia audytu — IMG-007 (opcja 1: ciągłość + głośny alert), #32, #513.
+# Klucz = nazwa opcji auditd.conf(5) (auditd 3.1.x, Ubuntu 24.04); wartość = string wpisany 1:1.
+# Lokalny audit.log jest buforem — źródłem rozliczalności (§21) jest SIEM, dlatego przy braku miejsca
+# rotujemy najstarsze lokalne logi zamiast blokować VM (HALT/SINGLE odrzucone w IMG-007).
+wlb_auditd_conf:
+  max_log_file: "50" # MB na plik
+  num_logs: "10" # 10 × 50 MB lokalnie
+  max_log_file_action: ROTATE
+  space_left: "25%" # ostrzeżenie (procent partycji /var/log/audit)
+  space_left_action: SYSLOG
+  admin_space_left: "10%" # stan awaryjny
+  admin_space_left_action: ROTATE # usuń najstarsze lokalne logi (są w SIEM), pisz dalej
+  disk_full_action: SUSPEND # wznowienie: wlb-audit-resume.timer
+  disk_error_action: SYSLOG
+
+# Limit buforów audytu w jądrze (auditctl -b; domyślnie jądra 64, pakiet auditd 3.1.2 z Ubuntu 24.04 ma
+# -b 8192 w rules.d/audit.rules). Jawnie w IaC, żeby zmiana pakietu nie obniżyła limitu po cichu; wartość
+# startowa do kalibracji pod obciążeniem (#513) — przepełnienie = utracone zdarzenia.
+wlb_audit_backlog_limit: 8192
+
 # --- PostgreSQL (rola postgres, #271) ---------------------------------------------
 # Lokalny PG 16, dane na trwałym /workspace, nasłuch tylko 127.0.0.1. Headless/base-eligible.
 wlb_pg_version: 16
