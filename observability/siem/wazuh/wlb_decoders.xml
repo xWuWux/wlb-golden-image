@@ -63,6 +63,13 @@
   <order>wlb.marker, wlb.user, wlb.uid, wlb.hub_session, wlb.lab, wlb.duration_seconds</order>
 </decoder>
 
+<!-- audit.resume (wlb-audit-resume, IMG-007) -->
+<decoder name="wlb-fields">
+  <parent>wlb</parent>
+  <regex type="pcre2">\] +(audit_resume) result=(\S+) free_mb=(\S+) threshold_mb=(\S+) reason=(\S+)$</regex>
+  <order>wlb.marker, wlb.result, wlb.free_mb, wlb.threshold_mb, wlb.reason</order>
+</decoder>
+
 <!-- firstboot.done -->
 <decoder name="wlb-fields">
   <parent>wlb</parent>

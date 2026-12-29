@@ -1,0 +1,10 @@
+[Unit]
+Description=Okresowe sprawdzenie, czy wznowić zapis auditd (IMG-007)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+Unit=wlb-audit-resume.service
+
+[Install]
+WantedBy=timers.target
