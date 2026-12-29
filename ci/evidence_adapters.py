@@ -10,6 +10,10 @@ Publiczny interfejs:
   — buduje kopertę `suite="perf"` z istniejących plików `ci/perf.sh` (`results.txt`,
   `samples.txt`, `env.txt`) i nazw metryk z `ci/perf-budget.env` / `perf_summary.UNITS`.
   Brak lub niepoprawny `image_sha256` w `env.txt` → `EvidenceError`.
+  **Wymaganie dla konsumenta (#416):** gdy `ci/perf.sh` padnie przed zapisem `env.txt`
+  (albo bez poprawnego `image_sha256`), adapter/CLI nie zapisuje pliku koperty —
+  BRAK pliku koperty `perf` musi być traktowany przez #416 jako `status="missing"`,
+  nigdy jako „nic do oceny” ani sukces.
 - `junit_to_evidence(reports, *, suite, commit_sha, run_id, attempt, flavor, profile_id, ...)`
   — buduje kopertę z raportów JUnit XML (reusing `flaky_report.parse_junit`).
   Brak katalogu/plików → jawny `status="missing"`; uszkodzony lub pusty XML → `status="invalid"`.
@@ -167,6 +171,11 @@ def perf_to_evidence(
     Brak pliku `env.txt` lub brak poprawnego 64-hex `image_sha256` → `EvidenceError`.
     Brak/uszkodzenie `results.txt` albo `samples.txt` → obserwacje `missing`/`invalid`
     (nigdy pusta lista ani fałszywe zero).
+
+    Wymaganie dla konsumenta (#416): jeśli `ci/perf.sh` zakończy się błędem przed
+    zapisem `env.txt` (lub bez poprawnego `image_sha256`), koperta `perf` nie powstaje
+    (wymóg `IMAGE_REQUIRED_SUITES` w `ci/evidence.py`). Konsument (#416) musi uznać
+    BRAK pliku koperty `perf` za `status="missing"`, a nie za „nic do oceny”.
     """
     base_root = _resolve_root(root)
     env_entries = _parse_env_file(Path(env))
@@ -564,6 +573,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI (`perf` | `junit`) do generowania koperty dowodowej w CI (#414).
+
+    Dla `perf`: gdy `ci/perf.sh` padnie przed zapisem `env.txt` (brak `image_sha256`),
+    plik koperty nie powstaje (`WLB_EVIDENCE_GATING=0`: ostrzeżenie i rc 0; `=1`: rc 1).
+    Konsument (#416) musi traktować BRAK pliku koperty `perf` jako `status="missing"`,
+    nigdy jako „nic do oceny”.
+    """
     parser = _build_parser()
     args = parser.parse_args(argv)
     try:
