@@ -51,6 +51,10 @@ case $STACK in
     URI=${WLB_CLOUD_LIBVIRT_URI:-qemu:///system}
     NET=${WLB_CLOUD_LIBVIRT_NETWORK:-default}
     targets+=("$URI" "$NET")
+    # Nieaktywna sieć = błąd ŚRODOWISKA (rc 2, blokuje), nie „niezaliczony test” schowany w raporcie
+    # (CI 52477391400: virt-install „network 'default' is not active” przy zielonym jobie report-only).
+    virsh -q -c "$URI" net-info "$NET" 2>/dev/null | grep -Eq '^Active:[[:space:]]+yes$' ||
+      config_die "sieć libvirt $NET nie jest aktywna (virsh -c $URI net-start $NET)"
     export WLB_CLOUD_IMAGE
     WLB_CLOUD_IMAGE=$(contract image --explicit "${WLB_CLOUD_IMAGE:-}" --output-dir "$REPO_ROOT/output") ||
       config_die "brak obrazu"

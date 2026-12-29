@@ -814,7 +814,13 @@ jobs:
           ci/enable-kvm.sh
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends libvirt-daemon-system libvirt-clients virtinst qemu-system-x86 qemu-utils cloud-image-utils
-          sudo virsh net-start default 2>/dev/null || true
+          # sieć NAT „default”: zdefiniuj, jeśli brak, i uruchom; błąd ma być widoczny (CI 52477391400)
+          sudo virsh net-info default >/dev/null 2>&1 || sudo virsh net-define /usr/share/libvirt/networks/default.xml
+          sudo virsh net-autostart default
+          if ! sudo virsh net-info default | grep -Eq '^Active:[[:space:]]+yes$'; then
+            sudo virsh net-start default || { sudo journalctl -u libvirtd -u virtqemud -u virtnetworkd --no-pager | tail -40; exit 1; }
+          fi
+          sudo virsh net-info default
           # runner nie jest w grupie libvirt w tej sesji — dostęp do gniazda tylko dla tego konta
           sudo setfacl -m "u:$USER:rw" /var/run/libvirt/libvirt-sock
       - if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
