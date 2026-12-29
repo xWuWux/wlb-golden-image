@@ -58,6 +58,19 @@ regresję”, #52 „testy negatywne/bezpieczeństwa”). Przyjęcie DoD śledzi
 4. **Zaktualizuj dokumentację w tym samym PR** (README/runbook/kontrakt obserwowalności), jeśli
    zmieniasz zachowanie (DoD #115).
 
+### Po dodaniu dokumentu odśwież indeks
+
+Gdy dodajesz, usuwasz, przenosisz plik `docs/**/*.md` albo zmieniasz jego tytuł (`# `), wygeneruj
+indeks i dołącz go do PR — etap 1 (`ci/lint.sh`) blokuje nieaktualny `docs/README.md`:
+
+```sh
+python3 ci/docs_index.py           # nadpisuje docs/README.md
+python3 ci/docs_index.py --check   # 0 = aktualny, 1 = nieaktualny (diff), 2 = błąd wejścia
+```
+
+Jeśli inny PR dodający dokument wszedł do `main` przed Twoim, po `git merge origin/main`
+uruchom generator ponownie.
+
 ### Po dodaniu testu odśwież mapę
 
 ```sh
