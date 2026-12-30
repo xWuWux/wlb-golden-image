@@ -93,7 +93,10 @@ powłoki czerwieni pipeline.
      mutacyjne zakresu; `no tests` NIE znika z mianownika.
    `no tests` jest osobnym błędem i ma zapadkę `--max-no-tests` (`PYTHON_NO_TESTS_MAX`, domyślnie **0**
    — twardy zakaz). `total_percent` ma **własną bramkę** `PYTHON_MUTATION_TOTAL_MIN` (domyślnie 85%),
-   więc nawet dopuszczony dług nie chowa się w raporcie. Testy `main()` (argv/capsys) domykają tę lukę.
+   a każdy moduł z `setup.cfg` (`ci/verify_platform_images.py`, `ci/deployment_vars.py`) ma dodatkowy
+   **per-plikowy floor** (`--file-minimum MODUŁ=PRÓG` / `PYTHON_FILE_MINIMUMS`, domyślnie `85%`),
+   aby słaby moduł nie ukrywał się za średnią globalną (#340). Moduł bez żadnego mutanta jest błędem.
+   Testy `main()` (argv/capsys) domykają tę lukę.
    Timeout i nieznany status są twardymi błędami. Przeżyty mutant spoza allowlisty = twardy błąd; allowlista
    (`ci/mutations/python-allowlist.txt`) przyjmuje tylko mutanty równoważne i **wymaga uzasadnienia
    po `#`** (brak uzasadnienia = błąd), a wpis, który przestanie przeżywać, jest raportowany jako

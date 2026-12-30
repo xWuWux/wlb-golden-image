@@ -21,6 +21,8 @@ require mutmut bats pytest python3 sqlite3
 PYTHON_MUTATION_MIN=${PYTHON_MUTATION_MIN:-85}
 PYTHON_MUTATION_TOTAL_MIN=${PYTHON_MUTATION_TOTAL_MIN:-85}
 PYTHON_NO_TESTS_MAX=${PYTHON_NO_TESTS_MAX:-0} # twardy zakaz: `no tests` nie może wrócić
+# Per-plikowy floor mutacji (#340): globalna średnia nie może ukrywać słabego modułu.
+PYTHON_FILE_MINIMUMS=${PYTHON_FILE_MINIMUMS:-"ci.verify_platform_images=85 ci.deployment_vars=85"}
 MUTMUT_MAX_CHILDREN=${MUTMUT_MAX_CHILDREN:-4}
 MUT=build/mutation
 rm -rf "$MUT" mutants .mutmut-cache
@@ -29,6 +31,11 @@ mkdir -p "$MUT"
 python_mutations() {
   local log=$MUT/mutmut.log
   local allowlist=ci/mutations/python-allowlist.txt
+  local -a floor_args=()
+  local spec
+  for spec in $PYTHON_FILE_MINIMUMS; do
+    floor_args+=(--file-minimum "$spec")
+  done
   if ! mutmut run --max-children "$MUTMUT_MAX_CHILDREN" >"$log" 2>&1; then
     echo "mutmut run nie powiódł się (ostatnie 40 linii):"
     tail -n 40 "$log"
@@ -39,6 +46,7 @@ python_mutations() {
   python3 ci/mutation_score.py --results "$MUT/python-results.txt" --allowlist "$allowlist" \
     --minimum "$PYTHON_MUTATION_MIN" --total-minimum "$PYTHON_MUTATION_TOTAL_MIN" \
     --max-no-tests "$PYTHON_NO_TESTS_MAX" \
+    "${floor_args[@]}" \
     --summary "$MUT/python-summary.md"
 }
 

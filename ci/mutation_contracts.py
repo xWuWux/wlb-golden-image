@@ -127,7 +127,7 @@ def run_test(work: Path, test: str, selector: str, marker: str, log: Path) -> st
             stdout=output,
             stderr=subprocess.STDOUT,
             check=False,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(work)},
         ).returncode
     if rc in {124, 137}:
         return "timeout"
