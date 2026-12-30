@@ -51,7 +51,7 @@ PY
 
 python_tests() {
   coverage run --branch --data-file="$COV/.coverage" \
-    --include='ci/*.py,ansible/roles/tljh/files/*,ansible/roles/storage/files/wlb-export-snapshot,ansible/roles/monitoring/files/wlb-health,ansible/roles/audit/files/wlb-audit-resume' \
+    --include='ci/*.py,ansible/roles/tljh/files/*,ansible/roles/storage/files/wlb-export-snapshot,ansible/roles/monitoring/files/wlb-health,ansible/roles/audit/files/wlb-audit-resume,ansible/roles/logging/files/wlb-incident-triage' \
     -m pytest -q -p no:cacheprovider --junitxml="$REPORTS/pytest.xml" tests/unit
 }
 
