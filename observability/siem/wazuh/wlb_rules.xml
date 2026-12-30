@@ -223,7 +223,7 @@
   <rule id="100123" level="5">
     <if_sid>100102</if_sid>
     <field name="wlb.nft_prefix" type="pcre2">^wlb-egress-deny$</field>
-    <description>WLB: zablokowane połączenie wychodzące do $(wlb.dst_ip):$(wlb.dst_port)</description>
+    <description>WLB: zablokowane połączenie wychodzące (UID $(wlb.uid)) do $(wlb.dst_ip):$(wlb.dst_port)</description>
     <group>wlb_ev_network.egress_deny,firewall_drop,</group>
   </rule>
 
@@ -300,6 +300,14 @@
     <group>wlb_audit,wlb_config_change,</group>
   </rule>
 
+  <!-- Opcjonalna reguła connect AF_INET/AF_INET6 badaczy (wlb_audit_net_connect, domyślnie off) -->
+  <rule id="100129" level="3">
+    <if_sid>100130</if_sid>
+    <field name="wlb.audit_key" type="pcre2">^wlb_net_connect$</field>
+    <description>WLB audyt: próba połączenia sieciowego badacza ($(wlb.audit_user), $(wlb.audit_exe))</description>
+    <group>wlb_audit,wlb_net_connect,</group>
+  </rule>
+
   <!-- Ładowanie reguł audytu przy starcie (CONFIG_CHANGE); po blokadzie -e 2 zmiany są niemożliwe -->
   <rule id="100135" level="3">
     <if_sid>100101</if_sid>
@@ -307,6 +315,28 @@
     <field name="wlb.audit_type" type="pcre2">^CONFIG_CHANGE$</field>
     <description>WLB audyt: zmiana reguł audytu ($(wlb.audit_op), $(wlb.audit_key))</description>
     <group>wlb_audit,</group>
+  </rule>
+
+  <!-- audit.resume (IMG-007): zapis audytu wstrzymany (waiting) albo helper nie działa (failed) —
+       wymaga reakcji. Helper emituje przy zmianie stanu + przypomnienie raz na dobę (bez burzy alertów). -->
+  <rule id="100139" level="10">
+    <if_sid>100101</if_sid>
+    <field name="wlb.app" type="pcre2">^wlb-audit-resume$</field>
+    <field name="wlb.marker" type="pcre2">^audit_resume$</field>
+    <field name="wlb.result" type="pcre2">^(waiting|failed)$</field>
+    <description>WLB: lokalny zapis audytu nie działa — $(wlb.result) ($(wlb.reason)), wolne $(wlb.free_mb) MB, próg $(wlb.threshold_mb) MB</description>
+    <group>wlb_ev_audit.resume,</group>
+  </rule>
+
+  <!-- audit.resume: zapis wznowiony — zamyka incydent, do przeglądu luki w audycie. Rodzeństwo 100139
+       rozłączne filtrem result (recenzja Pi #514: bez filtra 100139 łapała też resumed). -->
+  <rule id="100143" level="5">
+    <if_sid>100101</if_sid>
+    <field name="wlb.app" type="pcre2">^wlb-audit-resume$</field>
+    <field name="wlb.marker" type="pcre2">^audit_resume$</field>
+    <field name="wlb.result" type="pcre2">^resumed$</field>
+    <description>WLB: zapis audytu wznowiony po wstrzymaniu (wolne $(wlb.free_mb) MB) — przejrzyj lukę</description>
+    <group>wlb_ev_audit.resume,</group>
   </rule>
 
   <!-- ===== Podszycie (#44): treść zdarzenia WLB z niezaufanego źródła ===== -->

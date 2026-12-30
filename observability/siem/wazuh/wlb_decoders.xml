@@ -63,6 +63,13 @@
   <order>wlb.marker, wlb.user, wlb.uid, wlb.hub_session, wlb.lab, wlb.duration_seconds</order>
 </decoder>
 
+<!-- audit.resume (wlb-audit-resume, IMG-007) -->
+<decoder name="wlb-fields">
+  <parent>wlb</parent>
+  <regex type="pcre2">\] +(audit_resume) result=(\S+) free_mb=(\S+) threshold_mb=(\S+) reason=(\S+)$</regex>
+  <order>wlb.marker, wlb.result, wlb.free_mb, wlb.threshold_mb, wlb.reason</order>
+</decoder>
+
 <!-- firstboot.done -->
 <decoder name="wlb-fields">
   <parent>wlb</parent>
@@ -101,6 +108,13 @@
   <parent>wlb</parent>
   <regex type="pcre2">\] +(wlb-egress-deny|wlb-in-deny) IN=(\S*) OUT=(\S*) .*?SRC=(\S+) DST=(\S+) .*?PROTO=(\S+)(?: SPT=(\d+) DPT=(\d+))?</regex>
   <order>wlb.nft_prefix, wlb.in_if, wlb.out_if, wlb.src_ip, wlb.dst_ip, wlb.proto, wlb.src_port, wlb.dst_port</order>
+</decoder>
+<!-- Osobny dekoder-rodzeństwo dla UID/GID (nftables flags skuid, jądro 6.8 nf_log_syslog.c):
+     nie przesuwa grup opcjonalnych SPT/DPT przy ICMP i wpisach wlb-in-deny bez gniazda lokalnego. -->
+<decoder name="wlb-fields">
+  <parent>wlb</parent>
+  <regex type="pcre2">\] +(?:wlb-egress-deny|wlb-in-deny) .*? UID=(\d+) GID=(\d+)\b</regex>
+  <order>wlb.uid, wlb.gid</order>
 </decoder>
 
 <!-- auditd przez audisp-syslog. Jedno zdarzenie audytu to kilka wierszy (SYSCALL, EXECVE, CWD,
