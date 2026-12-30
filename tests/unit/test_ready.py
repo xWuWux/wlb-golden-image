@@ -53,6 +53,29 @@ class RequiredCheckTests(unittest.TestCase):
         self.assertIn("3r. Publikacja Code scanning | ⏭️ skipped |", out.stdout)
         self.assertNotIn("3r. Publikacja Code scanning | ⏭️ skipped — **blokuje**", out.stdout)
 
+    # --- przebieg anulowany (concurrency) — nadal blokuje, ale z czytelnym komunikatem ---
+    def test_cancelled_run_blocks_with_distinct_message(self) -> None:
+        all_cancelled = dict.fromkeys(
+            ("lint", "build-check", "security", "security-report", "observability", "unit", "mutation"),
+            "cancelled",
+        )
+        out = self._run({**all_cancelled, "formal-logic": "skipped"})
+        self.assertEqual(out.returncode, 1)  # bramka nie może przejść: pominięty wymagany check = zaliczony
+        self.assertIn("Przebieg ANULOWANY", out.stdout)
+        self.assertIn("::warning title=Przebieg anulowany::", out.stdout)
+        self.assertNotIn("popraw etapy", out.stdout)
+
+    def test_failure_among_cancelled_keeps_fix_message(self) -> None:
+        out = self._run({"lint": "cancelled", "unit": "failure"})
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("popraw etapy", out.stdout)
+        self.assertNotIn("ANULOWANY", out.stdout)
+
+    def test_skipped_required_alone_is_not_cancelled_message(self) -> None:
+        out = self._run({"mutation": "skipped"})
+        self.assertEqual(out.returncode, 1)
+        self.assertNotIn("ANULOWANY", out.stdout)
+
     def _run(
         self, overrides: dict[str, str | None], image: bool = False, formal: str | None = "true"
     ) -> subprocess.CompletedProcess[str]:
