@@ -124,6 +124,13 @@
   <order>wlb.marker, wlb.actor, wlb.pid, wlb.uid, wlb.result, wlb.files, wlb.sha256</order>
 </decoder>
 
+<!-- hub.password_set (wlb-hub-user, #510): ustawienie/reset hasła Native z CLI — bez hasła i skrótu -->
+<decoder name="wlb-fields">
+  <parent>wlb</parent>
+  <regex type="pcre2">\] +(hub_password_set) login=(\S+) mode=(\S+) result=(\S+) caller_uid=(\d+)$</regex>
+  <order>wlb.marker, wlb.login, wlb.mode, wlb.result, wlb.caller_uid</order>
+</decoder>
+
 <!-- auditd przez audisp-syslog. Jedno zdarzenie audytu to kilka wierszy (SYSCALL, EXECVE, CWD,
      PATH, PROCTITLE, EOE) połączonych wyłącznie przez msg=audit(czas:numer); klucz wlb_* jest tylko
      w SYSCALL. Wazuh nie skleja wierszy — korelacja po wlb.audit_id po stronie SIEM.

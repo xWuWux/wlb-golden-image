@@ -146,6 +146,15 @@
     <group>wlb_ev_forensics.snapshot,</group>
   </rule>
 
+  <!-- ===== Hasło Native ustawione/zresetowane z CLI roota (wlb-hub-user, #510) ===== -->
+  <rule id="100144" level="5">
+    <if_sid>100101</if_sid>
+    <field name="wlb.app" type="pcre2">^wlb-hub-user$</field>
+    <field name="wlb.marker" type="pcre2">^hub_password_set$</field>
+    <description>WLB: hasło huba konta $(wlb.login) — $(wlb.result) (tryb $(wlb.mode), wywołujący UID $(wlb.caller_uid))</description>
+    <group>wlb_ev_hub.password_set,</group>
+  </rule>
+
   <!-- ===== PostgreSQL badacza (#271) ===== -->
   <rule id="100137" level="3">
     <if_sid>100101</if_sid>

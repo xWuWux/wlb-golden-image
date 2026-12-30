@@ -137,7 +137,7 @@ przed migracją.
 
 ## 5. Powrót do haseł (rollback)
 
-1. **Najpierw** zresetuj hasła Native kont, którym w międzyczasie odebrano dostęp (`sudo wlb-hub-user <konto>`).
+1. **Najpierw** zresetuj hasła Native kont, którym w międzyczasie odebrano dostęp (`sudo wlb-hub-user <konto> --if-exists`).
    Bez tego osoba usunięta z rejestru odzyska dostęp starym hasłem.
 2. W `/etc/wlb/lab.env` ustaw `AUTH_MODE=native` (lub przywróć kopię) i uruchom `sudo wlb-firstboot --force`.
    Plik `70-wlb-auth.py` zostaje usunięty, sesje i tokeny z logowania przez Entra są odwołane

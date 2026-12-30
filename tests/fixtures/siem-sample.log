@@ -114,3 +114,6 @@
 # syntetyczny: forensics.snapshot (wlb-incident-triage, #513 — zrzut na żądanie roota, RB-09)
 <29>1 2026-12-28T12:00:00Z lab-test01 wlb-incident-triage - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4321"]  forensics_snapshot actor=root pid=4242 uid=10000 result=complete files=0 sha256=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 <29>1 2026-12-28T12:00:00Z lab-test01 wlb-incident-triage - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="4322"]  forensics_snapshot actor=root pid=4243 uid=- result=partial files=0 sha256=60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752
+# syntetyczny: hub.password_set (wlb-hub-user, #510 — reset hasła z CLI roota przez sudo)
+<85>1 2026-12-30T12:00:00Z lab-test01 wlb-hub-user - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="5123"]  hub_password_set login=u01 mode=if_exists result=reset caller_uid=1000
+<84>1 2026-12-30T12:00:05Z lab-test01 wlb-hub-user - - [wlb@32473 input="imuxsock" uid="0" gid="0" pid="5124"]  hub_password_set login=u99 mode=if_exists result=missing caller_uid=1000

@@ -91,13 +91,20 @@ Narzędzie `wlb-hub-user` tworzy **od razu zatwierdzone** konto w bazie Native A
 
 ```bash
 sudo wlb-hub-user u01                 # generuje hasło i wypisuje je na stdout
-sudo wlb-hub-user u01 --password-stdin # hasło z pierwszej linii stdin (min. 12 znaków)
+sudo wlb-hub-user u01 --password-stdin # hasło z pierwszej linii stdin (polityka panelu huba)
 sudo wlb-hub-user u01 --if-missing     # tylko gdy konta nie ma (istniejące: bez zmian)
+sudo wlb-hub-user u01 --if-exists      # tylko reset istniejącego konta; kod 3: brak (nie zakłada)
 sudo wlb-hub-user u01 --check          # kod 0: konto istnieje, 3: brak (tylko odczyt)
 sudo wlb-hub-user u01 --verify         # hasło ze stdin; kod 0: zgodne, 4: inne, 3: brak konta
 ```
 
 - Login jest walidowany; hasło wygenerowane losowo przekaż badaczowi bezpiecznym kanałem.
+- Hasło ze stdin przechodzi tę samą politykę co panel huba: co najmniej 12 znaków i brak na
+  liście popularnych haseł Native Authenticatora (`check_common_password`). Gdy listy nie da się
+  odczytać, hasło jest odrzucane (fail-closed); hasło generowane losowo nie wymaga listy.
+- Każde ustawienie hasła oraz odmowa (hasło spoza polityki, `--if-exists` bez konta) trafia do
+  syslog → SIEM jako zdarzenie `hub.password_set` (tag `wlb-hub-user`: login, tryb, wynik, UID
+  wywołującego z `SUDO_UID`) — nigdy z hasłem ani jego skrótem.
 - Konto dostaje `is_authorized=True` — nie wymaga już zatwierdzenia w panelu.
 - Uprawnień administratora **to narzędzie nie nadaje** — admina daje wyłącznie lista
   `users.admin` w konfiguracji huba (ustawiana z `HUB_ADMIN_USER`).
@@ -106,11 +113,15 @@ sudo wlb-hub-user u01 --verify         # hasło ze stdin; kod 0: zgodne, 4: inne
 
 ## Reset hasła i przejęcie konta
 
-Ponowne `sudo wlb-hub-user <login>` **resetuje hasło** i zatwierdza konto (tej samej
-komendy użyj, gdy badacz zapomni hasła).
+Gdy badacz zapomni hasła, użyj `sudo wlb-hub-user <login> --if-exists` — **resetuje hasło**
+i zatwierdza konto, a przy pomyłce w loginie kończy się kodem 3 („konto nie istnieje”) zamiast
+zakładać nowe, zatwierdzone konto. Wywołanie bez `--if-exists` też resetuje istniejące konto, ale
+brakujące zakłada — zostaw je do zasiewu kont.
 
 **Reset hasła nie jest przekazaniem stanowiska innej osobie.** Nie kończy aktywnych sesji,
 nie unieważnia ciasteczek i tokenów ani nie rozlicza danych w `/workspace/jupyter-uNN`.
+Unieważnianie sesji przy resecie i zatwierdzanie resetu przez platformę czekają na decyzje
+w #510.
 Procedura przekazania (blokada konta, zakończenie sesji i odebranie tokenów, rozliczenie
 danych, zamknięcie starego przypisania, aktywacja nowego) jest otwarta w #102 Faza 2 —
 do tego czasu stanowiska nie należy przekazywać między osobami.
