@@ -7,7 +7,7 @@
 > **Cel:** wynik pipeline'u GitLaba ma być widoczny przy commicie/PR na GitHubie jako
 > **commit status** o kontekście `dual-run/gitlab`. Mostek jest **informacyjny**: GitHub Actions
 > pozostaje jedyną wymaganą bramką do cutoveru (`docs/runbooks/RB-runnery-testy.md:104-105`,
-> `docs/runbooks/RB-cutover-gitlab.md:79`).
+> `docs/runbooks/RB-cutover-gitlab.md:10-11`).
 >
 > **Status:** kod gotowy i przetestowany offline. **Sieć potwierdzona** (§0.1): tanuki odpowiada
 > z hostowanego runnera GitHub Actions; self-hosted runner **nie jest** potrzebny. Aktywacja czeka
@@ -387,7 +387,7 @@ założenie dual-run.
 | Workflow jest **manualny** | większość PR-ów nie ma statusu → GitHub czeka na „Expected” i blokuje merge | `.github/workflows/dual-run-status.yml:7-15` |
 | Mirror ma **opóźnienie ≤30 min** | SHA z PR-a może jeszcze nie mieć pipeline'u w GitLabie → bridge zwraca błąd, status nie powstaje | `docs/runbooks/RB-migracja-gitlab.md:46`; harmonogram `7,37 * * * *` |
 | Mapowanie jest **fail-closed** | `skipped`/`manual`/`canceled` → `error`; pipeline dokumentacyjny albo pominięty etap zablokuje PR, mimo zielonego GitHub Actions | `ci/gitlab_status_bridge.py:35-51` |
-| Dual-run ma **jedną bramkę** | GitHub Actions jest jedyną wymaganą bramką; GitLab to parytet/diagnostyka | `docs/runbooks/RB-runnery-testy.md:104-105`, `docs/runbooks/RB-cutover-gitlab.md:79` |
+| Dual-run ma **jedną bramkę** | GitHub Actions jest jedyną wymaganą bramką; GitLab to parytet/diagnostyka | `docs/runbooks/RB-runnery-testy.md:104-105`, `docs/runbooks/RB-cutover-gitlab.md:10-11` |
 | GitLab jest **self-hosted** | awaria tanuki, runnera KVM albo wygaśnięcie tokenu blokuje **wszystkie** merge'e na GitHubie | projekt 62 private; token expiry |
 | Brak **auto-odświeżania** | status to migawka; po rerunie pipeline'u nikt go nie odświeży, a stary `error`/`pending` może wisieć | workflow tylko `workflow_dispatch` |
 | Cutover **odwraca role** | po przełączeniu to GitLab ma być źródłem prawdy; required check na GitHubie przestaje mieć sens | `docs/runbooks/RB-cutover-gitlab.md:122-145` |
@@ -480,7 +480,7 @@ Po zaliczeniu G3 (`RB-cutover-gitlab.md:122-145`) i przełączeniu źródła pra
 - `ci/ci_gitlab.py:21-22,149-185,213-224`
 - `docs/runbooks/RB-dual-run-status.md:13-42`
 - `docs/runbooks/RB-runnery-testy.md:104-105`
-- `docs/runbooks/RB-cutover-gitlab.md:79,122-145`
+- `docs/runbooks/RB-cutover-gitlab.md:10-11,122-145`
 - `docs/ochrona-galezi.md:3`
 - `.github/workflows/ci.yml:20,766-775`; `ci/ready.sh:2-5`
 - `CHANGELOG.md:35-42`; `tests/unit/test_gitlab_status_bridge.py:18-53`
