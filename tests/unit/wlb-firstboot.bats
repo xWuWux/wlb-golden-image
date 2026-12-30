@@ -1586,6 +1586,7 @@ contract_rules() {
   grep -Fxq "        ip saddr 10.10.1.0/24 tcp dport $ports accept" <<<"$input" || { echo 'contract:hub-port'; return 1; }
   grep -Fxq '        ip saddr 10.10.0.0/24 tcp dport 22 accept' <<<"$input" || { echo 'contract:ssh-port'; return 1; }
   grep -Fxq '        ip daddr 10.20.0.10 tcp dport 3128 accept' <<<"$egress" || { echo 'contract:proxy-port'; return 1; }
+  grep -Fxq '        limit rate 5/second log prefix "wlb-egress-deny " level info flags skuid' <<<"$egress" || { echo 'contract:egress-skuid'; return 1; }
   [ -s "$SANDBOX/var/lib/wlb/audit-config.requested" ] || { echo 'contract:audit-marker'; return 1; }
 }
 

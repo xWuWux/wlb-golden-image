@@ -75,3 +75,14 @@
 ## Zmiany konfiguracji MAC (AppArmor) (audit_rules_mac_modification_etc_apparmor*)
 -w /etc/apparmor -p wa -k wlb_mac_config
 -w /etc/apparmor.d -p wa -k wlb_mac_config
+{% if wlb_audit_net_connect | default(false, true) | bool %}
+
+## Próby połączeń sieciowych IPv4/IPv6 badaczy (#513 PR 2; domyślnie wyłączone — wlb_audit_net_connect).
+## Filtr saddr_fam (AF_INET=2, AF_INET6=10) wyklucza AF_UNIX, w tym gniazda abstrakcyjne (AUDIT_SADDR_FAM
+## w jądrze 6.8 kernel/auditsc.c:655-659 oraz auditd 3.1.2 lib/fieldtab.h:72).
+## arch=b32 łapie bezpośredni syscall connect (362); programy 32-bitowe wołające socketcall(102) — nie.
+-a always,exit -F arch=b64 -S connect -F saddr_fam=2 -F euid>={{ wlb_researcher_uid_min }} -F euid<={{ wlb_researcher_uid_max }} -k wlb_net_connect
+-a always,exit -F arch=b64 -S connect -F saddr_fam=10 -F euid>={{ wlb_researcher_uid_min }} -F euid<={{ wlb_researcher_uid_max }} -k wlb_net_connect
+-a always,exit -F arch=b32 -S connect -F saddr_fam=2 -F euid>={{ wlb_researcher_uid_min }} -F euid<={{ wlb_researcher_uid_max }} -k wlb_net_connect
+-a always,exit -F arch=b32 -S connect -F saddr_fam=10 -F euid>={{ wlb_researcher_uid_min }} -F euid<={{ wlb_researcher_uid_max }} -k wlb_net_connect
+{% endif %}

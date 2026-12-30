@@ -109,6 +109,13 @@
   <regex type="pcre2">\] +(wlb-egress-deny|wlb-in-deny) IN=(\S*) OUT=(\S*) .*?SRC=(\S+) DST=(\S+) .*?PROTO=(\S+)(?: SPT=(\d+) DPT=(\d+))?</regex>
   <order>wlb.nft_prefix, wlb.in_if, wlb.out_if, wlb.src_ip, wlb.dst_ip, wlb.proto, wlb.src_port, wlb.dst_port</order>
 </decoder>
+<!-- Osobny dekoder-rodzeństwo dla UID/GID (nftables flags skuid, jądro 6.8 nf_log_syslog.c):
+     nie przesuwa grup opcjonalnych SPT/DPT przy ICMP i wpisach wlb-in-deny bez gniazda lokalnego. -->
+<decoder name="wlb-fields">
+  <parent>wlb</parent>
+  <regex type="pcre2">\] +(?:wlb-egress-deny|wlb-in-deny) .*? UID=(\d+) GID=(\d+)\b</regex>
+  <order>wlb.uid, wlb.gid</order>
+</decoder>
 
 <!-- auditd przez audisp-syslog. Jedno zdarzenie audytu to kilka wierszy (SYSCALL, EXECVE, CWD,
      PATH, PROCTITLE, EOE) połączonych wyłącznie przez msg=audit(czas:numer); klucz wlb_* jest tylko
