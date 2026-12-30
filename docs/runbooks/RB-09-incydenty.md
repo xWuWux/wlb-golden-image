@@ -36,6 +36,18 @@ Zanim zaczniesz naprawiać, **zabezpiecz dowody** — inaczej naprawa zatrze śl
    `wlb_audit_immutable=true`); wywóz logów realizuje SIEM/omfwd (IMG-007). Skopiuj lokalne
    logi sesji i audytu poza VM **przed** jakąkolwiek zmianą.
 3. Zanotuj czas (UTC), wyzwalacz, kto wykrył, stan huba i kolejki eksportu.
+4. Zrzut śledczy procesu (tylko root, na żądanie — nigdy cyklicznie):
+   `sudo wlb-incident-triage --pid PID [--with-files]`. Pełny zrzut (`ps`, `pstree`,
+   `readlink /proc/PID/exe`, `ss`, a z `--with-files` także `lsof`) zapisuje się lokalnie
+   w `/var/lib/wlb-incident/<UTC>-<PID>/snapshot.json` (katalog `0700`, plik `0600`, bez podążania
+   za symlinkami). Do SIEM trafia wyłącznie zdarzenie `forensics.snapshot` (kto, kiedy, PID i UID
+   procesu, wynik, flaga `files`, SHA-256 zrzutu) — bez nazw plików, argv i ścieżek.
+   - `--with-files` stosuj tylko przy uzasadnionej potrzebie (np. podejrzenie otwartego pliku
+     z danymi); nazwy plików to dane badacza — decyzja IOD o zakresie ich przetwarzania
+     i udostępniania: **[Do potwierdzenia]**.
+   - Retencja zrzutów w `/var/lib/wlb-incident` (czas przechowywania i usuwanie): **[Do potwierdzenia]**.
+   - Kody wyjścia: `0` pełny zrzut, `1` częściowy (np. proces zniknął w trakcie), `2` błąd
+     (argumenty, brak roota, brak procesu na starcie, błąd zapisu — bez zdarzenia).
 
 > Kolejność jest odwrotna niż przy zwykłej awarii: w DR priorytetem jest przywrócenie usługi
 > (RB-07), w incydencie bezpieczeństwa priorytetem jest **zabezpieczenie dowodu i powstrzymanie**
