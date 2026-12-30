@@ -21,6 +21,9 @@ roboczym (c.JupyterHub.db_url w 10-wlb.py); WLB_HUB_DB_URL nadpisuje ścieżkę.
 """
 
 import argparse
+
+# Shebang #!/opt/tljh/hub/bin/python3 to Python huba (>=3.9 wymagane przez importlib.resources.files()).
+# nosemgrep: python.lang.compatibility.python37.python37-compatibility-importlib2
 import importlib.resources
 import os
 import re
