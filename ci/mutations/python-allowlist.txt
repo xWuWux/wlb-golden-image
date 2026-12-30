@@ -15,4 +15,3 @@ ci.deployment_vars.x_main__mutmut_2  # description=None w argparse --help nie wp
 ci.deployment_vars.x_main__mutmut_3  # kosmetyka tekstu description w argparse --help
 ci.deployment_vars.x_main__mutmut_4  # kosmetyka wielkości liter description w argparse --help
 ci.deployment_vars.x_main__mutmut_5  # kosmetyka wielkości liter description w argparse --help
-ci.deployment_vars.x_main__mutmut_15  # w kopii mutmut oba poziomy parents[1] (mutants/) i parents[2] (root repo) zawierają ansible/ i cloud-init/ — równoważne w środowisku mutmut

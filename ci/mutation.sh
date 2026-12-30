@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Stage 4b: testy mutacyjne (BLOKUJĄCE).
 #
-# Python: mutmut 3.x mutuje ci/verify_platform_images.py i uruchamia jego testy jednostkowe.
+# Python: mutmut 3.x mutuje moduły wskazane w setup.cfg (obecnie ci/verify_platform_images.py
+# i ci/deployment_vars.py) i uruchamia przypisane im testy jednostkowe.
 # `tested_percent` = killed / (killed + unlisted + timeouts + unknown) — jakość asercji w kodzie,
 # który testy wykonują. `total_percent` dolicza `no_tests` do mianownika: nieprzetestowane mutanty
 # nie mogą zniknąć z raportu. `no_tests` ma zapadkę PYTHON_NO_TESTS_MAX (domyślnie 0 — twardy zakaz)
@@ -21,7 +22,9 @@ require mutmut bats pytest python3 sqlite3
 PYTHON_MUTATION_MIN=${PYTHON_MUTATION_MIN:-85}
 PYTHON_MUTATION_TOTAL_MIN=${PYTHON_MUTATION_TOTAL_MIN:-85}
 PYTHON_NO_TESTS_MAX=${PYTHON_NO_TESTS_MAX:-0} # twardy zakaz: `no tests` nie może wrócić
-# Per-plikowy floor mutacji (#340): globalna średnia nie może ukrywać słabego modułu.
+# Per-plikowy floor mutacji (#340): przy domyślnych progach (PYTHON_NO_TESTS_MAX=0, każdy unlisted = FAIL)
+# gwarantuje fail-closed gdy moduł nie wygeneruje żadnego mutanta; przy poluzowaniu progów globalnych
+# blokuje też słaby moduł. Puste/białe PYTHON_FILE_MINIMUMS jest błędem konfiguracji.
 PYTHON_FILE_MINIMUMS=${PYTHON_FILE_MINIMUMS:-"ci.verify_platform_images=85 ci.deployment_vars=85"}
 MUTMUT_MAX_CHILDREN=${MUTMUT_MAX_CHILDREN:-4}
 MUT=build/mutation
@@ -36,6 +39,10 @@ python_mutations() {
   for spec in $PYTHON_FILE_MINIMUMS; do
     floor_args+=(--file-minimum "$spec")
   done
+  if ((${#floor_args[@]} == 0)); then
+    echo "BŁĄD: PYTHON_FILE_MINIMUMS nie może być puste" >&2
+    return 1
+  fi
   if ! mutmut run --max-children "$MUTMUT_MAX_CHILDREN" >"$log" 2>&1; then
     echo "mutmut run nie powiódł się (ostatnie 40 linii):"
     tail -n 40 "$log"

@@ -167,6 +167,22 @@ def test_main_zwraca_zero_przy_zgodnosci(capsys):
     assert out.strip() == "Zmienne wdrożeniowe: lab.env.example, lab-user-data.example.yaml i wlb-firstboot zgodne."
 
 
+def test_main_domyslny_root_wskazuje_katalog_pliku(monkeypatch, capsys):
+    # Zabija mutanta parents[1] -> parents[2] w ci/deployment_vars.py:200
+    # (w kopii mutmut oba katalogi mają ansible/ i cloud-init/, ale w produkcji wskazują różne katalogi).
+    captured: list[Path] = []
+
+    def fake_check(root: Path) -> list[str]:
+        captured.append(root)
+        return []
+
+    monkeypatch.setattr(dv, "check", fake_check)
+    assert dv.main([]) == 0
+    assert len(captured) == 1
+    assert (captured[0] / "ci/deployment_vars.py").samefile(dv.__file__)
+    assert "zgodne" in capsys.readouterr().out
+
+
 def test_check_nie_przerywa_po_pierwszej_brakujacej_lub_zakomentowanej(repo):
     # Regresja mutacji continue -> break w check().
     edit(
