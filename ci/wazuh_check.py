@@ -42,6 +42,8 @@ def expected_fields(ev: dict) -> list[str]:
         return list(ev["fields"])
     if ev["format"] == "text":
         return list(re.compile(ev["pattern"]).groupindex)
+    if ev["format"] == "kernel" and (pattern := ev.get("pattern")):
+        return list(re.compile(pattern).groupindex)
     return []
 
 
