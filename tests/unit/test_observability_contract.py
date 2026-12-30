@@ -170,7 +170,8 @@ GOOD = [
     f"<14>1 2026-09-25T12:00:00Z lab-test01 traefik 77 - {ROOT}  "
     '{"ClientHost":"127.0.0.1","DownstreamStatus":403,"RequestPath":"/user/tester1/files/dane.csv",'
     '"RouterName":"wlb-block-download@file","level":"info"}',
-    f"<4>1 2026-09-25T12:00:00Z lab-test01 kernel - - {KERNEL}  [ 12.3] wlb-egress-deny IN= OUT=eth0 DST=93.184.216.34",
+    f"<4>1 2026-09-25T12:00:00Z lab-test01 kernel - - {KERNEL}  "
+    "[ 12.3] wlb-egress-deny IN= OUT=eth0 DST=93.184.216.34 UID=10000 GID=10001",
     *[
         f"<14>1 2026-09-25T12:00:00Z lab-test01 audisp-syslog - - {ROOT}  type=SYSCALL msg=audit(1:2): "
         f'success=no key="{k}"'
@@ -238,6 +239,18 @@ def test_test_podszycia_wymaga_rozpoznania_wpisu():
     rows, failures = rows_of(GOOD, "sluza_out.export_request")
     assert failures == 1
     assert rows["sluza_out.export_request (podrobione)"][0] == "BRAK"
+
+
+def test_egress_deny_bez_uid_nie_przechodzi_verify_log():
+    lines = [line.replace(" UID=10000 GID=10001", "") for line in GOOD]
+    rows, failures = rows_of(lines)
+    assert failures == 1
+    assert rows["network.egress_deny"][0] == "BRAK"
+    assert "niepoprawne wartości: pattern=" in rows["network.egress_deny"][1]
+
+    ev_in = next(e for e in oc.load_contract(REPO_ROOT)["events"] if e["name"] == "network.ingress_deny")
+    in_line = f"<4>1 2026-09-25T12:00:00Z lab-test01 kernel - - {KERNEL}  wlb-in-deny IN=ens3 OUT= SRC=203.0.113.7"
+    assert oc.event_matches(ev_in, oc.parse_syslog([in_line])[0], "wlb@32473") == (True, "", "")
 
 
 def test_pochodzenie_zdarzen_regula_po_regule():
@@ -385,3 +398,13 @@ def test_wazuh_brak_sekcji_i_reguly_audytu(repo):
     del data["wazuh"]
     save(repo, data)
     assert any("brak sekcji wazuh" in e for e in wazuh_errors(repo))
+
+
+def test_bledny_wzorzec_regex_jest_bledem_statycznym(repo):
+    # Wzorzec kernel/text kompilowany już w etapie 3.5, nie dopiero w verify-log etapu 5.
+    data = contract(repo)
+    egress = next(e for e in data["events"] if e["name"] == "network.egress_deny")
+    egress["pattern"] = r"UID=(?P<uid>\d+"
+    save(repo, data)
+    errors = oc.check_static(repo, oc.load_contract(repo))
+    assert any("network.egress_deny: błędny wzorzec" in e for e in errors)
