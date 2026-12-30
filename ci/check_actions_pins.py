@@ -5,8 +5,10 @@ Etap 1 (`ci/lint.sh`) uruchamia ten check obok `actionlint`, ponieważ `actionli
 nie wymusza pinowania do 40-znakowego SHA commitu.
 
 Sprawdzane miejsca w każdym pliku `.github/workflows/*.yml` / `*.yaml`:
-- `jobs.<id>.uses` (wywołania reusable workflows),
+- `jobs.<id>.uses` (wywołania reusable workflows — surowiej niż wymóg samej platformy GitHub),
 - `jobs.<id>.steps[*].uses` (kroki z akcjami).
+
+Ograniczenie: parser AST (`yaml.compose`) nie rozwija klucza merge YAML (`<<: *anchor`).
 
 Akceptowane wartości:
 - pełny, 40-znakowy SHA commitu w małych literach (`owner/repo[/path]@<40 hex>`),
