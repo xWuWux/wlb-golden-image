@@ -44,7 +44,7 @@ Jednostronicowy obraz „gdzie jesteśmy” dla decydentów: co działa, co jest
 
 ## 8. Obserwowalność, audyt i odtwarzanie (DR)
 - `[Fakt]` Telemetria do Loki, `wlb-health`, kopie bazy huba, monitoring (ADR `docs/adr/IMG-010-monitoring.md`; runbooki `docs/runbooks/RB-monitoring.md`, `docs/runbooks/RB-wlb-health.md`, `docs/runbook-kopia-bazy-huba.md`, `docs/runbooks/RB-07-odtworzenie-po-awarii.md`).
-- `[Do potwierdzenia]` Wartości operacyjne (SIEM_HOST, MONITORING_CIDR), RTO/RPO.
+- `[Do potwierdzenia]` Wartości operacyjne (SIEM_HOST, MONITORING_CIDR), RTO. RPO bazy huba: ≤ 24 h (decyzja 2026-12-30, RB-07).
 
 ## 9. Wydania, CI/CD i migracja GitLab
 - `[Fakt]` Potok 0–6: lint/build/security(+SARIF)/kontrakty/unit/mutacje/formal-logic/etap-5(KVM)/6a perf; opis `docs/testy-pipeline.md`, `docs/cicd-koncepcja-build-test-deploy.md`.

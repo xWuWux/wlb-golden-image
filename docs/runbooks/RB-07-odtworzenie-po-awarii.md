@@ -80,7 +80,7 @@ Do odtworzenia bazy służy skrypt `/usr/local/sbin/wlb-hub-db-restore` (#288, #
   - `6` — hub nie wystartował lub nie odpowiada na API w zadanym czasie (automatyczny rollback).
 
 > [!WARNING]
-> **RPO i spójność kont po odtworzeniu (zaakceptowane RPO ≤ 24 h; timer kopii godzinowy):**
+> **RPO i spójność kont po odtworzeniu (RPO ≤ 24 h, decyzja Właściciela Platformy 2026-12-30; timer kopii godzinowy):**
 > Odtworzenie bazy przywraca stan z momentu wykonania wybranej kopii. Najnowsza kopia nie może być
 > starsza niż 24 h (`WLB_DR_RPO_MAX_H`); godzinowy timer zwykle daje znacznie mniejsze RPO, ale 24 h
 > jest górną zaakceptowaną granicą. Oznacza to, że:

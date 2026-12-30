@@ -83,7 +83,7 @@ Skrypt weryfikuje spójność kopii przed jakimkolwiek zatrzymaniem usług, zabe
   - `6` — hub nie odpowiada na API po podmianie (automatyczny rollback).
 
 > [!WARNING]
-> **RPO i spójność kont po odtworzeniu (do 1h utraty zmian):**
+> **RPO i spójność kont po odtworzeniu (RPO ≤ 24 h, decyzja Właściciela Platformy 2026-12-30; godzinowy timer zwykle daje do 1 h utraty zmian):**
 > Odtworzenie bazy przywraca stan z momentu wykonania wybranej kopii. Oznacza to, że:
 > - Konta utworzone po wykonaniu kopii nie będą istniały w bazie (wymagają ponownego założenia).
 > - Konta usunięte lub zablokowane po wykonaniu kopii **zostaną przywrócone jako aktywne**!

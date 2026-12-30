@@ -42,7 +42,7 @@ Zweryfikowane w kodzie — nie zgadywać ścieżek:
 1. **Komunikat i wstrzymanie ruchu** — przez bramkę/portal platformy (poza VM).
 2. **Jawna kopia bazy + migawka wolumenu** (podstawowy punkt powrotu, obok automatycznej):
    ```sh
-   sudo /opt/tljh/hub/bin/... ; sudo /opt/wlb/bin/wlb-hub-db-backup   # online .backup (#8) do /workspace/.wlb-hub/backup/
+   sudo /usr/local/sbin/wlb-hub-db-backup   # online .backup (#8) do /workspace/.wlb-hub/backup/
    ```
    oraz migawka wolumenu `/workspace` na poziomie storage (Ceph/NFS, #19).
 3. **Wymiana dysku systemowego** (roboczy `/dev/vdb` zostaje): odepnij stary obraz systemowy, podepnij nowy (`wlb-general-<nowa>.qcow2` lub `wlb-memory-...`), uruchom VM. Automatycznie: `ExecStartPre` robi kopię `pre-<poprzednia_wersja>`, hub migruje schemat, `wlb-firstboot` odtwarza konta `jupyter-<login>` z `/workspace` i przeładowuje hub.
