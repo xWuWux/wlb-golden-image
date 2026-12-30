@@ -174,6 +174,8 @@ GOOD = [
     "[ 12.3] wlb-egress-deny IN= OUT=eth0 DST=93.184.216.34 UID=10000 GID=10001",
     f"<29>1 2026-09-25T12:00:00Z lab-test01 wlb-incident-triage 4321 - {ROOT}  "
     f"forensics_snapshot actor=root pid=4242 uid=10000 result=complete files=0 sha256={SHA}",
+    f"<85>1 2026-09-25T12:00:00Z lab-test01 wlb-hub-user 5123 - {ROOT}  "
+    "hub_password_set login=u01 mode=if_exists result=reset caller_uid=1000",
     *[
         f"<14>1 2026-09-25T12:00:00Z lab-test01 audisp-syslog - - {ROOT}  type=SYSCALL msg=audit(1:2): "
         f'success=no key="{k}"'

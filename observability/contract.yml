@@ -305,6 +305,25 @@ events:
     acceptance: true # tests/acceptance.d/33-incident-triage.sh robi zrzut własnego procesu
     wazuh_rule: 100142
 
+  - name: hub.password_set
+    description: >-
+      Ustawienie lub reset hasła Native z CLI roota (wlb-hub-user, #510) albo odmowa: hasło spoza
+      polityki panelu huba (rejected) lub --if-exists dla nieistniejącego konta (missing). mode to
+      żądany tryb (upsert, if_exists, if_missing), caller_uid — SUDO_UID wywołującego (bez sudo: UID
+      procesu). Bez hasła i bez skrótu. Nie obejmuje resetu z panelu (to hub.admin_action) ani
+      unieważnienia sesji (otwarte w #510).
+    regulamin: "§21, §25"
+    source: { tag: wlb-hub-user, file: ansible/roles/tljh/files/wlb-hub-user, marker: hub_password_set }
+    trusted: { input: imuxsock, uid: "^0$" } # narzędzie roota (sudo, wlb-firstboot)
+    format: kv
+    fields:
+      login: "^[a-z0-9][a-z0-9._-]{0,31}$"
+      mode: "^(upsert|if_exists|if_missing)$"
+      result: "^(created|reset|rejected|missing)$"
+      caller_uid: "^[0-9]+$"
+    acceptance: false # pokrywa test jednostkowy; provisioning w E2E emituje created, ale bez sprawdzenia w logu SIEM
+    wazuh_rule: 100144
+
 # Zdarzenia auditd (przekazywane do syslogu przez audisp-syslog; klucz w polu key="...").
 audit:
   rules_file: ansible/roles/audit/templates/50-wlb.rules.j2

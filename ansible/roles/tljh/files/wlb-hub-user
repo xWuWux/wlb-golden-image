@@ -4,8 +4,14 @@
     wlb-hub-user LOGIN                   # generuje hasło i wypisuje je na stdout
     wlb-hub-user LOGIN --password-stdin  # hasło z pierwszej linii stdin
     wlb-hub-user LOGIN --if-missing      # tylko gdy konta nie ma (istniejące: bez zmian, bez wyjścia)
+    wlb-hub-user LOGIN --if-exists       # tylko reset istniejącego konta; kod 3: brak (nie zakłada)
     wlb-hub-user LOGIN --check           # kod 0: konto istnieje, 3: brak (bez zmian w bazie)
     wlb-hub-user LOGIN --verify          # hasło ze stdin; kod 0: zgodne, 4: inne, 3: brak konta
+
+Hasło ze stdin przechodzi tę samą politykę co panel huba (10-wlb.py: minimum_password_length,
+check_common_password): długość i lista popularnych haseł z pakietu nativeauthenticator. Brak listy
+= odmowa (fail-closed). Każde ustawienie hasła i odmowa trafia do syslog (tag wlb-hub-user, zdarzenie
+hub.password_set w observability/contract.yml) — bez hasła i bez skrótu.
 
 Uprawnienia administratora huba nadaje wyłącznie lista users.admin w tljh-config.
 Hub musi być uruchomiony co najmniej raz, żeby baza istniała. Baza leży na dysku
@@ -13,10 +19,12 @@ roboczym (c.JupyterHub.db_url w 10-wlb.py); WLB_HUB_DB_URL nadpisuje ścieżkę.
 """
 
 import argparse
+import importlib.resources
 import os
 import re
 import secrets
 import sys
+import syslog
 
 import bcrypt
 from nativeauthenticator.orm import UserInfo
@@ -34,6 +42,44 @@ EXIT_MISMATCH = 4
 # upgrade_db; domyślne 5 s pysqlite bywa za krótkie na wolnym storage (fsync na Ceph). Stała, by
 # test mógł ją nadpisać.
 LOCK_TIMEOUT = 30
+# Lista popularnych haseł, którą panel huba sprawdza przy check_common_password = True
+# (NativeAuthenticator.is_password_common: dokładne dopasowanie wiersza, z rozróżnieniem wielkości liter).
+COMMON_PASSWORDS_PACKAGE = "nativeauthenticator"
+COMMON_PASSWORDS_FILE = "common-credentials.txt"
+
+
+def load_common_passwords():
+    """Zbiór popularnych haseł z pakietu NativeAuthenticatora albo None, gdy listy nie da się odczytać."""
+    try:
+        resource = importlib.resources.files(COMMON_PASSWORDS_PACKAGE) / COMMON_PASSWORDS_FILE
+        return frozenset(resource.read_text(encoding="utf-8").splitlines())
+    except (ModuleNotFoundError, OSError, UnicodeDecodeError):
+        return None
+
+
+def password_problem(password):
+    """Powód odrzucenia hasła (po polsku) albo None, gdy hasło spełnia politykę panelu huba."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Hasło musi mieć co najmniej {MIN_PASSWORD_LENGTH} znaków"
+    common = load_common_passwords()
+    if common is None:  # fail-closed: bez listy nie wiadomo, czy hasło jest popularne
+        return "Nie można odczytać listy popularnych haseł NativeAuthenticatora — hasło odrzucone"
+    if password in common:
+        return "Hasło jest na liście popularnych haseł (jak w panelu huba) — wybierz inne"
+    return None
+
+
+def caller_uid():
+    """UID osoby wywołującej: SUDO_UID (sudo) albo UID procesu. Wartość tylko do audytu."""
+    sudo_uid = os.environ.get("SUDO_UID", "")
+    return sudo_uid if sudo_uid.isdigit() else str(os.getuid())
+
+
+def audit(login, mode, result):
+    """Zdarzenie hub.password_set do syslog (-> SIEM). Nigdy nie zawiera hasła ani jego skrótu."""
+    syslog.openlog(ident="wlb-hub-user", facility=syslog.LOG_AUTHPRIV)
+    priority = syslog.LOG_NOTICE if result in ("created", "reset") else syslog.LOG_WARNING
+    syslog.syslog(priority, f"hub_password_set login={login} mode={mode} result={result} caller_uid={caller_uid()}")
 
 
 def _engine(url):
@@ -76,14 +122,22 @@ def _lookup(login, password=None):
             sys.exit(EXIT_MISMATCH)
 
 
+def _missing(login, mode):
+    """--if-exists bez konta: zdarzenie audytu i kod EXIT_MISSING, bez zakładania konta."""
+    audit(login, mode, "missing")
+    print(f"Konto huba {login!r} nie istnieje — --if-exists nie zakłada nowego konta", file=sys.stderr)
+    sys.exit(EXIT_MISSING)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("login")
     parser.add_argument("--password-stdin", action="store_true")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--if-missing", action="store_true")
-    mode.add_argument("--check", action="store_true")
-    mode.add_argument("--verify", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--if-missing", action="store_true")
+    modes.add_argument("--if-exists", action="store_true")
+    modes.add_argument("--check", action="store_true")
+    modes.add_argument("--verify", action="store_true")
     args = parser.parse_args(argv)
     if args.password_stdin and (args.check or args.verify):
         parser.error("--password-stdin dotyczy zakładania i resetu; --verify czyta hasło ze stdin samo")
@@ -96,16 +150,20 @@ def main(argv=None):
         _lookup(login, sys.stdin.readline().rstrip("\n") if args.verify else None)
         return
 
+    mode = "if_exists" if args.if_exists else "if_missing" if args.if_missing else "upsert"
     if args.password_stdin:
         password = sys.stdin.readline().rstrip("\n")
-        if len(password) < MIN_PASSWORD_LENGTH:
-            sys.exit(f"Hasło musi mieć co najmniej {MIN_PASSWORD_LENGTH} znaków")
+        if problem := password_problem(password):
+            audit(login, mode, "rejected")
+            sys.exit(problem)
     else:
         password = secrets.token_urlsafe(18)
 
     engine = _engine(os.environ.get("WLB_HUB_DB_URL", DEFAULT_DB_URL))
     if not inspect(engine).has_table("users"):
         sys.exit("Baza JupyterHub nie jest zainicjalizowana — uruchom najpierw hub")
+    if args.if_exists and not inspect(engine).has_table(UserInfo.__tablename__):
+        _missing(login, mode)
     UserInfo.__table__.create(engine, checkfirst=True)
 
     hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt())
@@ -113,12 +171,17 @@ def main(argv=None):
         info = db.query(UserInfo).filter_by(username=login).first()
         if info is not None and args.if_missing:
             return
+        if info is None and args.if_exists:
+            _missing(login, mode)
         if info is None:
             db.add(UserInfo(username=login, password=hashed, is_authorized=True))
+            result = "created"
         else:
             info.password = hashed
             info.is_authorized = True
+            result = "reset"
         db.commit()
+    audit(login, mode, result)
 
     if not args.password_stdin:
         print(password)
