@@ -35,7 +35,7 @@ jest w WLB wyjątkowo rozbudowana** — stąd tyle etapów.
 
 ## 3. Mapa: etapy WLB → fazy build/test/deploy
 
-### 🔨 BUILD — „czy z przepisu powstaje obraz?"
+### BUILD — „czy z przepisu powstaje obraz?"
 
 Idea: z przepisu (Packer + role Ansible) ma deterministycznie powstać obraz.
 
@@ -49,7 +49,7 @@ Idea: z przepisu (Packer + role Ansible) ma deterministycznie powstać obraz.
 > Etapy 0–2 to tani „build check" bez uruchamiania VM; dopiero **5a** faktycznie buduje obraz (drogie: na
 > GitLabie tylko na chronionych refach, na GitHubie w `main`/harmonogramie lub PR z etykietą `run-integration`).
 
-### 🧪 TEST — „czy obraz jest poprawny i bezpieczny?"
+### TEST — „czy obraz jest poprawny i bezpieczny?"
 
 Idea: zanim obraz trafi do badaczy, musi przejść przez kolejne, coraz mocniejsze dowody poprawności.
 
@@ -67,7 +67,7 @@ Idea: zanim obraz trafi do badaczy, musi przejść przez kolejne, coraz mocniejs
 > To jest „serce" WLB: **5. Integracja** jest testem end-to-end obrazu (realna VM), a 3/3.5/4/4b/4c/4d to
 > warstwy dowodu *zanim* zapłacimy za budowę i uruchomienie VM.
 
-### 📦 RELEASE — „zrób z obrazu wydanie, któremu można zaufać"
+### RELEASE — „zrób z obrazu wydanie, któremu można zaufać"
 
 Idea: wydanie to **opieczętowany, odtwarzalny** artefakt — nie samo „działa u mnie".
 
@@ -77,7 +77,7 @@ Idea: wydanie to **opieczętowany, odtwarzalny** artefakt — nie samo „dział
 
 > Release jest **osobny od deploy**: najpierw powstaje zaufana paczka, dopiero potem ktoś ją wdraża.
 
-### 🚀 DEPLOY — „postaw działające laboratorium"
+### DEPLOY — „postaw działające laboratorium"
 
 Idea: z wydanego obrazu powstaje realne środowisko dla badaczy.
 

@@ -154,7 +154,7 @@ robi tylko bazę). Wzorzec i polecenia: radiologia —
 [RB-build-wlb-radiologia.md](runbooks/RB-build-wlb-radiologia.md), histologia (Calc + RStudio +
 jamovi/Flatpak) — [RB-build-wlb-histologia.md](runbooks/RB-build-wlb-histologia.md). W skrócie —
 flavor nakłada `base_image=<baza.qcow2>` szablonem `packer/` z `-only` właściwego źródła; bramki CI
-flavorów są opt-in (`WLB_BUILD_RADIOLOGIA=1` #167, `WLB_BUILD_HISTOLOGIA=1` #108). ⚠️ Histologia
+flavorów są opt-in (`WLB_BUILD_RADIOLOGIA=1` #167, `WLB_BUILD_HISTOLOGIA=1` #108). Histologia
 wymaga w buildzie dostępu do **Flathub** (`flathub.org`/`dl.flathub.org`) — na zamkniętej sieci dopisz
 do allowlisty (patrz runbook).
 

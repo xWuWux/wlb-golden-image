@@ -10,7 +10,7 @@
 > (read-only) lub lustro odwrotne. Do tego momentu obowiązuje **dual-run** (GitHub Actions = jedyna
 > wymagana bramka). Ten dokument opisuje drogę do cutoveru i samą sekwencję przełączenia.
 
-> **🔴 DECYZJA WŁAŚCICIELA 2026-12-15 — TWARDY CUTOVER ASAP.** Przechodzimy na GitLab jako **jedyne
+> **DECYZJA WŁAŚCICIELA 2026-12-15 — TWARDY CUTOVER ASAP.** Przechodzimy na GitLab jako **jedyne
 > źródło** możliwie najszybciej (najlepiej dziś), **bez pełnego 4-tygodniowego soaku** z WP-D (§2). Po
 > przełączeniu: **mirror odwrócony GitLab→GitHub (read-only/archiwum)** — to **zmienia wcześniejsze D4**
 > (zakładało brak lustra odwrotnego). Właściciel równolegle rozpoczyna ustalenia z administratorem GitLab
@@ -48,13 +48,13 @@
   Mirror `mirror-control`: jednokierunkowy **force-push GitHub→GitLab co 30 min** (token wygasa 2027-11-04).
   Gałęzie zsynchronizowane (GL ma dodatkowo `mirror-archive/`).
 - **CI na projekcie 62:** włączone (`builds_access_level=enabled`, `auto_devops=false`); pipeline'y biegają na push.
-  Etapy **1–4b + 3.5: ✅ ZIELONE na GitLab main** (pipeline `#9533`, sha `fded4a5`, runner `ipcmc-cortex-builder`, status **success**):
+  Etapy **1–4b + 3.5: ZIELONE na GitLab main** (pipeline `#9533`, sha `fded4a5`, runner `ipcmc-cortex-builder`, status **success**):
   `changes`/`lint`/`build-check`/`security`/`observability` (+ `observability-vnc`/`observability-wazuh`)/
-  `unit`/`mutation`. **`kvm-probe` ✅** na runnerze KVM: job `#28072`, `/dev/kvm` **r/w**.
+  `unit`/`mutation`. **`kvm-probe`** na runnerze KVM: job `#28072`, `/dev/kvm` **r/w**.
   **#449** przeniósł joby na runner IP_CMC (`tags:[image-build]`; shared runnery tanuki wyłączone dla projektu) i
   tym samym rozwiązał `unit` (ptrace), `security` (cache venv) oraz `observability` #17/#106 (split bez Dockera).
   **Zrobione na main:** `unit`/`mutation` `image: ubuntu:26.04`; `before_script` z `openssh-client`/`jq`/`openssl`/`psmisc`;
-  guard `sudo` (#441). **Etap 5: ✅ wdrożony (#451)** — `etap-5-plan` success; potok podrzędny `#9534`
+  guard `sudo` (#441). **Etap 5: wdrożony (#451)** — `etap-5-plan` success; potok podrzędny `#9534`
   (`build-base` 5a + `integration:general` + `wazuh-siem:general`) **success**; obraz 5a→5 przez `/ci-images`
   na runnerze, **nie przez artefakty GitLaba**; tylko chronione refy. **6a/6b:** poza pierwszym cutoverem;
   6b = **Proxmox** (WP10, P4, poza sprintem).
@@ -86,18 +86,18 @@ Doprowadzić `.gitlab-ci.yml` (etapy 1–4b) do zielonego i stabilnego. Blokery 
 
 ### WP-B — Parytet CI 5–6  *(bramka G2)*
 Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięcia zostaje 3r i bramka:
-- **5a/5 (KVM): ✅ #451.** `ci/gitlab_stage5.py` generuje potok podrzędny z flag `ci/changes.sh`:
+- **5a/5 (KVM): #451.** `ci/gitlab_stage5.py` generuje potok podrzędny z flag `ci/changes.sh`:
   `build-base` (5a) + `integration:<flavor>` (`general` zawsze, reszta wg flag). `tags:[kvm]`,
   `needs:[build-base]`; obraz 5a→5 idzie przez `/ci-images/wlb-golden-image/<id potoku nadrzędnego>`
   na runnerze, **nie przez artefakty GitLaba** (sprzątanie po 2 dniach). Tylko chronione refy (nie MR).
   Runner `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB, 3 joby po 14 GiB / 7 CPU.
-  **Prereq:** ✅ `kvm-probe` (#445) na `main`; `/dev/kvm` r/w potwierdzone w pipeline `#9533`.
-- **4d (Lean): ✅ #458.** `formal-logic` — wspólny `ci/install-lean.sh` + `rules:changes` z listy
+  **Prereq:** `kvm-probe` (#445) na `main`; `/dev/kvm` r/w potwierdzone w pipeline `#9533`.
+- **4d (Lean): #458.** `formal-logic` — wspólny `ci/install-lean.sh` + `rules:changes` z listy
   `ci/formal-paths.txt` (to samo źródło co `ci/changes.sh`; parytet `skipped` przez `gl_rules_gated`, #457).
   `needs:[changes,lint]`, `timeout:15m`.
-- **4c (flaky): ✅ #458.** `rules` web/api/etykieta + `schedule` tylko z `WLB_FLAKY_DETECT=1` (wt.) +
+- **4c (flaky): #458.** `rules` web/api/etykieta + `schedule` tylko z `WLB_FLAKY_DETECT=1` (wt.) +
   `allow_failure:true`, `timeout:35m`. Bez `WLB_FLAKY_DETECT=1` nocny 4c nie biegnie (parytet WP7).
-- **3r (Code scanning): ✅ zsanityzowany SARIF.** Job `security` publikuje `build/code-scanning/*.sarif` +
+- **3r (Code scanning): zsanityzowany SARIF.** Job `security` publikuje `build/code-scanning/*.sarif` +
   manifest (`ci/sarif_report.py prepare`). Na GitLab Free **nie** używamy `artifacts:reports:sast`
   (`gl-sast-report.json` ≠ SARIF; Vulnerability Report/Security Dashboard = Ultimate). Upload do Code
   scanning UI pozostaje tylko na GitHubie (brak odpowiednika na Free — zaakceptowana luka).
@@ -116,7 +116,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
   force-push off); **protected tag `v*` = Maintainers** (release). Etap 5 tylko na chronionych refach; 6a/6b poza sprintem.
 - **Runner KVM:** `ipcmc-cortex-kvm` (VM 250): 24 vCPU / 64 GiB / 500 GB; 3 joby po 14 GiB / 7 CPU;
   `tags:[kvm]`, `/dev/kvm` r/w, tylko chronione refy; bez `privileged`.
-- **Mostek statusów SHA mirror↔GitHub (WP5):** ✅ #455 scalony; workflow manualny, fail-closed (`skipped`/`manual`/`canceled` → `error`); opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).
+- **Mostek statusów SHA mirror↔GitHub (WP5):** #455 scalony; workflow manualny, fail-closed (`skipped`/`manual`/`canceled` → `error`); opcjonalny do końca dual-run (status z GitLaba na commit GitHuba).
 
 ### WP-D — Walidacja dual-run  *(bramka G3 = go/no-go)*
 - **Macierz parytetu** (WP7, `ci/dual_run_parity.py`): joby `ci.yml` + workflowy pomocnicze (`release`, `telemetry`/`ci-observability`, `retry`/`ci-retry`); wyniki GitLab **zgodne z kontraktem `PARITY_JOBS`** wobec GitHub Actions dla tych samych MR — kontrakt **dopuszcza asymetrie platform** (`gl_rules_gated`, `github_only` dla 3r/ready, agregacja 3 jobów `observability`↔1), nie 1:1 każdego statusu. Harness #457; `telemetry` sflipowany na implemented (#486).
@@ -126,7 +126,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 
 ---
 
-## 3. Blokery 1–4b i decyzje — ✅ ROZWIĄZANE (pipeline #9232)
+## 3. Blokery 1–4b i decyzje — ROZWIĄZANE (pipeline #9232)
 
 > **Status 2026-12-08:** wszystkie trzy blokery **rozwiązane przez #449** (routing na runner IP_CMC
 > `tags:[image-build]` + split observability `vnc`/`wazuh` bez Dockera). Pipeline main `#9232` zielony
@@ -136,7 +136,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 
 | Job | Realna przyczyna (zweryfikowana w logu) | Natura | Decyzja |
 |---|---|---|---|
-| `unit` | `image:26.04` już jest; `kcov: Can't attach to bats` = **ptrace** w kontenerze (pytest ✅) | **config runnera** | **D-U:** (A) owner dodaje `cap_add:[SYS_PTRACE]`/`seccomp:unconfined` (runner współdzielony) **lub** (B) kcov tolerancyjny — skip pokrycia powłoki z ostrzeżeniem, gdy brak ptrace (słabsza bramka) |
+| `unit` | `image:26.04` już jest; `kcov: Can't attach to bats` = **ptrace** w kontenerze (pytest ) | **config runnera** | **D-U:** (A) owner dodaje `cap_add:[SYS_PTRACE]`/`seccomp:unconfined` (runner współdzielony) **lub** (B) kcov tolerancyjny — skip pokrycia powłoki z ostrzeżeniem, gdy brak ptrace (słabsza bramka) |
 | `security` | `rm` zcache'owanego `venv-lint` → `Directory not empty` (overlayfs/cache) | **kod/cache** | naprawialne: twardszy `rm -rf`/odporność na overlay **lub** `cache:policy`/klucz; do reprodukcji `gitlab-ci-local` |
 | `observability` | kontrakty **#17** (Wazuh) / **#106** (TigerVNC) wymagają **Dockera**; `CI=true` → fail-closed | **infra/decyzja** | **D-O:** `docker:dind` (szersze uprawnienia runnera) **lub** rozdzielić kontrakty statyczne od sond `wazuh_sample`/`desktop_smoke` |
 
@@ -146,16 +146,16 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 
 ---
 
-## 4. Decyzje właściciela — ✅ ZAMKNIĘTE 2026-12-10
+## 4. Decyzje właściciela — ZAMKNIĘTE 2026-12-10
 
 | # | Decyzja | Wybór / konsekwencje |
 |---|---|---|
-| D1 | Gdzie code review po cutoverze | ✅ **MR w GitLabie** — deweloperzy przełączają `origin` na tanuki; GitHub tylko archiwum/read-only. |
-| D2 | Zakres migracji danych | ✅ **tylko issues + labele/milestone**; MR/historia dyskusji i Projects/Board zostają w archiwum GitHub. |
-| D3 | 6a/6b w cutoverze | ✅ **6a opcjonalnie po cutoverze; 6b = Proxmox poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`/`OS_*` nie dotyczą cutoveru. |
-| D4 | Los GitHuba po cutoverze | 🔄 **ZMIENIONE 2026-12-15:** aktywne **lustro odwrotne GitLab→GitHub** (push-mirror; PAT: fine-grained Contents+Workflows R/W lub klasyczny `repo`+`workflow`, bo mirror dotyka `.github/workflows/*`) + GitHub read-only dla zespołu przez **ruleset** `26372851` (reguła `update` + bypass `User`/`always` tylko dla konta mirrora). **NIE** włączać GitHub „Archive" dopóki mirror żyje — archiwum odrzuca każdy `git push` z mirrora. Szczegóły: [`RB-cutover-github.md`](RB-cutover-github.md). |
-| D5 | Point of no return | ✅ **§5.7 przełączenie bramki** = moment nieodwracalny; wymagany owner sign-off bezpośrednio przed nim. |
-| D-U / D-O | jak w §3 | ✅ zamknięte przez #449: `unit` na `ipcmc-cortex-builder` (ptrace), `observability` split bez Dockera; bez `docker:dind`. |
+| D1 | Gdzie code review po cutoverze | **MR w GitLabie** — deweloperzy przełączają `origin` na tanuki; GitHub tylko archiwum/read-only. |
+| D2 | Zakres migracji danych | **tylko issues + labele/milestone**; MR/historia dyskusji i Projects/Board zostają w archiwum GitHub. |
+| D3 | 6a/6b w cutoverze | **6a opcjonalnie po cutoverze; 6b = Proxmox poza sprintem**; GUMed nie ma OpenStacka, więc `OPENSTACK_*`/`OS_*` nie dotyczą cutoveru. |
+| D4 | Los GitHuba po cutoverze | **ZMIENIONE 2026-12-15:** aktywne **lustro odwrotne GitLab→GitHub** (push-mirror; PAT: fine-grained Contents+Workflows R/W lub klasyczny `repo`+`workflow`, bo mirror dotyka `.github/workflows/*`) + GitHub read-only dla zespołu przez **ruleset** `26372851` (reguła `update` + bypass `User`/`always` tylko dla konta mirrora). **NIE** włączać GitHub „Archive" dopóki mirror żyje — archiwum odrzuca każdy `git push` z mirrora. Szczegóły: [`RB-cutover-github.md`](RB-cutover-github.md). |
+| D5 | Point of no return | **§5.7 przełączenie bramki** = moment nieodwracalny; wymagany owner sign-off bezpośrednio przed nim. |
+| D-U / D-O | jak w §3 | zamknięte przez #449: `unit` na `ipcmc-cortex-builder` (ptrace), `observability` split bez Dockera; bez `docker:dind`. |
 
 ---
 

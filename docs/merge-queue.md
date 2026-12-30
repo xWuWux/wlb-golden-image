@@ -33,7 +33,7 @@ domyślnej, więc zachowują się identycznie w kolejce. `release.yml` — nie d
 
 ## Krok 2: branch protection — włącz Merge Queue
 
-UI: Settings → Branches → Edit rule on `main` → ✅ Require merge queue.
+UI: Settings → Branches → Edit rule on `main` → Require merge queue.
 
 | Parametr | Wartość | Uwagi |
 |---|---|---|

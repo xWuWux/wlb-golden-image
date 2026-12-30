@@ -8,7 +8,7 @@
 
 - KVM i narzędzia: `make doctor` zielone.
 - **Sieć w trakcie buildu** (gotowa VM jest offline): mirror apt (LibreOffice), S3 (`s3.amazonaws.com` — .deb RStudio), **Flathub** (`flathub.org` i `dl.flathub.org`) — stamtąd ciągną się aplikacja jamovi i jej runtime.
-  - ⚠️ **Na zamkniętej allowliście budowania dopisz Flathub** (`flathub.org`, `dl.flathub.org`) obok mirrorów apt/PyPI/CRAN — bez tego task `Instalacja jamovi z Flathub` padnie na braku sieci. To JEDYNY nietypowy wymóg sieciowy tego flavora.
+  - **Na zamkniętej allowliście budowania dopisz Flathub** (`flathub.org`, `dl.flathub.org`) obok mirrorów apt/PyPI/CRAN — bez tego task `Instalacja jamovi z Flathub` padnie na braku sieci. To JEDYNY nietypowy wymóg sieciowy tego flavora.
 - **Miejsce i czas:** jamovi (app + runtime `org.freedesktop.Platform`) to ~2 GB pobrania; `histologia_disk_size` = 50G. Build bazy ~30 min + warstwa (LibreOffice + RStudio .deb + pobranie Flatpaka).
 
 ## 2. Przypięte wersje / parametry (w `ansible/group_vars/all.yml`)

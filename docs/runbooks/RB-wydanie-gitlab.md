@@ -459,7 +459,7 @@ nowej wersji (`RB-05:19-21`).
 > „Dlaczego/Stan” niżej to zapis stanu sprzed wdrożenia, zostawiony jako uzasadnienie decyzji.
 > Otwarte: **P1.6, P1.7, P1.10, P1.11**.
 
-#### P1.1. Protected tag `v*` — ✅ zamknięte
+#### P1.1. Protected tag `v*` — zamknięte
 
 - **Dlaczego:** `.etap5_rules` wymaga `CI_COMMIT_REF_PROTECTED=true` (`.gitlab-ci.yml:336-340`);
   runner `kvm` przyjmuje tylko chronione refy (`RB-runnery-testy.md:24-25,82`); protected variables
@@ -478,7 +478,7 @@ glab api --method POST projects/62/protected_tags \
 - **Decyzja:** `create_access_level=40` (Maintainer) czy `50` (Owner). Rekomendacja: 40 dla
   release managerów, z listą osób do zatwierdzenia.
 
-#### P1.2. Reguła tagowa w `workflow:rules` — ✅ zamknięte
+#### P1.2. Reguła tagowa w `workflow:rules` — zamknięte
 
 - **Dlaczego:** dziś push tagu nie tworzy pipeline'u (`.gitlab-ci.yml:14-21`).
 - **Akcja (pi):** dodać regułę przed regułami branch/schedule, np.:
@@ -495,7 +495,7 @@ workflow:
   niepasującego do regexu (np. `test-1`).
 - **Uwaga:** jeśli dopuszczasz RC (`v1.2.3-rc.1`), rozszerz regex i `ci/release.sh:13` (P2.2).
 
-#### P1.3. Job `release` — ✅ zamknięte
+#### P1.3. Job `release` — zamknięte
 
 - **Dlaczego:** nie ma joba, który składa/publikuje pakiet; GitHub robi to w `release.yml:79-88`.
 - **Rekomendacja:** job w **child pipeline** generowanym przez `ci/gitlab_stage5.py`, po
@@ -528,7 +528,7 @@ release:
 - **Uwaga:** jeśli job zostanie w parent pipeline, musi pobrać artefakty child pipeline przez API
   (parent `needs` nie widzi jobów child). To bardziej kruche — rekomendacja: child.
 
-#### P1.4. Wersja z tagu w etapie 5 — ✅ zamknięte
+#### P1.4. Wersja z tagu w etapie 5 — zamknięte
 
 - **Stan: zamknięte.** `image_version()` (`ci/gitlab_stage5.py:44-49`) zwraca wersję z tagu `vX.Y.Z`;
   `0.0.0-ci.*` tylko dla gałęzi/MR. `ci/release.sh:37` wymaga wersji równej tagowi.
@@ -547,7 +547,7 @@ variables["IMAGE_VERSION"] = version
 - **Uwaga:** `IMAGE_DATE` musi być wspólna dla build-base i release; dziś build-base robi
   `date +%Y%m%d` i zapisuje `image_date` do handoffu (`ci/gitlab_stage5.py:84-88`) — to jest OK.
 
-#### P1.5. Token(y) CI/CD — ✅ zamknięte (decyzja GitLab #5, 2026-12-14)
+#### P1.5. Token(y) CI/CD — zamknięte (decyzja GitLab #5, 2026-12-14)
 
 - **Decyzja (`ip_cmc/wlb/golden-image` issue #5, notatki 2090 i 2092 z 2026-12-14):** osobny
   token wydania nie jest tworzony. Publikację do Releases API oraz Generic Package Registry własnego
@@ -605,7 +605,7 @@ libguestfs-test-tool >/dev/null
 - **Uwaga:** `LIBGUESTFS_BACKEND=direct` ustaw w jobie; GitHub ustawia to globalnie
   (`release.yml:18-21`). Na `kvm` runnerze `/dev/kvm` jest, ale `direct` nie wymaga libvirtd.
 
-#### P1.8. Timeout dłuższy niż build — ✅ zamknięte
+#### P1.8. Timeout dłuższy niż build — zamknięte
 
 - **Dlaczego:** projekt ma `build_timeout=3600` (1 h), a `etap-5` nie ma własnego `timeout`
   (`.gitlab-ci.yml:356-368`); `build-base` ma 90 min, `integration:general` 180 min
@@ -615,7 +615,7 @@ libguestfs-test-tool >/dev/null
 - **Test odbioru:** pełny tag pipeline na sucho (bez publikacji) kończy się w oknie > 1 h i nie jest
   anulowany przez timeout.
 
-#### P1.9. Publikacja idempotentna (Release + pliki) — ✅ zamknięte
+#### P1.9. Publikacja idempotentna (Release + pliki) — zamknięte
 
 - **Dlaczego:** GitLab nie ma `gh release create ... build/release/*`; Releases nie przyjmują
   uploadu. Trzeba zaprojektować Generic Package Registry + linki i obsłużyć rerun.
@@ -652,7 +652,7 @@ libguestfs-test-tool >/dev/null
 - **Test odbioru:** tag utworzony na GitHubie pojawia się na GitLabie z tym samym SHA w ciągu
   jednego cyklu mirrora; albo decyzja jest zapisana i nikt nie oczekuje Release GitLaba w dual-run.
 
-#### P1.12. Bramka `main`: pipeline wymagany — ✅ zamknięte
+#### P1.12. Bramka `main`: pipeline wymagany — zamknięte
 
 - **Dlaczego:** `only_allow_merge_if_pipeline_succeeds=false`; `allow_merge_on_skipped_pipeline=null`.
   `RB-cutover-gitlab.md:138-140` wymaga „pipeline wymagany” jako warunku przełączenia bramki.
