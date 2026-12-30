@@ -270,7 +270,8 @@ i triage. Adnotację potwierdził test 2026-12-30 (PR #526, zamknięty bez scala
 **Znana luka zakresu:** semgrep bez pliku `.semgrepignore` stosuje domyślne wykluczenia i **pomija
 katalogi testowe** (`tests/`). Pierwsza próba testu z fixture w `tests/fixtures/` dała 0 wyników, a ten
 sam plik poza `tests/` dał znalezisko. Kod pomocniczy w `tests/` (np. skrypty Pythona uruchamiane na VM
-w akceptacji) nie jest więc skanowany SAST-em. Decyzja o własnym `.semgrepignore` należy do osobnego
+w akceptacji) nie jest więc skanowany SAST-em. `bandit` ma jeszcze węższy zakres: tylko `ci/*.py` i
+wymienione skrypty ról (`wlb-hub-user`, `wlb-health`, `wlb-audit-resume`; `ci/security.sh`, `sast_bandit`). Decyzja o własnym `.semgrepignore` należy do osobnego
 zgłoszenia.
 
 **Polityka: raport, nie druga bramka.** Znaleziska blokuje wyłącznie `ci/security.sh` (job
@@ -377,7 +378,8 @@ narzędzi, jeden przebieg, limity rozmiaru i zagnieżdżenia), nie deklaruje pe�
 Zamknięcie alertu jako *false positive* / *won't fix* wymaga komentarza z uzasadnieniem; wyciszenie w
 kodzie (`# nosemgrep: <reguła>`, `# checkov:skip=<id>: <powód>`) zawsze z powodem. **Termin reakcji
 na nowy alert: 7 dni** (decyzja właściciela 2026-12-30, #257); alerty wysokie i krytyczne — szybciej,
-według klasyfikacji incydentów w `docs/runbooks/RB-09-incydenty.md`.
+według klasyfikacji w `docs/runbooks/RB-09-incydenty.md` §3 (Krytyczny: bez zwłoki; Wysoki: tego samego
+dnia roboczego).
 
 ## dependabot-sca
 
