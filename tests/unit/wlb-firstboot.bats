@@ -248,6 +248,8 @@ EOF
   # pola zaufane nadawcy w każdym wpisie (#44)
   grep -q 'template="WLB_SyslogProtocol23Trusted"' "$SANDBOX/etc/rsyslog.d/60-wlb-siem.conf"
   grep -qF '[wlb@32473 input=\"%inputname%\" uid=\"%$!uid%\" gid=\"%$!gid%\" pid=\"%$!pid%\"]' "$SANDBOX/etc/rsyslog.d/60-wlb-siem.conf"
+  # IMG-007/#32: pełna kolejka SIEM odrzuca od razu zamiast blokować lokalne logowanie
+  grep -q 'queue.timeoutEnqueue="0"' "$SANDBOX/etc/rsyslog.d/60-wlb-siem.conf"
 
   # NTP (#5): źródła z lab.env, przeładowanie chrony
   grep -qx 'server 10.10.0.2 iburst' "$SANDBOX/etc/chrony/sources.d/wlb.sources"
@@ -1584,6 +1586,7 @@ contract_rules() {
   grep -Fxq "        ip saddr 10.10.1.0/24 tcp dport $ports accept" <<<"$input" || { echo 'contract:hub-port'; return 1; }
   grep -Fxq '        ip saddr 10.10.0.0/24 tcp dport 22 accept' <<<"$input" || { echo 'contract:ssh-port'; return 1; }
   grep -Fxq '        ip daddr 10.20.0.10 tcp dport 3128 accept' <<<"$egress" || { echo 'contract:proxy-port'; return 1; }
+  grep -Fxq '        limit rate 5/second log prefix "wlb-egress-deny " level info flags skuid' <<<"$egress" || { echo 'contract:egress-skuid'; return 1; }
   [ -s "$SANDBOX/var/lib/wlb/audit-config.requested" ] || { echo 'contract:audit-marker'; return 1; }
 }
 

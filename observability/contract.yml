@@ -249,12 +249,31 @@ events:
     acceptance: false
     wazuh_rule: 100122
 
+  - name: audit.resume
+    description: >-
+      Zapis auditd wstrzymany po zapełnieniu dysku (disk_full_action=SUSPEND, IMG-007): wznowienie
+      (resumed), dalsze czekanie na miejsce (waiting) albo błąd helpera (failed). Każde zdarzenie
+      oznacza lukę w lokalnym audycie — alert, nie ślad.
+    regulamin: "§21"
+    source: { tag: wlb-audit-resume, file: ansible/roles/audit/files/wlb-audit-resume, marker: audit_resume }
+    trusted: { input: imuxsock, uid: "^0$" } # timer systemd jako root
+    format: kv
+    fields:
+      result: "^(resumed|waiting|failed)$"
+      free_mb: "^([0-9]+|-)$" # "-" gdy helper nie odczytał stanu (result=failed)
+      threshold_mb: "^([0-9]+|-)$"
+      reason: "^[a-z_]+$"
+    acceptance: false # wymaga zapełnienia partycji audytu; pokrywa test jednostkowy helpera
+    wazuh_rule: 100139
+
   - name: network.egress_deny
-    description: Zablokowane połączenie wychodzące procesu badacza (nftables, obrona w głębi).
+    description: Zablokowane połączenie wychodzące procesu badacza (nftables flags skuid, obrona w głębi).
     regulamin: "§31.3"
     source: { kernel_log_prefix: "wlb-egress-deny ", file: ansible/roles/lab_config/files/wlb-firstboot }
     trusted: { input: imklog } # dziennik jądra — procesy użytkownika nie mają zapisu do /dev/kmsg
     format: kernel
+    # Jądro 6.8 (net/netfilter/nf_log_syslog.c:175,510-511,767-768) dopisuje "UID=%u GID=%u " przy NF_LOG_UID.
+    pattern: '\bUID=(?P<uid>\d+)\s+GID=(?P<gid>\d+)\b'
     acceptance: true
     wazuh_rule: 100123
 
@@ -293,6 +312,7 @@ audit:
     - { key: wlb_file_deletion, description: "Usunięcia/zmiany nazw plików przez użytkowników z sesją", regulamin: "§21", acceptance: false }
     - { key: wlb_perm_change, description: "Zmiany praw dostępu (DAC) przez użytkowników z sesją", regulamin: "§21", acceptance: false }
     - { key: wlb_mac_config, description: "Zmiany konfiguracji MAC (AppArmor)", regulamin: "§21", acceptance: true }
+    - { key: wlb_net_connect, description: "Połączenia IPv4/IPv6 badaczy (flaga wlb_audit_net_connect)", regulamin: "§21, §31.3", acceptance: false }
 
 # Dostarczanie do SIEM
 siem:
