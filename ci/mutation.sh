@@ -24,7 +24,8 @@ PYTHON_MUTATION_TOTAL_MIN=${PYTHON_MUTATION_TOTAL_MIN:-85}
 PYTHON_NO_TESTS_MAX=${PYTHON_NO_TESTS_MAX:-0} # twardy zakaz: `no tests` nie może wrócić
 # Per-plikowy floor mutacji (#340): przy domyślnych progach (PYTHON_NO_TESTS_MAX=0, każdy unlisted = FAIL)
 # gwarantuje fail-closed gdy moduł nie wygeneruje żadnego mutanta; przy poluzowaniu progów globalnych
-# blokuje też słaby moduł. Puste/białe PYTHON_FILE_MINIMUMS jest błędem konfiguracji.
+# blokuje też słaby moduł. Pusty ciąg podstawia wartości domyślne (${VAR:-...});
+# wartość z samych białych znaków (0 progów) jest błędem konfiguracji.
 PYTHON_FILE_MINIMUMS=${PYTHON_FILE_MINIMUMS:-"ci.verify_platform_images=85 ci.deployment_vars=85"}
 MUTMUT_MAX_CHILDREN=${MUTMUT_MAX_CHILDREN:-4}
 MUT=build/mutation
@@ -40,7 +41,7 @@ python_mutations() {
     floor_args+=(--file-minimum "$spec")
   done
   if ((${#floor_args[@]} == 0)); then
-    echo "BŁĄD: PYTHON_FILE_MINIMUMS nie może być puste" >&2
+    echo "BŁĄD: PYTHON_FILE_MINIMUMS nie może zawierać samych białych znaków" >&2
     return 1
   fi
   if ! mutmut run --max-children "$MUTMUT_MAX_CHILDREN" >"$log" 2>&1; then
