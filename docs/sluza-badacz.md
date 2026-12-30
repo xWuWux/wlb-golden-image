@@ -26,7 +26,7 @@
 Maszyna Laboratorium jest odizolowana: nie ma dostępu do internetu, a ruch wychodzący jest
 domyślnie zablokowany (dozwolone są tylko adresy z allowlisty Laboratorium) — dane **nie mogą** wyjść
 „przy okazji” (`docs/architektura/sluza-eksportu.md:17`;
-`ansible/roles/storage/files/docs-README.md:68`). Wynik trzeba więc wynieść **jedną, kontrolowaną
+`ansible/roles/storage/files/docs-README.md:72`). Wynik trzeba więc wynieść **jedną, kontrolowaną
 i audytowaną drogą**. Tą drogą jest śluza.
 
 Analogia: **śluza powietrzna**. Wrzucasz przesyłkę do przedziału, tracisz ją z oczu, a druga strona
@@ -103,14 +103,14 @@ tylko-do-odczytu i **żadnej usługi importu**:
 - nie ma żadnego skryptu/usługi obsługującej `/sluza-in` — jedyne wystąpienia w rolach Ansible to prawa
   katalogu, wpis w allowliście „tylko odczyt” (`all.yml:38`) i dane **testowe** obrazu
   (`ansible/roles/lab_config/files/wlb-firstboot:945-949`, wyłącznie w trybie lokalnego testu obrazu);
-- import jest **planowany**, nie wdrożony: `docs/architektura/README.md:13`
+- import jest **planowany**, nie wdrożony: `docs/architektura/README.md:19`
   („Śluza wejściowa (import `/sluza-in`) — _planowane_”) oraz
   `docs/architektura/sluza-eksportu.md:150-151` („Kolejne etapy: import (`/sluza-in`)”).
 
 **Jak więc dane trafiają do środka?** To **proces operatorski poza obrazem**: administrator/operator
 umieszcza pliki na udziale Laboratorium, a VM widzi je jako read-only — na to wskazuje wzorcowa
 konfiguracja montowania (`cloud-init/lab-user-data.example.yaml:33-47`) i to, że w obrazie nie ma
-żadnego komponentu importu (`docs/architektura/README.md:13`).
+żadnego komponentu importu (`docs/architektura/README.md:19`).
 **[Niezweryfikowane z perspektywy obrazu]**: repo nie zawiera procedury operatora dla wniesienia
 (ani skryptu, ani runbooka importu), więc **nie mogę zweryfikować**, kto dokładnie, kiedy i z jaką
 kontrolą tam trafia, ani czy jest to audytowane po stronie udziału. W kodzie obrazu tego nie ma.
@@ -475,7 +475,7 @@ Lista jest długa, bo to uczciwy obraz stanu — nie lista życzeń:
    decyzji (`docs/runbooks/RB-sluza-zwrot-badaczowi.md:9-13`). Wydanie to procedura **DRAFT**
    (`docs/runbooks/RB-sluza-wydanie-tymczasowe.md:1-7`), więc nie jest zatwierdzoną instrukcją.
 4. **Nie ma kanału wniesienia danych.** `/sluza-in` i `/data-mart` są tylko do odczytu; import jest
-   planowany (`docs/architektura/README.md:13`). Jak dane tam trafiają — **[Niezweryfikowane]**.
+   planowany (`docs/architektura/README.md:19`). Jak dane tam trafiają — **[Niezweryfikowane]**.
 5. **Śluza nie ocenia treści.** Nie robi anonimizacji, nie skanuje malware, nie sprawdza, czy eksport
    jest zgodny z Regulaminem — kopiuje i liczy sumy (`wlb-export-snapshot:276-309`). Ocena należy do
    człowieka (Kontrolera).
@@ -503,7 +503,7 @@ Lista jest długa, bo to uczciwy obraz stanu — nie lista życzeń:
     (`wlb-sluza-out-mover:41,167`), ale nie ma potwierdzenia dostarczenia do SIEM.
 14. **Brak sprawdzania wolnego miejsca przed przyjęciem** — wymóg IMG-008 (`IMG-008:27`) nie jest
     zaimplementowany w moverze (brak `df`/`statvfs`).
-15. **Dokumentacja lokalna bywa niekompletna.** `/docs/README.md` odsyła do `/docs/pakiety.md` (`ansible/roles/storage/files/docs-README.md:68`), ale takiego pliku **nie ma**
+15. **Dokumentacja lokalna bywa niekompletna.** `/docs/README.md` odsyła do `/docs/pakiety.md` (`ansible/roles/storage/files/docs-README.md:72`), ale takiego pliku **nie ma**
     w repo — **[Niezweryfikowane]**, czy istnieje na produkcji.
 16. **Nie mogę zweryfikować**, czy na produkcji prawa katalogów są egzekwowane identycznie jak
     w obrazie: na udziale CephFS/NFS egzekwuje je serwer (`cloud-init/lab-user-data.example.yaml:33-47`).
@@ -538,7 +538,7 @@ Lista jest długa, bo to uczciwy obraz stanu — nie lista życzeń:
 | odrzucenia: hardlink, symlink/typ, mieszany właściciel, zmiana źródła | `ansible/roles/storage/files/wlb-export-snapshot:186-245` |
 | manifest `pending_review` tylko; v2 = plan | `wlb-export-snapshot:37,102-103,294`; `docs/adr/IMG-008-decyzje-operacyjne-eksportu.md:35` |
 | budżet usługi (#149) i OOMPolicy | `ansible/group_vars/all.yml:43-48`; `ansible/roles/storage/templates/60-resources.conf.j2:3-14`; `docs/sluza-resources.md:39-44` |
-| brak kanału ingress (tylko RO katalogi, import planowany) | `cloud-init/lab-user-data.example.yaml:33-47`; `docs/architektura/README.md:13`; `docs/architektura/sluza-eksportu.md:150-151` |
+| brak kanału ingress (tylko RO katalogi, import planowany) | `cloud-init/lab-user-data.example.yaml:33-47`; `docs/architektura/README.md:19`; `docs/architektura/sluza-eksportu.md:150-151` |
 | dane testowe tylko w trybie lokalnego testu | `ansible/roles/lab_config/files/wlb-firstboot:945-949` |
 | audyt śluzy (auditd) i zdarzenia/metryki SIEM | `ansible/roles/audit/templates/50-wlb.rules.j2:6-11`; `observability/contract.yml:44-95,319-321` |
 | limity sesji 30 min / 12 h | `ansible/group_vars/all.yml:60-61`; `ansible/roles/tljh/files/launcher/pomoc.md:38-41` |
