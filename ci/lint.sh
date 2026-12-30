@@ -34,10 +34,25 @@ run_check "actionlint (GitHub Actions)" actionlint
 run_check "packer fmt" packer fmt -check -diff -recursive packer/
 # znaczniki konfliktu trafiaja do repo nawet gdy linter znajomego jezyka ich nie widzi (.md, .txt) — f0b4b5a
 run_check "znaczniki konfliktu (merge markers)" python3 ci/conflict_markers.py
-# odwołania do symboli w dokumentacji (#367): domyślnie BRAMKA (od 2026-12-30, decyzja właściciela);
-# jawne wyłączenie WLB_SYMBOL_REFS_GATING=0 przywraca tryb raportu.
+# Bramki dokumentacji (#367, #394): domyślnie WŁĄCZONE (decyzja właściciela 2026-12-30).
+# docs_gating NAZWA_ZMIENNEJ -> wypisuje 0 (raport) albo 1 (bramka); nieustawiona lub pusta = 1.
+# Każda inna wartość to błąd konfiguracji (rc 2, fail-closed): literówka typu "true" nie może po
+# cichu wyłączyć bramki.
+docs_gating() {
+  local value=${!1:-1}
+  case $value in
+    0 | 1) printf '%s\n' "$value" ;;
+    *)
+      echo "BŁĄD: $1=$value — dozwolone wyłącznie 0 (raport) lub 1 (bramka)" >&2
+      return 2
+      ;;
+  esac
+}
+symbol_refs_gating=$(docs_gating WLB_SYMBOL_REFS_GATING)
+doc_citations_gating=$(docs_gating WLB_DOC_CITATIONS_GATING)
+# odwołania do symboli w dokumentacji (#367)
 symbol_refs_args=()
-if [[ ${WLB_SYMBOL_REFS_GATING:-1} == 1 ]]; then
+if ((symbol_refs_gating == 1)); then
   symbol_refs_args+=(--gate)
 fi
 run_check "odwołania do symboli w dokumentacji (symbol_refs; bramka, raport przy WLB_SYMBOL_REFS_GATING=0)" \
@@ -48,11 +63,10 @@ has_diff_base=0
 if [[ -n $diff_base ]] && git rev-parse --verify --quiet "${diff_base}^{commit}" >/dev/null; then
   has_diff_base=1
 fi
-# cytaty plik:linia w dokumentacji (#394): domyślnie BRAMKA (od 2026-12-30, decyzja właściciela);
-# jawne wyłączenie WLB_DOC_CITATIONS_GATING=0 przywraca tryb raportu.
+# cytaty plik:linia w dokumentacji (#394)
 # --check-content, --check-status i --diff-base działają zawsze jako raport (nie blokują --gate).
 doc_citations_args=(--check-content --check-status)
-if [[ ${WLB_DOC_CITATIONS_GATING:-1} == 1 ]]; then
+if ((doc_citations_gating == 1)); then
   doc_citations_args+=(--gate)
 fi
 if ((has_diff_base == 1)); then
