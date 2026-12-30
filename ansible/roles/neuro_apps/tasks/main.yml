@@ -17,22 +17,49 @@
 # i pobiera dziesiątki GB (miniconda + FSL). Instalator SAM pobiera miniconda z manifestu — NIE podajemy
 # --miniconda: ta flaga oczekuje URL/pliku instalatora miniconda ALBO istniejącego katalogu conda
 # (op.isdir), a podana ścieżka temp była traktowana jak URL ("unknown url type") i wywracała build (#135).
-- name: Instalacja FSL (długie, duże) do {{ fsl_dir }}
-  ansible.builtin.command: >-
-    python3 /tmp/fslinstaller.py -V {{ fsl_version }} -d {{ fsl_dir }}
-  args:
-    creates: "{{ fsl_dir }}/etc/fslversion"
-  changed_when: true
-  # #409 (decyzja właściciela: „zostać przy pobieraniu z retry"): fslinstaller SAM pobiera manifest.json
-  # i miniconda z fsl.fmrib.ox.ac.uk; te pobrania są POZA retry get_url instalatora i padają na
-  # przejściowym `Connection refused` (Errno 111) — to realny punkt awarii #405/#407. Ponawiamy CAŁĄ
-  # instalację; `creates:` chroni przed powtórką po sukcesie, więc idempotencja (#288) zachowana.
-  # Awaria występuje wcześnie (manifest, przed wielkim pobraniem conda), więc retry jest tani; przy
-  # DŁUŻSZEJ niedostępności serwera FSL retry się wyczerpie i łapie to tolerancja P3 (SKIP flavora).
-  register: neuro_apps_fsl_install
-  until: neuro_apps_fsl_install is succeeded
-  retries: 3
-  delay: 60
+- name: Instalacja FSL z diagnostyką porażki
+  block:
+    - name: Instalacja FSL (długie, duże) do {{ fsl_dir }}
+      ansible.builtin.command: >-
+        python3 /tmp/fslinstaller.py -V {{ fsl_version }} -d {{ fsl_dir }}
+      args:
+        creates: "{{ fsl_dir }}/etc/fslversion"
+      changed_when: true
+      # #409 (decyzja właściciela: „zostać przy pobieraniu z retry"): fslinstaller SAM pobiera manifest.json
+      # i miniconda z fsl.fmrib.ox.ac.uk; te pobrania są POZA retry get_url instalatora i padają na
+      # przejściowym `Connection refused` (Errno 111) — to realny punkt awarii #405/#407. Ponawiamy CAŁĄ
+      # instalację; `creates:` chroni przed powtórką po sukcesie, więc idempotencja (#288) zachowana.
+      # Awaria występuje wcześnie (manifest, przed wielkim pobraniem conda), więc retry jest tani; przy
+      # DŁUŻSZEJ niedostępności serwera FSL retry się wyczerpie i łapie to tolerancja P3 (SKIP flavora).
+      register: neuro_apps_fsl_install
+      until: neuro_apps_fsl_install is succeeded
+      retries: 3
+      delay: 60
+  rescue:
+    # #409 (nocny 2026-12-29, run 52502406391): instalator padł na `micromamba env update` i odesłał do
+    # własnego logu, którego NIE było w artefaktach — przyczyny (sieć vs pakiet) nie dało się ustalić.
+    # Wypisujemy ogon logów instalatora do logu packera (artefakt etapu 5), potem build i tak PADA.
+    # Prefiks `fsl-diag| `: ci/integration.sh (_external_fetch_failure) POMIJA te linie — wcześniejszy,
+    # ponowiony błąd sieci z logu instalatora nie może przestawić realnego błędu na SKIP.
+    - name: "Ogon logów instalatora FSL (diagnostyka, zgłoszenie 409)"
+      ansible.builtin.shell: |
+        set -o pipefail
+        for f in /root/fsl_installation_*.log /tmp/fslinstaller_*.log; do
+          [ -r "$f" ] || continue
+          echo "=== $f (ostatnie 60 linii) ==="
+          tail -n 60 "$f" | sed 's/^/fsl-diag| /'
+        done
+      args:
+        executable: /bin/bash
+      register: neuro_apps_fsl_diag
+      changed_when: false
+      failed_when: false
+
+    - name: Instalacja FSL nieudana
+      ansible.builtin.fail:
+        msg: |-
+          Instalacja FSL nieudana po ponowieniach (#409). Ogon logów instalatora:
+          {{ neuro_apps_fsl_diag.stdout | default('(brak logów instalatora)') }}
 
 - name: Środowisko FSL (FSLDIR + PATH) dla wszystkich użytkowników
   ansible.builtin.copy:

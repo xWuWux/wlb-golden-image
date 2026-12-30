@@ -1,0 +1,73 @@
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/http/client.py", line 1132, in _send_output
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             self.send(msg)
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/http/client.py", line 1076, in send
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             self.connect()
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/http/client.py", line 1518, in connect
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             self.sock = self._context.wrap_socket(self.sock,
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/ssl.py", line 455, in wrap_socket
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             return self.sslsocket_class._create(
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/ssl.py", line 1055, in _create
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             self.do_handshake()
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/ssl.py", line 1333, in do_handshake
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             self._sslobj.do_handshake()
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         ConnectionResetError: [Errno 104] Connection reset by peer
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         During handling of the above exception, another exception occurred:
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         Traceback (most recent call last):
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/tmp/fslinstaller.py", line 4362, in <module>
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             sys.exit(main())
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                      ^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/tmp/fslinstaller.py", line 4318, in main
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             download_fsl_environment_files(ctx)
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/tmp/fslinstaller.py", line 2780, in download_fsl_environment_files
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             download_file(url, fname, ssl_verify=(not ctx.args.skip_ssl_verify))
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/tmp/fslinstaller.py", line 1309, in download_file
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             resp    = urlrequest.urlopen(req, **kwargs)
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/urllib/request.py", line 215, in urlopen
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             return opener.open(url, data, timeout)
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/urllib/request.py", line 515, in open
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             response = self._open(req, data)
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                        ^^^^^^^^^^^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/urllib/request.py", line 532, in _open
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             result = self._call_chain(self.handle_open, protocol, protocol +
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/urllib/request.py", line 492, in _call_chain
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             result = func(*args)
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                      ^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/urllib/request.py", line 1405, in https_open
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             return self.do_open(http.client.HTTPSConnection, req,
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:           File "/usr/lib/python3.12/urllib/request.py", line 1360, in do_open
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:             raise URLError(err)
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         urllib.error.URLError: <urlopen error [Errno 104] Connection reset by peer>
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:     stderr_lines: <omitted>
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:     stdout: |-
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [1m[4mFSL installer version:[0m 3.21.0[0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [37mPress CTRL+C at any time to cancel installation[0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [93m[1mRunning the installer script as root user is discouraged! You should
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         run this script as a regular user - you will be asked for your administrator
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         password if required.[0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [37mInstallation log file: /tmp/fslinstaller_jhadv6gn.log
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [92mInstalling FSL implies agreement with the terms of the FSL license - if you
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         do not agree with these terms, you can cancel the installation by pressing
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         CTRL+C.[0m[92m You can view the license at
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [0m[92m[4mhttps://fsl.fmrib.ox.ac.uk/fsl/docs/license.html[0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [37mDuring the installation process, please note that some system details will
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         be automatically sent to the FSL development team. These details are extremely
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         basic and cannot be used in any way to identify individual users. If you do not
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         want any information to be sent, please cancel this installation by pressing
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         CTRL+C, and re-run the installer with the --skip_registration option.
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         [0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         FSL 6.0.7.22 selected for installation[0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         Downloading FSL environment specification from https://fsl.fmrib.ox.ac.uk/fsldow
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:         nloads/fslconda/releases/fsl-6.0.7.22_linux-64.yml...[0m
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:     stdout_lines: <omitted>
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia:
+2026/12/29 13:39:56 ui: ==> wlb-radiologia.qemu.wlb_radiologia: PLAY RECAP *********************************************************************
