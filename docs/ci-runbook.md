@@ -264,7 +264,14 @@ Jeśli nie chcesz przerywać długiego etapu 5, wypychaj zmiany dopiero po jego 
 **Publikacja SARIF w GitHub Code scanning (job „3r. Publikacja Code scanning”, #257).**
 Etap 3 zapisuje raporty `semgrep` i `checkov`, a osobny job wysyła je do zakładki *Security → Code
 scanning* (kategorie `semgrep` i `checkov`). PR-y dostają adnotacje w diffie, a alerty mają historię
-i triage.
+i triage. Adnotację potwierdził test 2026-12-30 (PR #526, zamknięty bez scalania): fixture z regułą
+`subprocess-shell-true` w zmienionej linii dał alert i adnotację w tej linii (check „Semgrep OSS”).
+
+**Znana luka zakresu:** semgrep bez pliku `.semgrepignore` stosuje domyślne wykluczenia i **pomija
+katalogi testowe** (`tests/`). Pierwsza próba testu z fixture w `tests/fixtures/` dała 0 wyników, a ten
+sam plik poza `tests/` dał znalezisko. Kod pomocniczy w `tests/` (np. skrypty Pythona uruchamiane na VM
+w akceptacji) nie jest więc skanowany SAST-em. `bandit` ma jeszcze węższy zakres: tylko `ci/*.py` i
+wymienione skrypty ról (`wlb-hub-user`, `wlb-health`, `wlb-audit-resume`; `ci/security.sh`, `sast_bandit`). Decyzja o własnym `.semgrepignore`: #535.
 
 **Polityka: raport, nie druga bramka.** Znaleziska blokuje wyłącznie `ci/security.sh` (job
 „3. Security & compliance”), z tymi samymi regułami co dotąd. Code scanning nie dodaje drugiego progu
@@ -368,8 +375,10 @@ narzędzi, jeden przebieg, limity rozmiaru i zagnieżdżenia), nie deklaruje pe�
 
 **Triage.** Alerty przegląda właściciel repozytorium (tymczasowo; docelowo zespół bezpieczeństwa).
 Zamknięcie alertu jako *false positive* / *won't fix* wymaga komentarza z uzasadnieniem; wyciszenie w
-kodzie (`# nosemgrep: <reguła>`, `# checkov:skip=<id>: <powód>`) zawsze z powodem. Termin reakcji
-na nowy alert ustala właściciel projektu (do potwierdzenia w #257).
+kodzie (`# nosemgrep: <reguła>`, `# checkov:skip=<id>: <powód>`) zawsze z powodem. **Termin reakcji
+na nowy alert: 7 dni** (decyzja właściciela 2026-12-30, #257); alerty wysokie i krytyczne — szybciej,
+według klasyfikacji w `docs/runbooks/RB-09-incydenty.md` §3 (Krytyczny: bez zwłoki; Wysoki: tego samego
+dnia roboczego).
 
 ## dependabot-sca
 
