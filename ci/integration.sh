@@ -673,9 +673,32 @@ _external_fetch_failure() { # $1=ścieżka logu packera
   #     complete!' z PACKER_LOG=1 (fałszywy pozytyw), więc wzorce timeout/urlopen są znów bezpieczne;
   # (b) OKNO ±2 linii wokół twardego błędu MUSI zawierać host — ansible get_url wypisuje `msg:` (błąd)
   #     i `url:` (host) w OSOBNYCH liniach YAML (#405/#410 miały je w 2 liniach; #407 w jednej, oba łapie).
-  grep -aE ' ui: ' "$log" 2>/dev/null |
-    grep -iE -B2 -A2 'Connection refused|Network is unreachable|Temporary failure resolving|Failed to fetch|Could not connect|ConnectionRefusedError|Unable to download FSL|<urlopen error[^>]*>|The handshake operation timed out' |
-    grep -qiE 'fsl\.fmrib\.ox\.ac\.uk|archive\.ubuntu\.com|security\.ubuntu\.com|flathub\.org|dl\.flathub'
+  grep -aE ' ui: ' "$log" 2>/dev/null | grep -av 'fsl-diag| ' |
+    grep -iE -B2 -A2 'Connection refused|Connection reset by peer|ConnectionResetError|Network is unreachable|Temporary failure resolving|Failed to fetch|Could not connect|ConnectionRefusedError|Unable to download FSL|<urlopen error[^>]*>|The handshake operation timed out' |
+    grep -ciE 'fsl\.fmrib\.ox\.ac\.uk|archive\.ubuntu\.com|security\.ubuntu\.com|flathub\.org|dl\.flathub' >/dev/null && return 0
+  _fslinstaller_network_failure "$log"
+}
+
+# #409 (przebieg 52521729521, 2026-12-29): fslinstaller wypisuje traceback w `stderr:`, a URL hosta
+# dopiero w `stdout:` (>10 linii dalej). Okno ±2 z reguły ogólnej go nie widzi, więc awaria sieci
+# dawała FAIL zamiast SKIP. Reguła wąska: KOŃCOWY wyjątek tracebacku to błąd sieci (URLError /
+# Connection*Error / timeout), a w tym samym tracebacku jest ramka `download_file` z
+# /tmp/fslinstaller.py. Instalator pobiera tylko z serwerów FSL, więc host jest wiadomy z kontekstu.
+# Bez wczesnego `exit`/`grep -q`: przy `pipefail` (ci/common.sh) wcześniej zamknięty potok może dać
+# SIGPIPE poprzedniego `grep` i fałszywy wynik na dużym logu.
+# Błąd nie-sieciowy instalatora (np. `micromamba env update` bez dowodu sieci) nadal daje FAIL.
+_fslinstaller_network_failure() { # $1=ścieżka logu packera
+  grep -aE ' ui: ' "$1" 2>/dev/null | awk '
+    /fsl-diag\| / { next }  # diagnostyka z rescue roli neuro_apps — nie jest dowodem przyczyny
+    /Traceback \(most recent call last\):/ { in_fsl_dl = 0 }
+    /File "\/tmp\/fslinstaller\.py", line [0-9]+, in download_file/ { in_fsl_dl = 1 }
+    # Końcowy wyjątek tracebacku zamyka okno; tylko sieciowy liczy się jako awaria zewnętrzna
+    # (HTTPError 404 = zła wersja/URL = realny błąd -> FAIL).
+    /[A-Za-z_.]*(Error|Exception|timeout): / {
+      if (in_fsl_dl && $0 ~ /(urllib\.error\.URLError: <urlopen error|ConnectionResetError: |ConnectionRefusedError: |TimeoutError: |socket\.timeout: )/) hit = 1
+      in_fsl_dl = 0
+    }
+    END { exit hit ? 0 : 1 }'
 }
 
 radiologia_flavor() {
