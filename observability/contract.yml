@@ -310,7 +310,8 @@ events:
       Ustawienie lub reset hasła Native z CLI roota (wlb-hub-user, #510) albo odmowa: hasło spoza
       polityki panelu huba (rejected) lub --if-exists dla nieistniejącego konta (missing). mode to
       żądany tryb (upsert, if_exists, if_missing), caller_uid — SUDO_UID wywołującego (bez sudo: UID
-      procesu). Bez hasła i bez skrótu. Nie obejmuje resetu z panelu (to hub.admin_action) ani
+      procesu; pole niezaufane — każdy proces roota może ustawić SUDO_UID dowolnie, zaufane jest uid
+      nadawcy w rsyslog). Bez hasła i bez skrótu. Nie obejmuje resetu z panelu (to hub.admin_action) ani
       unieważnienia sesji (otwarte w #510).
     regulamin: "§21, §25"
     source: { tag: wlb-hub-user, file: ansible/roles/tljh/files/wlb-hub-user, marker: hub_password_set }

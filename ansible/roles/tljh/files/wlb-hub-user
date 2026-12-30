@@ -8,10 +8,12 @@
     wlb-hub-user LOGIN --check           # kod 0: konto istnieje, 3: brak (bez zmian w bazie)
     wlb-hub-user LOGIN --verify          # hasło ze stdin; kod 0: zgodne, 4: inne, 3: brak konta
 
-Hasło ze stdin przechodzi tę samą politykę co panel huba (10-wlb.py: minimum_password_length,
-check_common_password): długość i lista popularnych haseł z pakietu nativeauthenticator. Brak listy
-= odmowa (fail-closed). Każde ustawienie hasła i odmowa trafia do syslog (tag wlb-hub-user, zdarzenie
-hub.password_set w observability/contract.yml) — bez hasła i bez skrótu.
+Hasło ze stdin w trybach operatora (upsert, --if-exists) przechodzi tę samą politykę co panel huba
+(10-wlb.py: minimum_password_length, check_common_password): długość i lista popularnych haseł z
+pakietu nativeauthenticator. Brak listy = odmowa (fail-closed). W trybie --if-missing (provisioning
+wlb-firstboot z losowym hasłem) sprawdzana jest wyłącznie długość (bez czytania listy). Każde
+ustawienie hasła i odmowa trafia do syslog (tag wlb-hub-user, zdarzenie hub.password_set w
+observability/contract.yml) — bez hasła i bez skrótu.
 
 Uprawnienia administratora huba nadaje wyłącznie lista users.admin w tljh-config.
 Hub musi być uruchomiony co najmniej raz, żeby baza istniała. Baza leży na dysku
@@ -57,10 +59,16 @@ def load_common_passwords():
         return None
 
 
-def password_problem(password):
-    """Powód odrzucenia hasła (po polsku) albo None, gdy hasło spełnia politykę panelu huba."""
+def password_problem(password, check_common=True):
+    """Powód odrzucenia hasła (po polsku) albo None, gdy hasło spełnia wymóg.
+
+    check_common=True (upsert, if_exists): długość i lista popularnych haseł panelu (fail-closed).
+    check_common=False (if_missing — provisioning losowych haseł w wlb-firstboot): sama długość.
+    """
     if len(password) < MIN_PASSWORD_LENGTH:
         return f"Hasło musi mieć co najmniej {MIN_PASSWORD_LENGTH} znaków"
+    if not check_common:
+        return None
     common = load_common_passwords()
     if common is None:  # fail-closed: bez listy nie wiadomo, czy hasło jest popularne
         return "Nie można odczytać listy popularnych haseł NativeAuthenticatora — hasło odrzucone"
@@ -153,7 +161,9 @@ def main(argv=None):
     mode = "if_exists" if args.if_exists else "if_missing" if args.if_missing else "upsert"
     if args.password_stdin:
         password = sys.stdin.readline().rstrip("\n")
-        if problem := password_problem(password):
+        # Lista popularnych haseł (fail-closed) dotyczy tylko haseł operatora (upsert, if_exists);
+        # --if-missing służy do zasiewu kont losowym hasłem w wlb-firstboot (zostaje długość).
+        if problem := password_problem(password, check_common=not args.if_missing):
             audit(login, mode, "rejected")
             sys.exit(problem)
     else:

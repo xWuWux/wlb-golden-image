@@ -295,6 +295,48 @@ def test_wygenerowane_haslo_nie_zalezy_od_listy(hub_user, hub_db, capsys, monkey
     assert user_info(hub_db, "anna").is_authorized
 
 
+def test_if_missing_password_stdin_dziala_bez_listy_popularnych_hasel(hub_user, hub_db, monkeypatch):
+    # Regresja P1 (#542): wlb-firstboot:938 woła `--if-missing --password-stdin` z losowym hasłem.
+    # Brak/niedostępność listy popularnych haseł nie może blokować zakładania kont przy starcie VM.
+    def fail_files(_pkg):
+        raise ModuleNotFoundError("brak nativeauthenticator")
+
+    monkeypatch.setattr(hub_user.importlib.resources, "files", fail_files)
+    monkeypatch.setattr("sys.stdin", io.StringIO("losowe-haslo-firstboot-123\n"))
+    hub_user.main(["u01", "--if-missing", "--password-stdin"])
+    info = user_info(hub_db, "u01")
+    assert info is not None and info.is_authorized
+    assert bcrypt.checkpw(b"losowe-haslo-firstboot-123", info.password)
+
+
+@pytest.mark.parametrize("mode_args", [[], ["--if-exists"]])
+def test_tryby_operatora_bez_listy_odrzucaja_haslo_fail_closed(hub_user, hub_db, capsys, monkeypatch, mode_args):
+    if mode_args:
+        hub_user.main(["u01"])
+        original = capsys.readouterr().out.strip()
+    monkeypatch.setattr(hub_user, "COMMON_PASSWORDS_FILE", "nie-ma-takiego-pliku.txt")
+    monkeypatch.setattr("sys.stdin", io.StringIO("bardzo-dlugie-haslo-operatora\n"))
+    with pytest.raises(SystemExit, match="Nie można odczytać listy"):
+        hub_user.main(["u01", *mode_args, "--password-stdin"])
+    if mode_args:
+        assert bcrypt.checkpw(original.encode(), user_info(hub_db, "u01").password)
+    else:
+        assert user_info(hub_db, "u01") is None
+
+
+def test_if_missing_pomija_liste_ale_wymaga_dlugosci(hub_user, hub_db, monkeypatch):
+    # Provisioning w wlb-firstboot generuje losowe hasła, więc --if-missing świadomie pomija listę
+    # popularnych haseł; minimalna długość (12) pozostaje wymuszona.
+    monkeypatch.setattr("sys.stdin", io.StringIO("krotkie\n"))
+    with pytest.raises(SystemExit, match="co najmniej 12"):
+        hub_user.main(["u02", "--if-missing", "--password-stdin"])
+    assert user_info(hub_db, "u02") is None
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("qwerty123456\n"))
+    hub_user.main(["u02", "--if-missing", "--password-stdin"])
+    assert user_info(hub_db, "u02").is_authorized
+
+
 # --- Audyt w syslog: hub.password_set (#510) -----------------------------------------------
 
 
