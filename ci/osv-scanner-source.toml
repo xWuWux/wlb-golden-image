@@ -25,3 +25,18 @@ reason = "#501: docutils 0.23.1 zablokowany przez snakemake (docutils<0.23, snak
 id = "GHSA-rr9w-vmjp-9cg9"
 ignoreUntil = 2027-03-22T00:00:00Z
 reason = "#501: brak wydania pillow z poprawką (PyPI i conda-forge: 13.0.0); zdjąć po podbiciu pillow"
+
+# pyarrow 25.0.0 (conda): baza OSV 2026-12-29 rozszerzyła advisory Brotli (CVE-2026-111497) o pyarrow.
+# ODSTĘPSTWO od zasady pliku: poprawka ISTNIEJE (26.0.1, conda-forge od 2026-11-05). Decyzja właściciela
+# 2026-12-30 — odroczenie podbicia major 25 -> 26 (wymaga pełnego buildu obrazu i etapu 5), nie „brak poprawki”.
+[[IgnoredVulns]]
+id = "GHSA-9v8h-qqgm-4m35"
+ignoreUntil = 2027-03-30T00:00:00Z
+reason = "#528: poprawka pyarrow 26.0.1 istnieje — wyjątek to odroczenie podbicia major (decyzja właściciela 2026-12-30); zdjąć po podbiciu pyarrow do >=26.0.1"
+
+# bleach 6.4.0 (pip, tranzytywnie m.in. przez nbconvert): CPU exhaustion w linkify(parse_email=True);
+# brak wydania z poprawką (OSV, stan 2026-12-30).
+[[IgnoredVulns]]
+id = "GHSA-g75f-g53v-794x"
+ignoreUntil = 2027-03-30T00:00:00Z
+reason = "#528: brak wydania bleach z poprawką (OSV 2026-12-30); zdjąć po podbiciu bleach"
