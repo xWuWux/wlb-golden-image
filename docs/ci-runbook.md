@@ -371,6 +371,39 @@ Zamknięcie alertu jako *false positive* / *won't fix* wymaga komentarza z uzasa
 kodzie (`# nosemgrep: <reguła>`, `# checkov:skip=<id>: <powód>`) zawsze z powodem. Termin reakcji
 na nowy alert ustala właściciel projektu (do potwierdzenia w #257).
 
+## actions-pins
+
+**Polityka GitHub Actions (#258).** Repozytorium wymaga `allowed_actions=selected`
+(`github_owned_allowed=true`, `verified_allowed=false`, `patterns_allowed=[]`) oraz
+`sha_pinning_required=true` (ustawienia API zaktualizowane 2026-12-30). Akcje należące do GitHub
+(`actions/*`, `github/codeql-action/*`) muszą być przypięte do pełnego 40-znakowego SHA commitu;
+zalecany jest komentarz `# vX.Y.Z` dla czytelności i aktualizacji Dependabota (`.github/dependabot.yml:4-9`),
+ale `ci/check_actions_pins.py` nie wymusza komentarza.
+
+**Kontrola w etapie 1 (`ci/check_actions_pins.py`).** `actionlint` nie wymusza pinowania do SHA,
+dlatego etap 1 (`ci/lint.sh`) uruchamia osobny check offline na wszystkich plikach
+`.github/workflows/*.yml` i `*.yaml` (`jobs.<id>.uses` oraz `jobs.<id>.steps[*].uses`).
+Dla reusable workflows (`jobs.<id>.uses`) check wymaga pełnego SHA tak samo jak dla akcji —
+jest więc celowo surowszy niż polityka platformy GitHub.
+Ograniczenie AST: check nie rozwija klucza merge YAML (`<<: *anchor`).
+
+```bash
+python3 ci/check_actions_pins.py --root .
+```
+
+Kody wyjścia: `0` — wszystkie wpisy poprawne (pełny 40-znakowy mały hex SHA, ścieżka `./` albo
+`docker://<obraz>@sha256:<64 hex>`), `1` — znaleziono nieprzypięty lub niepoprawny wpis `uses:`,
+`2` — błąd argumentów, brak katalogu `.github/workflows/` lub błąd parsowania YAML.
+
+**Dodawanie nowego wydawcy do `selected-actions`.**
+1. Uzasadnij w opisie PR, dlaczego nie wystarczają akcje GitHub-owned ani prosty krok w skrypcie.
+2. Przypnij nową akcję do pełnego 40-znakowego SHA (zalecany komentarz `# vX.Y.Z`) i zweryfikuj minimalne `permissions:`.
+3. Właściciel repozytorium dopisuje jawny wzorzec (np. `org/akcja@*`, nie `*`) do `patterns_allowed`:
+   `PUT /repos/xWuWux/wlb-golden-image/actions/permissions/selected-actions`.
+   *(Uwaga wg dokumentacji GitHub REST API: `patterns_allowed` dotyczy wyłącznie repozytoriów publicznych —
+   przy zmianie widoczności repozytorium na prywatne ta procedura przestanie działać.)*
+4. Sprawdź przebieg `ci.yml` oraz zachowanie aktualizacji w Dependabot.
+
 ## dependabot-sca
 
 **Stage 3 SCA rzuca CVE, którego łata jest już na `main`.** PR Dependabota (lub dowolny inny bot)

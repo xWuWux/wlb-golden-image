@@ -37,7 +37,9 @@
   - brak reguły `merge_queue` mimo nazwy rulesetu.
 - Check `Gotowe do code review` produkuje **GitHub Actions** (app id `15368`); na `main` ma status
   `completed/success`.
-- Actions: `enabled=true`, `allowed_actions=all`; aktywne workflow: `ci.yml`, `release.yml`,
+- Actions: `enabled=true`, `allowed_actions=selected`, `sha_pinning_required=true` (zmiana API
+  2026-12-30, #258; `github_owned_allowed=true`, `verified_allowed=false`, `patterns_allowed=[]`);
+  aktywne workflow: `ci.yml`, `release.yml`,
   `ci-retry.yml`, `ci-observability.yml`, `dual-run-status.yml`, `tanuki-reachability.yml`, Dependabot.
   `ci.yml` ma trigger `push: branches: [main]` i `pull_request`; `release.yml` ma trigger
   `push: tags: [v*]`.

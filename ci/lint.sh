@@ -31,6 +31,8 @@ run_check "yamllint" yamllint --strict .
 run_check "ansible-lint" bash -c 'cd ansible && ansible-lint --strict site.yml'
 # actionlint uruchamia też shellcheck na blokach run: w workflow
 run_check "actionlint (GitHub Actions)" actionlint
+# pinowanie akcji i reusable workflows do pełnego SHA (#258): actionlint tego nie wymusza
+run_check "pinowanie akcji do pełnego SHA (check_actions_pins)" python3 ci/check_actions_pins.py --root .
 run_check "packer fmt" packer fmt -check -diff -recursive packer/
 # znaczniki konfliktu trafiaja do repo nawet gdy linter znajomego jezyka ich nie widzi (.md, .txt) — f0b4b5a
 run_check "znaczniki konfliktu (merge markers)" python3 ci/conflict_markers.py
