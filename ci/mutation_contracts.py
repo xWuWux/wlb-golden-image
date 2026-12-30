@@ -119,6 +119,7 @@ def run_test(work: Path, test: str, selector: str, marker: str, log: Path) -> st
             f"{test}::{selector}",
         ]
     )
+    pythonpath = f"{work}{os.pathsep}{os.environ['PYTHONPATH']}" if os.environ.get("PYTHONPATH") else str(work)
     # GNU timeout also signals descendants of the test. A timeout has its own status.
     with log.open("w") as output:
         rc = subprocess.run(  # noqa: S603
@@ -127,7 +128,7 @@ def run_test(work: Path, test: str, selector: str, marker: str, log: Path) -> st
             stdout=output,
             stderr=subprocess.STDOUT,
             check=False,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": pythonpath},
         ).returncode
     if rc in {124, 137}:
         return "timeout"

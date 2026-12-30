@@ -4,3 +4,14 @@
 # wymaga uzasadnienia tutaj i w opisie PR. Wpis, który przestanie przeżywać (mutant zostanie zabity),
 # jest raportowany jako nieaktualny, żeby allowlista nie puchła.
 ci.verify_platform_images.x_verify__mutmut_88  # hashlib.file_digest normalizuje nazwę algorytmu ("SHA256" == "sha256") — mutant równoważny
+ci.deployment_vars.x_userdata_labenv__mutmut_19  # encoding=None w locale UTF-8 (Linux CI) zachowuje się jak "utf-8" — mutant równoważny
+ci.deployment_vars.x_userdata_labenv__mutmut_21  # encoding="UTF-8" to alias wielkościowy "utf-8" — mutant równoważny
+ci.deployment_vars.x_userdata_labenv__mutmut_37  # parse_env("XXXX") zwraca {} (brak '='), więc równoważne z ""
+ci.deployment_vars.x_check__mutmut_3  # encoding=None w locale UTF-8 (Linux CI) zachowuje się jak "utf-8" — mutant równoważny
+ci.deployment_vars.x_check__mutmut_6  # encoding="UTF-8" to alias wielkościowy "utf-8" — mutant równoważny
+ci.deployment_vars.x_check__mutmut_9  # encoding=None w locale UTF-8 (Linux CI) zachowuje się jak "utf-8" — mutant równoważny
+ci.deployment_vars.x_check__mutmut_12  # encoding="UTF-8" to alias wielkościowy "utf-8" — mutant równoważny
+ci.deployment_vars.x_main__mutmut_2  # description=None w argparse --help nie wpływa na logikę kontraktu ani kod wyjścia
+ci.deployment_vars.x_main__mutmut_3  # kosmetyka tekstu description w argparse --help
+ci.deployment_vars.x_main__mutmut_4  # kosmetyka wielkości liter description w argparse --help
+ci.deployment_vars.x_main__mutmut_5  # kosmetyka wielkości liter description w argparse --help

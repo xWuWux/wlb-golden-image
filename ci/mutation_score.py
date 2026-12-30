@@ -9,6 +9,8 @@ Dwie metryki, bo jedna liczba miesza dwie różne rzeczy:
 Mutanty z allowlisty są równoważne z definicji, więc nie zaniżają wyniku. `no tests` jest osobnym
 błędem, a domyślna zapadka `--max-no-tests=0` nie pozwala mu wystąpić; `total_percent` ma osobną
 bramkę (`--total-minimum`, domyślnie 85%), więc nawet dopuszczony dług nie chowa się w raporcie.
+Dodatkowo `--file-minimum MODUŁ=PRÓG` (powtarzalna flaga) wymusza per-plikowy floor, aby słaby
+moduł nie ukrywał się za średnią globalną (#340); moduł bez żadnego mutanta jest błędem (fail-closed).
 Timeout i nieznany status są twardymi błędami. Każdy przeżyty mutant spoza allowlisty to twardy
 błąd, a wpis allowlisty bez uzasadnienia po `#` też jest błędem. Nieaktualne wpisy allowlisty są tylko ostrzeżeniem.
 """
@@ -16,11 +18,16 @@ błąd, a wpis allowlisty bez uzasadnienia po `#` też jest błędem. Nieaktualn
 from __future__ import annotations
 
 import argparse
+import math
+import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 KNOWN = frozenset({"killed", "survived", "no tests", "timeout"})
+# mutmut 3.x: `ci.foo.x_bar__mutmut_1` albo metoda klasy `ci.foo.xǁClsǁmethod__mutmut_1`.
+_MUTANT_SUFFIX_RE = re.compile(r"\.[^.]+__mutmut_\d+$")
 
 
 def parse_results(text: str) -> dict[str, list[str]]:
@@ -32,6 +39,41 @@ def parse_results(text: str) -> dict[str, list[str]]:
         name, status = line.rsplit(": ", 1)
         statuses.setdefault(status.strip(), []).append(name.strip())
     return statuses
+
+
+def module_of_mutant(name: str, known_modules: Sequence[str] = ()) -> str:
+    """Wyznacza moduł źródłowy mutanta z nazwy mutmut 3.x."""
+    for mod in sorted(known_modules, key=len, reverse=True):
+        if name.startswith(f"{mod}."):
+            return mod
+    stripped = _MUTANT_SUFFIX_RE.sub("", name)
+    return stripped if stripped != name and stripped else "<unknown>"
+
+
+def parse_file_minimums(items: Sequence[str]) -> tuple[dict[str, float], list[str]]:
+    """Parsuje listę `--file-minimum MODUŁ=PRÓG` (0..100) i zbiera błędy konfiguracji."""
+    minimums: dict[str, float] = {}
+    errors: list[str] = []
+    for raw in items:
+        mod, sep, pct_raw = raw.partition("=")
+        mod = mod.strip()
+        pct_raw = pct_raw.strip()
+        if not sep or not mod or not pct_raw:
+            errors.append(f"Niepoprawny format --file-minimum {raw!r} (oczekiwano MODUŁ=PRÓG)")
+            continue
+        if mod in minimums:
+            errors.append(f"Duplikat --file-minimum dla modułu '{mod}'")
+            continue
+        try:
+            pct = float(pct_raw)
+        except ValueError:
+            errors.append(f"Niepoprawny próg --file-minimum dla '{mod}': {pct_raw!r}")
+            continue
+        if not math.isfinite(pct) or not (0.0 <= pct <= 100.0):
+            errors.append(f"Próg --file-minimum dla '{mod}' poza zakresem 0..100: {pct!r}")
+            continue
+        minimums[mod] = pct
+    return minimums, errors
 
 
 def load_allowlist(path: Path) -> tuple[set[str], list[str]]:
@@ -63,6 +105,7 @@ class Score:
     stale: list[str] = field(default_factory=list)
     allowlist_errors: list[str] = field(default_factory=list)
     max_no_tests: int = 0
+    by_file: dict[str, Score] = field(default_factory=dict)
 
     @property
     def scored(self) -> int:
@@ -82,7 +125,12 @@ class Score:
     def total_percent(self) -> float:
         return 100.0 * self.killed / self.total_scored if self.total_scored else 0.0
 
-    def failures(self, minimum: float, total_minimum: float | None = None) -> list[str]:
+    def failures(
+        self,
+        minimum: float,
+        total_minimum: float | None = None,
+        file_minimums: dict[str, float] | None = None,
+    ) -> list[str]:
         out: list[str] = []
         if self.allowlist_errors:
             out.append("Allowlista bez uzasadnienia:\n" + "\n".join(self.allowlist_errors))
@@ -107,6 +155,15 @@ class Score:
                 f"Wynik całości (z no tests) {self.total_percent:.1f}% < {total_minimum:g}% "
                 "— nieprzetestowane mutanty nie mogą wypadać z progu"
             )
+        for mod, floor in sorted((file_minimums or {}).items()):
+            file_score = self.by_file.get(mod)
+            if file_score is None or file_score.total_scored == 0:
+                out.append(f"Próg per-plik '{mod}': brak mutantów w zakresie — sprawdź setup.cfg / nazwę modułu")
+                continue
+            if file_score.scored and file_score.percent < floor:
+                out.append(f"Wynik mutacji [{mod}] {file_score.percent:.1f}% < {floor:g}%")
+            if file_score.total_percent < floor:
+                out.append(f"Wynik całości [{mod}] (z no tests) {file_score.total_percent:.1f}% < {floor:g}%")
         return out
 
 
@@ -115,8 +172,28 @@ def evaluate(
     allowed: set[str],
     allowlist_errors: list[str],
     max_no_tests: int = 0,
+    known_modules: Sequence[str] = (),
 ) -> Score:
     survived = statuses.get("survived", [])
+    per_file_statuses: dict[str, dict[str, list[str]]] = {}
+    for status, names in statuses.items():
+        for name in names:
+            mod = module_of_mutant(name, known_modules)
+            per_file_statuses.setdefault(mod, {}).setdefault(status, []).append(name)
+
+    by_file: dict[str, Score] = {}
+    for mod, mod_statuses in sorted(per_file_statuses.items()):
+        mod_survived = mod_statuses.get("survived", [])
+        by_file[mod] = Score(
+            killed=len(mod_statuses.get("killed", [])),
+            survived=mod_survived,
+            allowed=[name for name in mod_survived if name in allowed],
+            unlisted=[name for name in mod_survived if name not in allowed],
+            no_tests=len(mod_statuses.get("no tests", [])),
+            timeouts=len(mod_statuses.get("timeout", [])),
+            unknown={status: len(names) for status, names in mod_statuses.items() if status not in KNOWN},
+        )
+
     return Score(
         killed=len(statuses.get("killed", [])),
         survived=survived,
@@ -128,12 +205,20 @@ def evaluate(
         stale=sorted(allowed - set(survived)),
         allowlist_errors=allowlist_errors,
         max_no_tests=max_no_tests,
+        by_file=by_file,
     )
 
 
-def render(score: Score, minimum: float, total_minimum: float | None = None) -> str:
+def render(
+    score: Score,
+    minimum: float,
+    total_minimum: float | None = None,
+    file_minimums: dict[str, float] | None = None,
+) -> str:
+    modules = sorted(score.by_file) if score.by_file else []
+    scope_label = ", ".join(f"`{m}`" for m in modules) if modules else "`setup.cfg`"
     lines = [
-        "### Mutacje Pythona (mutmut, `ci/verify_platform_images.py`)",
+        f"### Mutacje Pythona (mutmut, {scope_label})",
         "",
         "| Zabite | Przeżyły | z allowlisty | spoza allowlisty | Bez testów | Timeout | "
         "Pokryte % | Całość % | Próg | Próg całości | Max no-tests |",
@@ -143,6 +228,21 @@ def render(score: Score, minimum: float, total_minimum: float | None = None) -> 
         f"{minimum:g}% | {f'{total_minimum:g}%' if total_minimum is not None else '—'} | {score.max_no_tests} |",
         "",
     ]
+    if score.by_file:
+        floors = file_minimums or {}
+        lines += [
+            "#### Wynik per plik",
+            "",
+            "| Moduł | Zabite | z allowlisty | spoza allowlisty | Bez testów | Pokryte % | Całość % | Próg |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for mod, fs in sorted(score.by_file.items()):
+            floor_text = f"{floors[mod]:g}%" if mod in floors else "—"
+            lines.append(
+                f"| `{mod}` | {fs.killed} | {len(fs.allowed)} | {len(fs.unlisted)} | {fs.no_tests} | "
+                f"{fs.percent:.1f}% | {fs.total_percent:.1f}% | {floor_text} |"
+            )
+        lines.append("")
     if score.unlisted:
         lines += ["Przeżyłe mutanty **spoza allowlisty** (dopisz test albo uzasadnij w allowliście):", ""]
         lines += [f"- `{name}`" for name in score.unlisted]
@@ -175,16 +275,35 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="Dopuszczalna liczba mutantów 'no tests' (zapadka; 0 = twardy zakaz)",
     )
+    parser.add_argument(
+        "--file-minimum",
+        action="append",
+        default=[],
+        metavar="MODUŁ=PRÓG",
+        help="Per-plikowy próg mutacji (np. ci.deployment_vars=85); można powtarzać",
+    )
     parser.add_argument("--summary", type=Path, help="zapisz markdown tutaj")
     args = parser.parse_args(argv)
 
+    file_minimums, floor_errors = parse_file_minimums(args.file_minimum)
+    if floor_errors:
+        for message in floor_errors:
+            print(f"BŁĄD: {message}", file=sys.stderr)
+        return 2
+
     allowed, allowlist_errors = load_allowlist(args.allowlist)
-    score = evaluate(parse_results(args.results.read_text()), allowed, allowlist_errors, args.max_no_tests)
-    text = render(score, args.minimum, args.total_minimum)
+    score = evaluate(
+        parse_results(args.results.read_text()),
+        allowed,
+        allowlist_errors,
+        args.max_no_tests,
+        known_modules=tuple(file_minimums),
+    )
+    text = render(score, args.minimum, args.total_minimum, file_minimums=file_minimums)
     print(text)
     if args.summary:
         args.summary.write_text(text)
-    failures = score.failures(args.minimum, args.total_minimum)
+    failures = score.failures(args.minimum, args.total_minimum, file_minimums=file_minimums)
     for message in failures:
         print(f"BŁĄD: {message}", file=sys.stderr)
     return 1 if failures else 0

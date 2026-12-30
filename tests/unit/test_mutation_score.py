@@ -166,3 +166,89 @@ def test_main_brak_pliku_allowlisty_nie_wysypuje(tmp_path):
     results = tmp_path / "results.txt"
     results.write_text("m-1: killed\n")
     assert ms.main(["--results", str(results), "--allowlist", str(tmp_path / "nie-ma.txt")]) == 0
+
+
+def test_module_of_mutant_obsluguje_funkcje_i_metody_klas():
+    assert ms.module_of_mutant("ci.verify_platform_images.x_verify__mutmut_88") == "ci.verify_platform_images"
+    assert ms.module_of_mutant("ci.mutation_score.xǁScoreǁfailures__mutmut_4") == "ci.mutation_score"
+    assert ms.module_of_mutant("ci.foo.x_bar__mutmut_1", known_modules=("ci.foo_bar", "ci.foo")) == "ci.foo"
+    assert ms.module_of_mutant("nietypowa-nazwa") == "<unknown>"
+
+
+def test_parse_file_minimums_walidacja():
+    mins, errs = ms.parse_file_minimums(["ci.a=85", "ci.b=100"])
+    assert mins == {"ci.a": 85.0, "ci.b": 100.0}
+    assert errs == []
+
+    _, bad = ms.parse_file_minimums(
+        ["bez-rowna", "=80", "ci.a=", "ci.a=10", "ci.a=20", "ci.x=abc", "ci.y=101", "ci.z=-1", "ci.n=nan"]
+    )
+    assert len(bad) == 8
+
+
+def test_per_file_floor_blokuje_slaby_modul_mimo_dobrej_sredniej():
+    # Globalnie: 18/20 = 90% >= 85%, ale ci.b ma tylko 0/2 = 0% (no tests) < 85%!
+    parsed = {
+        "killed": [f"ci.a.x_f__mutmut_{i}" for i in range(18)],
+        "no tests": ["ci.b.x_g__mutmut_1", "ci.b.x_g__mutmut_2"],
+    }
+    score = ms.evaluate(parsed, set(), [], max_no_tests=2, known_modules=("ci.a", "ci.b"))
+    assert score.total_percent == 90.0
+    failures = score.failures(85.0, total_minimum=85.0, file_minimums={"ci.a": 85.0, "ci.b": 85.0})
+    assert any("[ci.b]" in f and "0.0% < 85%" in f for f in failures)
+    assert not any("[ci.a]" in f for f in failures)
+
+    text = ms.render(score, 85.0, 85.0, file_minimums={"ci.a": 85.0, "ci.b": 85.0})
+    assert "#### Wynik per plik" in text
+    assert "| `ci.a` |" in text
+    assert "| `ci.b` |" in text
+
+
+def test_per_file_floor_brak_mutantow_jest_bledem():
+    parsed = {"killed": ["ci.a.x_f__mutmut_1"]}
+    score = ms.evaluate(parsed, set(), [], known_modules=("ci.a", "ci.missing"))
+    failures = score.failures(85.0, file_minimums={"ci.a": 85.0, "ci.missing": 85.0})
+    assert any("ci.missing" in f and "brak mutantów" in f for f in failures)
+
+
+def test_per_file_floor_uwzglednia_allowliste_i_unlisted():
+    parsed = {
+        "killed": ["ci.a.x_f__mutmut_1", "ci.a.x_f__mutmut_2"],
+        "survived": ["ci.a.x_f__mutmut_3", "ci.b.x_g__mutmut_1"],
+    }
+    score = ms.evaluate(parsed, {"ci.a.x_f__mutmut_3"}, [], known_modules=("ci.a", "ci.b"))
+    assert score.by_file["ci.a"].percent == 100.0
+    assert score.by_file["ci.b"].percent == 0.0
+    failures = score.failures(0.0, file_minimums={"ci.a": 85.0, "ci.b": 85.0})
+    assert any("Wynik mutacji [ci.b] 0.0% < 85%" in f for f in failures)
+    assert not any("[ci.a]" in f for f in failures)
+
+
+def test_main_file_minimum_rc0_rc1_rc2(tmp_path, capsys):
+    results = tmp_path / "results.txt"
+    results.write_text("ci.a.x_f__mutmut_1: killed\nci.b.x_g__mutmut_1: killed\n")
+    allow = tmp_path / "allow.txt"
+    allow.write_text("")
+
+    assert (
+        ms.main(
+            [
+                "--results",
+                str(results),
+                "--allowlist",
+                str(allow),
+                "--file-minimum",
+                "ci.a=85",
+                "--file-minimum",
+                "ci.b=85",
+            ]
+        )
+        == 0
+    )
+    assert "#### Wynik per plik" in capsys.readouterr().out
+
+    assert ms.main(["--results", str(results), "--allowlist", str(allow), "--file-minimum", "ci.nie_ma=85"]) == 1
+    assert "brak mutantów" in capsys.readouterr().err
+
+    assert ms.main(["--results", str(results), "--allowlist", str(allow), "--file-minimum", "bledny"]) == 2
+    assert "Niepoprawny format" in capsys.readouterr().err

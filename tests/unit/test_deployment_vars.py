@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-import deployment_vars as dv
+from ci import deployment_vars as dv
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,7 +48,8 @@ def test_nowa_zmienna_w_kodzie_bez_dokumentacji(repo):
         "SIEM_TLS=${SIEM_TLS:-1}\nNOWA_ZMIENNA=${NOWA_ZMIENNA:-7}",
     )
     assert any(
-        "NOWA_ZMIENNA: czytana przez wlb-firstboot (domyślnie '7'), brak we cloud-init/lab.env.example" in e
+        e == "NOWA_ZMIENNA: czytana przez wlb-firstboot (domyślnie '7'), brak we cloud-init/lab.env.example — "
+        "administrator Laboratorium nie ma jak jej ustawić"
         for e in errors(repo)
     )
 
@@ -56,7 +57,8 @@ def test_nowa_zmienna_w_kodzie_bez_dokumentacji(repo):
 def test_zmienna_opisana_ale_nie_czytana(repo):
     edit(repo / dv.ENV_EXAMPLE, "LOCAL_TEST_MODE=0", "LOCAL_TEST_MODE=0\nZNIKNIK=1")
     assert any(
-        "ZNIKNIK: opisana we cloud-init/lab.env.example, ale wlb-firstboot nigdy jej nie czyta" in e
+        e == "ZNIKNIK: opisana we cloud-init/lab.env.example, ale wlb-firstboot nigdy jej nie czyta — "
+        "dokumentacja obiecuje parametr wdrożenia, którego nie ma"
         for e in errors(repo)
     )
 
@@ -76,7 +78,11 @@ def test_przekazywana_zmienna_bez_dzialajacego_przykladu(repo):
 
 def test_przyklad_uzywa_nieudokumentowanej_zmiennej(repo):
     edit(repo / dv.USERDATA_EXAMPLE, "      AUTH_MODE=native\n", "      AUTH_MODE=native\n      DZIWNA=1\n")
-    assert any("DZIWNA: użyta w cloud-init/lab-user-data.example.yaml, nieznana we" in e for e in errors(repo))
+    assert any(
+        e == "DZIWNA: użyta w cloud-init/lab-user-data.example.yaml, nieznana we cloud-init/lab.env.example — "
+        "przykład wdrożenia musi korzystać tylko z udokumentowanych parametrów"
+        for e in errors(repo)
+    )
 
 
 def test_wzorzec_opcjonalny_nie_musi_byc_przekazany(repo):
@@ -117,7 +123,11 @@ def test_wspolne_zmienne_obrazu_sa_poza_kontraktem():
 def test_wartosc_z_komentarzem_i_cudzyslowem():
     assert dv._strip_comment("6514                      # domyślnie przy TLS") == "6514"
     assert dv._strip_comment('"localhost,127.0.0.1"') == "localhost,127.0.0.1"
+    assert dv._strip_comment('""') == ""
+    assert dv._strip_comment("''") == ""
+    assert dv._strip_comment("XwartoscX") == "XwartoscX"
     assert dv._strip_comment("1 only") == "1 only"
+    assert dv._simple("XVAL") is True
 
 
 def test_warianty_opcjonalne_z_katalogu_examples(repo):
@@ -143,14 +153,61 @@ def test_brak_przykladu_wdrozenia_to_brak_zmiennych(tmp_path):
 
 
 def test_main_zwraca_jeden_przy_rozbieznosci(repo, capsys):
-    edit(repo / dv.ENV_EXAMPLE, "LOCAL_TEST_MODE=0", "LOCAL_TEST_MODE=0\nZNIKNIK=1")
+    edit(repo / dv.ENV_EXAMPLE, "LOCAL_TEST_MODE=0", "LOCAL_TEST_MODE=0\nZNIKNIK=1\nDUPLIKAT=2")
     assert dv.main(["--root", str(repo)]) == 1
-    assert "ZNIKNIK" in capsys.readouterr().out
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Rozbieżności w kontrakcie zmiennych wdrożeniowych (/etc/wlb/lab.env):"
+    assert lines[1].startswith("- DUPLIKAT:")
+    assert lines[2].startswith("- ZNIKNIK:")
 
 
 def test_main_zwraca_zero_przy_zgodnosci(capsys):
-    assert dv.main(["--root", str(REPO_ROOT)]) == 0
+    assert dv.main([]) == 0
+    out = capsys.readouterr().out
+    assert out.strip() == "Zmienne wdrożeniowe: lab.env.example, lab-user-data.example.yaml i wlb-firstboot zgodne."
+
+
+def test_main_domyslny_root_wskazuje_katalog_pliku(monkeypatch, capsys):
+    # Zabija mutanta parents[1] -> parents[2] w ci/deployment_vars.py:200
+    # (w kopii mutmut oba katalogi mają ansible/ i cloud-init/, ale w produkcji wskazują różne katalogi).
+    captured: list[Path] = []
+
+    def fake_check(root: Path) -> list[str]:
+        captured.append(root)
+        return []
+
+    monkeypatch.setattr(dv, "check", fake_check)
+    assert dv.main([]) == 0
+    assert len(captured) == 1
+    assert (captured[0] / "ci/deployment_vars.py").samefile(dv.__file__)
     assert "zgodne" in capsys.readouterr().out
+
+
+def test_check_nie_przerywa_po_pierwszej_brakujacej_lub_zakomentowanej(repo):
+    # Regresja mutacji continue -> break w check().
+    edit(
+        repo / dv.FIRSTBOOT,
+        "SIEM_TLS=${SIEM_TLS:-1}",
+        "SIEM_TLS=${SIEM_TLS:-1}\nAAA_BRAK=${AAA_BRAK:-1}\nZZZ_BRAK=${ZZZ_BRAK:-2}",
+    )
+    errs = errors(repo)
+    assert any("AAA_BRAK: czytana przez wlb-firstboot" in e for e in errs)
+    assert any("ZZZ_BRAK: czytana przez wlb-firstboot" in e for e in errs)
+
+    # Po dodaniu zakomentowanej zmiennej na początku nadal wykrywa brak późniejszej aktywnej w user-data.
+    edit(repo / dv.FIRSTBOOT, "SIEM_TLS=${SIEM_TLS:-1}", "SIEM_TLS=${SIEM_TLS:-1}\nZZZ_BRAK_UD=${ZZZ_BRAK_UD:-1}")
+    edit(repo / dv.ENV_EXAMPLE, "LOCAL_TEST_MODE=0", "#AAA_OPT=1\nZZZ_BRAK_UD=1\nLOCAL_TEST_MODE=0")
+    errs2 = errors(repo)
+    assert any("ZZZ_BRAK_UD: przekazywana we" in e for e in errs2)
+
+
+def test_userdata_labenv_puste_content_daje_pusty_slownik(tmp_path):
+    import yaml
+
+    path = tmp_path / dv.USERDATA_EXAMPLE
+    path.parent.mkdir(parents=True)
+    path.write_text(yaml.safe_dump({"write_files": [{"path": "/etc/wlb/lab.env", "content": None}]}))
+    assert dv.userdata_labenv(tmp_path) == {}
 
 
 # --- wartości aktywne w przykładach wdrożenia (#340) ---
