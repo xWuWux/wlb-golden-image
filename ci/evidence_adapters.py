@@ -66,7 +66,7 @@ DEFAULT_JUNIT_HARNESS: tuple[Path, ...] = (
 )
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
-_ATTEMPT_RE = re.compile(r"^[1-9][0-9]*$")
+_ATTEMPT_RE = re.compile(r"^[1-9][0-9]{0,5}$")
 _ERROR_METRIC_RE = re.compile(r"^ERROR\s+([a-z][a-z0-9_]*)\b")
 GatingMode = Literal["0", "1"]
 
@@ -357,27 +357,19 @@ def perf_to_evidence(
             sources_list.append("próbka w samples.txt")
         if extra_id in error_metrics:
             sources_list.append("ERROR w results.txt")
-        unit = ps.UNITS.get(extra_id, "count")
+        measured_unit = measured[extra_id][1] if extra_id in measured else None
+        unit = measured_unit if measured_unit in ev.ALLOWED_UNITS else ps.UNITS.get(extra_id, "count")
+        is_sample_only = extra_id in sample_map and extra_id not in measured and extra_id not in error_metrics
+        source_rel = samples_rel if is_sample_only else results_rel
         observations.append(
             ev.Observation(
                 metric_id=extra_id,
                 kind="gauge",
                 unit=unit,
                 status="invalid",
-                detail_ref=f"{results_rel}: metryka spoza budżetu ({', '.join(sources_list)})",
+                detail_ref=f"{source_rel}: metryka spoza budżetu ({', '.join(sources_list)})",
             )
         )
-    for idx, line in enumerate(errors, start=1):
-        if not _ERROR_METRIC_RE.match(line.strip()):
-            observations.append(
-                ev.Observation(
-                    metric_id=f"perf::error::{idx}",
-                    kind="gauge",
-                    unit="count",
-                    status="invalid",
-                    detail_ref=f"{results_rel}: {line}",
-                )
-            )
 
     eff_harness_paths = DEFAULT_PERF_HARNESS if harness_paths is None else harness_paths
     env_hash = ev.environment_hash(

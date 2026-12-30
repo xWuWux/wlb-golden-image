@@ -566,3 +566,60 @@ def test_cli_no_silent_defaults_gating_and_distinct_filenames(tmp_path: Path, mo
     for name in produced:
         loaded = ev.load_evidence(out_dir / name)
         assert loaded.schema_version == 1
+
+
+def test_perf_extra_metric_unit_and_sample_source_and_long_attempt(tmp_path, monkeypatch, capsys):
+    root = _setup_perf_root(tmp_path)
+    results, samples, env = _full_perf_files(root)
+    results.write_text(results.read_text(encoding="utf-8") + "unexpected_ms 42 ms\n", encoding="utf-8")
+    samples.write_text(samples.read_text(encoding="utf-8") + "SAMPLE sample_only_ms 7\n", encoding="utf-8")
+
+    envelope = ea.perf_to_evidence(
+        results,
+        samples,
+        env,
+        commit_sha=COMMIT_SHA,
+        run_id="901",
+        attempt=1,
+        flavor="general",
+        profile_id="ci-perf",
+        root=root,
+    )
+    by_id = {o.metric_id: o for o in envelope.observations}
+    assert by_id["unexpected_ms"].status == "invalid"
+    assert by_id["unexpected_ms"].unit == "ms"
+    assert by_id["unexpected_ms"].detail_ref is not None
+    assert "results.txt" in by_id["unexpected_ms"].detail_ref
+    assert by_id["sample_only_ms"].status == "invalid"
+    assert by_id["sample_only_ms"].detail_ref is not None
+    assert "samples.txt" in by_id["sample_only_ms"].detail_ref
+
+    out_dir = tmp_path / "out-long"
+    monkeypatch.setenv("WLB_EVIDENCE_GATING", "0")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_SHA", COMMIT_SHA)
+    monkeypatch.setenv("GITHUB_RUN_ID", "902")
+    for bad_attempt in ("1" * 300, "1" * 4301):
+        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", bad_attempt)
+        rc = ea.main(
+            [
+                "perf",
+                "--root",
+                str(root),
+                "--results",
+                str(results),
+                "--samples",
+                str(samples),
+                "--env",
+                str(env),
+                "--out-dir",
+                str(out_dir),
+                "--flavor",
+                "general",
+                "--profile-id",
+                "ci-perf",
+            ]
+        )
+        assert rc == 0
+        assert "::warning" in capsys.readouterr().out
+    assert not out_dir.exists()
