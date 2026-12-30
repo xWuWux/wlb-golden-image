@@ -271,8 +271,7 @@ i triage. Adnotację potwierdził test 2026-12-30 (PR #526, zamknięty bez scala
 katalogi testowe** (`tests/`). Pierwsza próba testu z fixture w `tests/fixtures/` dała 0 wyników, a ten
 sam plik poza `tests/` dał znalezisko. Kod pomocniczy w `tests/` (np. skrypty Pythona uruchamiane na VM
 w akceptacji) nie jest więc skanowany SAST-em. `bandit` ma jeszcze węższy zakres: tylko `ci/*.py` i
-wymienione skrypty ról (`wlb-hub-user`, `wlb-health`, `wlb-audit-resume`; `ci/security.sh`, `sast_bandit`). Decyzja o własnym `.semgrepignore` należy do osobnego
-zgłoszenia.
+wymienione skrypty ról (`wlb-hub-user`, `wlb-health`, `wlb-audit-resume`; `ci/security.sh`, `sast_bandit`). Decyzja o własnym `.semgrepignore`: #535.
 
 **Polityka: raport, nie druga bramka.** Znaleziska blokuje wyłącznie `ci/security.sh` (job
 „3. Security & compliance”), z tymi samymi regułami co dotąd. Code scanning nie dodaje drugiego progu
