@@ -31,6 +31,12 @@ VARS = {
     "wlb_pg_version": 16,
     "wlb_pg_data_dir": "/workspace/pgdata",
     "wlb_pg_memory_max": "1G",
+    "wlb_pg_account_prefix": "jupyter-",
+    "wlb_pg_role_connection_limit": 5,
+    "wlb_pg_statement_timeout": "30min",
+    "wlb_pg_idle_in_transaction_timeout": "10min",
+    "wlb_pg_temp_file_limit": "2GB",
+    "wlb_pg_work_mem": "16MB",
 }
 
 
@@ -77,6 +83,23 @@ def test_usluga_provisioningu_nadal_wymaga_dzialajacego_postgresql():
     assert "After=postgresql@16-main.service" in unit
     assert "Requires=postgresql@16-main.service" in unit
     assert "ConditionPathExists=/workspace/pgdata/PG_VERSION" in unit
+
+
+def test_usluga_provisioningu_przekazuje_limity_z_group_vars():
+    """Limity roli i prefiks konta idą z ansible/group_vars/all.yml, nie tylko z domyślnych wartości w skrypcie."""
+    group_vars = yaml.safe_load((ROOT / "ansible/group_vars/all.yml").read_text(encoding="utf-8"))
+    rendered = ENV.from_string((TEMPLATES / "wlb-postgres-provision.service.j2").read_text()).render(**group_vars)
+
+    expected = {
+        "WLB_PG_ACCOUNT_PREFIX": group_vars["wlb_pg_account_prefix"],
+        "WLB_PG_CONN_LIMIT": group_vars["wlb_pg_role_connection_limit"],
+        "WLB_PG_STATEMENT_TIMEOUT": group_vars["wlb_pg_statement_timeout"],
+        "WLB_PG_IDLE_TIMEOUT": group_vars["wlb_pg_idle_in_transaction_timeout"],
+        "WLB_PG_TEMP_FILE_LIMIT": group_vars["wlb_pg_temp_file_limit"],
+        "WLB_PG_WORK_MEM": group_vars["wlb_pg_work_mem"],
+    }
+    for env_name, value in expected.items():
+        assert f'Environment="{env_name}={value}"' in rendered
 
 
 def test_createcluster_conf_zachowuje_include_dir():

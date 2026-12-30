@@ -12,6 +12,13 @@ Type=oneshot
 # zostawiłby ją w stanie „active (exited)", a wtedy systemd NIE wystartowałby jej ponownie na
 # kolejne zdarzenie path-unit. Bez RemainAfterExit po każdym przebiegu wraca do „inactive" i może
 # zostać wyzwolona od nowa. provision jest idempotentny, więc ponowne starty są bezpieczne.
+# Limity roli i prefiks konta przekazywane z ansible/group_vars/all.yml (jedyne źródło prawdy).
+Environment="WLB_PG_ACCOUNT_PREFIX={{ wlb_pg_account_prefix }}"
+Environment="WLB_PG_CONN_LIMIT={{ wlb_pg_role_connection_limit }}"
+Environment="WLB_PG_STATEMENT_TIMEOUT={{ wlb_pg_statement_timeout }}"
+Environment="WLB_PG_IDLE_TIMEOUT={{ wlb_pg_idle_in_transaction_timeout }}"
+Environment="WLB_PG_TEMP_FILE_LIMIT={{ wlb_pg_temp_file_limit }}"
+Environment="WLB_PG_WORK_MEM={{ wlb_pg_work_mem }}"
 ExecStart=/usr/local/sbin/wlb-postgres-provision
 
 [Install]

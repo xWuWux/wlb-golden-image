@@ -43,10 +43,20 @@ if [[ ${WLB_SYMBOL_REFS_GATING:-0} == 1 ]]; then
 fi
 run_check "odwołania do symboli w dokumentacji (symbol_refs, raport; bramka z WLB_SYMBOL_REFS_GATING=1)" \
   python3 ci/symbol_refs.py --root . --scope docs "${symbol_refs_args[@]}"
+# Baza diffu z shimu: WLB_GITLEAKS_BASE (nadpisanie) / GitHub PR (origin/<base>) / GitLab MR (SHA).
+diff_base=$(ci_diff_base)
+has_diff_base=0
+if [[ -n $diff_base ]] && git rev-parse --verify --quiet "${diff_base}^{commit}" >/dev/null; then
+  has_diff_base=1
+fi
 # cytaty plik:linia w dokumentacji (#394): domyślnie raport, bramkuje przy WLB_DOC_CITATIONS_GATING=1
-doc_citations_args=()
+# --check-content, --check-status i --diff-base działają zawsze jako raport (nie blokują --gate).
+doc_citations_args=(--check-content --check-status)
 if [[ ${WLB_DOC_CITATIONS_GATING:-0} == 1 ]]; then
   doc_citations_args+=(--gate)
+fi
+if ((has_diff_base == 1)); then
+  doc_citations_args+=(--diff-base "$diff_base")
 fi
 run_check "cytaty plik:linia w dokumentacji (doc_citations, raport; bramka z WLB_DOC_CITATIONS_GATING=1)" \
   python3 ci/doc_citations.py --root . --scope all "${doc_citations_args[@]}"
@@ -60,11 +70,9 @@ run_check "gitleaks (drzewo robocze)" gitleaks dir --redact --no-banner .
 # Checkout ma fetch-depth:0, więc `gitleaks git .` widział commity INNYCH gałęzi i fałszywie czerwienił
 # PR-y na fiksturach testowych z cudzej historii (np. hasła-mocki z gałęzi flavorów), wymuszając
 # duplikowanie allowlisty w każdym PR. Zakres base..HEAD obejmuje dokładnie to, co PR dodaje.
-# Baza diffu z shimu: WLB_GITLEAKS_BASE (nadpisanie) / GitHub PR (origin/<base>) / GitLab MR (SHA).
-gitleaks_base=$(ci_diff_base)
-if [[ -n $gitleaks_base ]] && git rev-parse --verify --quiet "${gitleaks_base}^{commit}" >/dev/null; then
-  run_check "gitleaks (commity zmian: ${gitleaks_base}..HEAD)" \
-    gitleaks git --redact --no-banner --log-opts="${gitleaks_base}..HEAD" .
+if ((has_diff_base == 1)); then
+  run_check "gitleaks (commity zmian: ${diff_base}..HEAD)" \
+    gitleaks git --redact --no-banner --log-opts="${diff_base}..HEAD" .
 else
   # Brak bazy (push/lokalnie bez WLB_GITLEAKS_BASE): pełny skan historii całego repo pominięty świadomie —
   # drzewo robocze pokrywa bieżący stan; skan pełnej historii dawał cross-branch fałszywe trafienia.
