@@ -30,18 +30,33 @@ stages.extend([
     ("perf", "6a. Benchmarki (opcjonalne)", False),
     ("ephemeral", "6b. Wdrożenie tymczasowe (opcjonalne)", False),
 ])
-rows, ok = [], True
+rows, ok, blocking = [], True, []
 for job, label, required in stages:
     result = needs.get(job, {}).get("result", "skipped")
     passed = result == "success" or (result == "skipped" and not required)
     ok &= passed
+    if not passed:
+        blocking.append(result)
     icon = {"success": "✅", "skipped": "⏭️"}.get(result, "❌")
     rows.append(f"| {label} | {icon} {result}{'' if passed else ' — **blokuje**'} |")
-text = "\n".join(["## Wynik pipeline'u", "", "| Etap | Wynik |", "|---|---|", *rows, "",
-                  "**Gotowe do code review i merge.**" if ok else
-                  "**Nie gotowe — popraw etapy oznaczone jako blokujące.** Diagnoza i ścieżka: sekcja poniżej, "
-                  "docs/ci-runbook.md.", ""])
+# Przebieg ANULOWANY (concurrency: nowszy push/etykieta go zastąpił, albo przerwany ręcznie) to nie
+# wynik testów. Bramka NADAL blokuje (exit 1; pominięty wymagany check GitHub liczyłby jako zaliczony),
+# ale komunikat odsyła do najnowszego przebiegu zamiast do „popraw etapy”. Każda porażka (failure)
+# wśród blokujących = zwykły komunikat.
+cancelled_only = not ok and "cancelled" in blocking and set(blocking) <= {"cancelled", "skipped"}
+if ok:
+    verdict = "**Gotowe do code review i merge.**"
+elif cancelled_only:
+    verdict = ("**Przebieg ANULOWANY — to nie jest wynik testów.** Zwykle zastąpił go nowszy przebieg "
+               "(kolejny push lub etykieta, `concurrency: cancel-in-progress`). Sprawdź najnowszy przebieg "
+               "dla tego commita; bramka blokuje, dopóki ten nie przejdzie.")
+else:
+    verdict = ("**Nie gotowe — popraw etapy oznaczone jako blokujące.** Diagnoza i ścieżka: sekcja poniżej, "
+               "docs/ci-runbook.md.")
+text = "\n".join(["## Wynik pipeline'u", "", "| Etap | Wynik |", "|---|---|", *rows, "", verdict, ""])
 print(text)
+if cancelled_only:
+    print("::warning title=Przebieg anulowany::Wynik nie dotyczy testów — sprawdź najnowszy przebieg dla tego commita.")
 if path := os.environ.get("GITHUB_STEP_SUMMARY"):
     with open(path, "a", encoding="utf-8") as f:
         f.write(text + "\n")
