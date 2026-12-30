@@ -295,6 +295,36 @@ def test_perf_to_evidence_missing_and_invalid_results_and_samples(tmp_path: Path
     assert {o.metric_id: o.status for o in bad_samples_env.observations}["boot_to_ready_s"] == "invalid"
 
 
+def test_perf_to_evidence_flags_unexpected_metrics_samples_and_errors(tmp_path: Path) -> None:
+    root = _setup_perf_root(tmp_path)
+    results, samples, env = _full_perf_files(root)
+    results.write_text(
+        results.read_text(encoding="utf-8")
+        + "unexpected_ms 1 ms\n"
+        + "ERROR ghost_ms expected=3 observed=0 reason=missing\n",
+        encoding="utf-8",
+    )
+    samples.write_text(samples.read_text(encoding="utf-8") + "SAMPLE ghost_ms 1\n", encoding="utf-8")
+
+    envelope = ea.perf_to_evidence(
+        results,
+        samples,
+        env,
+        commit_sha=COMMIT_SHA,
+        run_id="1",
+        attempt=1,
+        flavor="general",
+        profile_id="ci-perf",
+        root=root,
+    )
+    by_id = {o.metric_id: o for o in envelope.observations}
+    assert by_id["unexpected_ms"].status == "invalid"
+    assert "pomiar w results.txt" in (by_id["unexpected_ms"].detail_ref or "")
+    assert by_id["ghost_ms"].status == "invalid"
+    assert "próbka w samples.txt" in (by_id["ghost_ms"].detail_ref or "")
+    assert "ERROR w results.txt" in (by_id["ghost_ms"].detail_ref or "")
+
+
 def test_perf_to_evidence_invalid_budget_raises(tmp_path: Path) -> None:
     root = _setup_perf_root(tmp_path)
     results, samples, env = _full_perf_files(root)
@@ -330,8 +360,11 @@ def test_junit_to_evidence_real_fixtures_and_duplicates(tmp_path: Path) -> None:
     _write(
         root,
         "build/test-reports/bats/report.xml",
-        '<?xml version="1.0"?><testsuite name="bats"><testcase classname="a" name="t1" time="0.1"/>'
-        '<testcase classname="a" name="t1" time="0.2"/></testsuite>\n',
+        '<?xml version="1.0"?><testsuite name="bats">'
+        '<testcase classname="a" name="t1" time="0.1"/>'
+        '<testcase classname="a" name="t1" time="0.2"/>'
+        '<testcase classname="a" name="t1#2" time="0.3"/>'
+        "</testsuite>\n",
     )
 
     envelope = ea.junit_to_evidence(
@@ -355,7 +388,38 @@ def test_junit_to_evidence_real_fixtures_and_duplicates(tmp_path: Path) -> None:
     assert by_id["tests.unit.test_features::test_proxy_allowlist"].status == "not_applicable"
     assert by_id["unit::malformed::malformed.xml"].status == "invalid"
     assert by_id["unit::empty::empty.xml"].status == "invalid"
-    assert "a::t1" in by_id and "a::t1#2" in by_id
+    assert "a::t1" in by_id and "a::t1#2" in by_id and "a::t1#2#2" in by_id
+
+
+def test_cli_non_ascii_and_leading_zero_attempt_and_stdout_warning(tmp_path: Path, monkeypatch, capsys) -> None:
+    root = _setup_junit_root(tmp_path)
+    out_dir = root / "build/evidence"
+    monkeypatch.setenv("WLB_EVIDENCE_GATING", "0")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_SHA", COMMIT_SHA)
+    monkeypatch.setenv("GITHUB_RUN_ID", "777")
+    for bad_attempt in ("²", "١", "01", "0"):
+        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", bad_attempt)
+        rc = ea.main(
+            [
+                "junit",
+                "--root",
+                str(root),
+                "--reports",
+                str(root / "missing"),
+                "--out-dir",
+                str(out_dir),
+                "--flavor",
+                "all",
+                "--profile-id",
+                "ci-unit",
+            ]
+        )
+        assert rc == 0
+        captured = capsys.readouterr()
+        assert "::warning title=evidence::" in captured.out
+        assert captured.err == ""
+    assert not out_dir.exists()
 
 
 def test_junit_to_evidence_missing_dir_and_empty_dir_never_zero_failures(tmp_path: Path) -> None:

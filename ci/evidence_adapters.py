@@ -66,6 +66,7 @@ DEFAULT_JUNIT_HARNESS: tuple[Path, ...] = (
 )
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
+_ATTEMPT_RE = re.compile(r"^[1-9][0-9]*$")
 _ERROR_METRIC_RE = re.compile(r"^ERROR\s+([a-z][a-z0-9_]*)\b")
 GatingMode = Literal["0", "1"]
 
@@ -345,6 +346,39 @@ def perf_to_evidence(
             )
         )
 
+    # P2: metryki, próbki i linie ERROR spoza budżetu muszą być widoczne jako invalid
+    # (nigdy po cichu pominięte — perf_summary.py zwraca wtedy rc 2).
+    extra_metrics = sorted((set(measured) | set(sample_map) | error_metrics) - set(budget_map))
+    for extra_id in extra_metrics:
+        sources_list: list[str] = []
+        if extra_id in measured:
+            sources_list.append("pomiar w results.txt")
+        if extra_id in sample_map:
+            sources_list.append("próbka w samples.txt")
+        if extra_id in error_metrics:
+            sources_list.append("ERROR w results.txt")
+        unit = ps.UNITS.get(extra_id, "count")
+        observations.append(
+            ev.Observation(
+                metric_id=extra_id,
+                kind="gauge",
+                unit=unit,
+                status="invalid",
+                detail_ref=f"{results_rel}: metryka spoza budżetu ({', '.join(sources_list)})",
+            )
+        )
+    for idx, line in enumerate(errors, start=1):
+        if not _ERROR_METRIC_RE.match(line.strip()):
+            observations.append(
+                ev.Observation(
+                    metric_id=f"perf::error::{idx}",
+                    kind="gauge",
+                    unit="count",
+                    status="invalid",
+                    detail_ref=f"{results_rel}: {line}",
+                )
+            )
+
     eff_harness_paths = DEFAULT_PERF_HARNESS if harness_paths is None else harness_paths
     env_hash = ev.environment_hash(
         _env_value(env_entries, "runner_image"),
@@ -399,12 +433,18 @@ def junit_to_evidence(
     reports_path = Path(reports)
     sources: list[ev.ArtifactRef] = []
     observations: list[ev.Observation] = []
-    seen_ids: dict[str, int] = {}
+    used_ids: set[str] = set()
 
     def unique_id(raw_id: str) -> str:
-        count = seen_ids.get(raw_id, 0) + 1
-        seen_ids[raw_id] = count
-        return raw_id if count == 1 else f"{raw_id}#{count}"
+        if raw_id not in used_ids:
+            used_ids.add(raw_id)
+            return raw_id
+        suffix = 2
+        while f"{raw_id}#{suffix}" in used_ids:
+            suffix += 1
+        candidate = f"{raw_id}#{suffix}"
+        used_ids.add(candidate)
+        return candidate
 
     if not reports_path.exists():
         observations.append(
@@ -525,7 +565,7 @@ def _resolve_run_context(
     if not eff_run_id:
         raise ev.EvidenceError("brak GITHUB_RUN_ID (--run-id)")
     raw_attempt = (attempt or os.environ.get("GITHUB_RUN_ATTEMPT", "")).strip()
-    if not raw_attempt.isdigit() or int(raw_attempt) < 1:
+    if not _ATTEMPT_RE.fullmatch(raw_attempt):
         raise ev.EvidenceError(f"brak lub niepoprawny GITHUB_RUN_ATTEMPT (--attempt): {raw_attempt!r}")
     return eff_commit, eff_run_id, int(raw_attempt)
 
@@ -542,7 +582,8 @@ def _parse_gating(raw: str) -> GatingMode:
 def _emit_warning(message: str) -> None:
     if os.environ.get("GITHUB_ACTIONS"):
         escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-        print(f"::warning title=evidence::{escaped}", file=sys.stderr)
+        # GitHub Actions parsuje komendy workflow (::warning::) na stdout, jak ci_annotate w ci/common.sh.
+        print(f"::warning title=evidence::{escaped}")
     else:
         print(f"OSTRZEŻENIE evidence: {message}", file=sys.stderr)
 
