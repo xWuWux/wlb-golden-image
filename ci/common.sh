@@ -25,7 +25,7 @@ SHELL_SCRIPTS=(
   ansible/roles/tljh/files/wlb-hub-db-restore
 )
 BATS_FILES=(tests/unit/*.bats tests/unit/helpers.bash)
-PYTHON_FILES=(ci/*.py formal/*.py tests/*.py tests/unit/*.py ansible/roles/tljh/files/wlb-hub-user ansible/roles/tljh/files/wlb-hub-revoke ansible/roles/tljh/files/wlb_entra_*.py ansible/roles/storage/files/wlb-export-snapshot ansible/roles/storage/files/wlb-export)
+PYTHON_FILES=(ci/*.py formal/*.py tests/*.py tests/unit/*.py ansible/roles/tljh/files/wlb-hub-user ansible/roles/tljh/files/wlb-hub-revoke ansible/roles/tljh/files/wlb_entra_*.py ansible/roles/storage/files/wlb-export-snapshot ansible/roles/storage/files/wlb-export ansible/roles/logging/files/wlb-incident-triage)
 
 # --- Warstwa platformy CI (#25) ---------------------------------------------------------------
 # Neutralne odpowiedniki zmiennych/adnotacji platformy, żeby skrypty ci/*.sh nie odwoływały się

@@ -61,3 +61,22 @@
   ansible.builtin.lineinfile:
     path: /etc/bash.bashrc
     line: "[ -r /etc/profile.d/wlb-shell-audit.sh ] && . /etc/profile.d/wlb-shell-audit.sh"
+
+# Zrzut śledczy procesu na żądanie roota (RB-09, #513): wyłącznie ręcznie, nigdy z timera.
+# Pełny zrzut zostaje lokalnie w katalogu 0700 (plik snapshot.json 0600), do SIEM trafia tylko
+# zdarzenie forensics.snapshot z metadanymi i SHA-256 (bez comm, argv i nazw plików badacza).
+- name: Katalog zrzutów śledczych (tylko root)
+  ansible.builtin.file:
+    path: /var/lib/wlb-incident
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: "Narzędzie zrzutu śledczego procesu (wlb-incident-triage, #513)"
+  ansible.builtin.copy:
+    src: wlb-incident-triage
+    dest: /usr/local/sbin/wlb-incident-triage
+    owner: root
+    group: root
+    mode: "0750"
