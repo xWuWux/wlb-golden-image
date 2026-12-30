@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 BASH = shutil.which("bash")
@@ -228,6 +229,19 @@ class PerfEntrypointTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("**Wynik:** PASS", report)
         self.assertRegex(env_file, r"image_sha256 [0-9a-f]{64}")
+
+    def test_env_txt_records_kernel_and_runner_image(self):
+        with mock.patch.dict(os.environ, {"ImageOS": "ubuntu24", "ImageVersion": "20261129.29.1"}):
+            result, _, env_file = self.stage(verify="valid")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(env_file, r"(?m)^kernel \S+$")
+        self.assertIn("runner_image ubuntu24-20261129.29.1", env_file)
+
+        # Bez ImageOS/ImageVersion zapisuje jawne 'unavailable' zamiast cichego 'unknown' lub '-'.
+        with mock.patch.dict(os.environ, {"ImageOS": "", "ImageVersion": ""}):
+            result_missing, _, env_missing = self.stage(verify="valid")
+        self.assertEqual(result_missing.returncode, 0, result_missing.stderr)
+        self.assertIn("runner_image unavailable", env_missing)
 
         for mode in ("wrong", "missing"):
             with self.subTest(mode=mode):
