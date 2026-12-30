@@ -773,12 +773,14 @@ jobs:
   cloud:
     name: "6c. Wdrożenie w chmurze (Pulumi, ${{ matrix.stack }})"
     # #497, report-only (WLB_CLOUD_ENFORCE=0): niezaliczony test = ostrzeżenie, rc 0; błąd konfiguracji = rc 2.
-    # aws-emu nie potrzebuje obrazu (emulator API moto); libvirt bootuje obraz z 5a — wtedy integration musi
-    # być sukcesem. Teardown (pulumi destroy) robi trap w ci/cloud-6c.sh, także po błędzie.
-    needs: [lint, integration]
+    # aws-emu nie potrzebuje obrazu (emulator API moto); libvirt bootuje obraz z 5a (artefakt image-<run_id>
+    # publikuje build-base) — zależność od build-base, NIE od macierzy integracji: awaria jednego flavoru
+    # (np. zewnętrzny serwer FSL w radiologii, run 52521729521) nie blokuje testu warstwy wdrożeniowej.
+    # Teardown (pulumi destroy) robi trap w ci/cloud-6c.sh, także po błędzie.
+    needs: [lint, build-base]
     if: >-
       !cancelled() && needs.lint.outputs.cloud_stacks != '[]' && needs.lint.outputs.cloud_stacks != '' &&
-      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
+      (needs.build-base.result == 'success' || needs.build-base.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -791,25 +793,25 @@ jobs:
     steps:
       # libvirt bootuje obraz z 5a: gdy etap 5 nie dał obrazu (pominięty po wcześniejszej porażce albo
       # nieudany), stack libvirt nie ma czego uruchomić — informacja zamiast błędu pobierania artefaktu.
-      - name: Brak obrazu z etapu 5 — libvirt pominięty
-        if: matrix.stack == 'libvirt' && needs.integration.result != 'success'
-        run: echo "::notice title=6c libvirt::pominięty — brak obrazu z etapu 5 (integration=${{ needs.integration.result }})"
+      - name: Brak obrazu z etapu 5a — libvirt pominięty
+        if: matrix.stack == 'libvirt' && needs.build-base.result != 'success'
+        run: echo "::notice title=6c libvirt::pominięty — brak obrazu z etapu 5a (build-base=${{ needs.build-base.result }})"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
+        if: matrix.stack != 'libvirt' || needs.build-base.result == 'success'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
+        if: matrix.stack != 'libvirt' || needs.build-base.result == 'success'
         with:
           path: .tools
           key: tools-cloud-${{ runner.os }}-${{ hashFiles('ci/install-tools.sh') }}
       - run: ci/install-tools.sh cloud
-        if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
+        if: matrix.stack != 'libvirt' || needs.build-base.result == 'success'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: matrix.stack == 'libvirt' && needs.integration.result == 'success'
+        if: matrix.stack == 'libvirt' && needs.build-base.result == 'success'
         with:
           name: image-${{ github.run_id }}
           path: output
       - name: Dostęp do KVM i libvirt (tylko stack libvirt)
-        if: matrix.stack == 'libvirt' && needs.integration.result == 'success'
+        if: matrix.stack == 'libvirt' && needs.build-base.result == 'success'
         run: |
           ci/enable-kvm.sh
           sudo apt-get update -q
@@ -823,7 +825,7 @@ jobs:
           sudo virsh net-info default
           # runner nie jest w grupie libvirt w tej sesji — dostęp do gniazda tylko dla tego konta
           sudo setfacl -m "u:$USER:rw" /var/run/libvirt/libvirt-sock
-      - if: matrix.stack != 'libvirt' || needs.integration.result == 'success'
+      - if: matrix.stack != 'libvirt' || needs.build-base.result == 'success'
         run: ci/guard.sh --name "6c. Wdrożenie w chmurze (${{ matrix.stack }})" --timeout 50m --memory auto -- ci/cloud-6c.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

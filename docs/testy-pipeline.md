@@ -91,7 +91,7 @@ flowchart TD
     lint --> perf
     lint --> eph
     lint == "if: cloud_stacks != []<br/>(aws-emu bez obrazu)" ==> cloud["<b>6c. Wdrożenie w chmurze</b><br/>Pulumi: aws-emu / libvirt (report-only)"]
-    integ -. "libvirt: obraz z 5a" .-> cloud
+    base -. "libvirt: obraz z 5a (bez czekania na flavory)" .-> cloud
 
     mut --> ready
     formal4d --> ready
