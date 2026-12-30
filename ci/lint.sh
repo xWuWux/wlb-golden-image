@@ -34,12 +34,13 @@ run_check "actionlint (GitHub Actions)" actionlint
 run_check "packer fmt" packer fmt -check -diff -recursive packer/
 # znaczniki konfliktu trafiaja do repo nawet gdy linter znajomego jezyka ich nie widzi (.md, .txt) — f0b4b5a
 run_check "znaczniki konfliktu (merge markers)" python3 ci/conflict_markers.py
-# odwołania do symboli w dokumentacji (#367): domyślnie raport, bramkuje przy WLB_SYMBOL_REFS_GATING=1
+# odwołania do symboli w dokumentacji (#367): domyślnie BRAMKA (od 2026-12-30, decyzja właściciela);
+# jawne wyłączenie WLB_SYMBOL_REFS_GATING=0 przywraca tryb raportu.
 symbol_refs_args=()
-if [[ ${WLB_SYMBOL_REFS_GATING:-0} == 1 ]]; then
+if [[ ${WLB_SYMBOL_REFS_GATING:-1} == 1 ]]; then
   symbol_refs_args+=(--gate)
 fi
-run_check "odwołania do symboli w dokumentacji (symbol_refs, raport; bramka z WLB_SYMBOL_REFS_GATING=1)" \
+run_check "odwołania do symboli w dokumentacji (symbol_refs; bramka, raport przy WLB_SYMBOL_REFS_GATING=0)" \
   python3 ci/symbol_refs.py --root . --scope docs "${symbol_refs_args[@]}"
 # Baza diffu z shimu: WLB_GITLEAKS_BASE (nadpisanie) / GitHub PR (origin/<base>) / GitLab MR (SHA).
 diff_base=$(ci_diff_base)
@@ -47,16 +48,17 @@ has_diff_base=0
 if [[ -n $diff_base ]] && git rev-parse --verify --quiet "${diff_base}^{commit}" >/dev/null; then
   has_diff_base=1
 fi
-# cytaty plik:linia w dokumentacji (#394): domyślnie raport, bramkuje przy WLB_DOC_CITATIONS_GATING=1
+# cytaty plik:linia w dokumentacji (#394): domyślnie BRAMKA (od 2026-12-30, decyzja właściciela);
+# jawne wyłączenie WLB_DOC_CITATIONS_GATING=0 przywraca tryb raportu.
 # --check-content, --check-status i --diff-base działają zawsze jako raport (nie blokują --gate).
 doc_citations_args=(--check-content --check-status)
-if [[ ${WLB_DOC_CITATIONS_GATING:-0} == 1 ]]; then
+if [[ ${WLB_DOC_CITATIONS_GATING:-1} == 1 ]]; then
   doc_citations_args+=(--gate)
 fi
 if ((has_diff_base == 1)); then
   doc_citations_args+=(--diff-base "$diff_base")
 fi
-run_check "cytaty plik:linia w dokumentacji (doc_citations, raport; bramka z WLB_DOC_CITATIONS_GATING=1)" \
+run_check "cytaty plik:linia w dokumentacji (doc_citations; bramka, raport przy WLB_DOC_CITATIONS_GATING=0)" \
   python3 ci/doc_citations.py --root . --scope all "${doc_citations_args[@]}"
 # centralny indeks dokumentacji docs/README.md (#502 P4): deterministyczny generator,
 # od wprowadzenia nie ma długu — bramkuje od razu (bez przełącznika raport/bramka).
