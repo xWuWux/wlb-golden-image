@@ -15,37 +15,37 @@ Po analizie kodu na gałęziach PR, niektóre uwagi zostały skorygowane:
 
 | # | Uwaga | Status | Priorytet |
 |---|-------|--------|-----------|
-| 1 | Brak logowania błędów chrony | ⚠️ Częściowo trafna | P2 |
-| 2 | Race condition z mountem | ❌ Nietrafna | - |
-| 3 | Walidacja NTP (IPv6, składnia chrony) | ✅ Trafna | P1 |
-| 4 | Brak testu synchronizacji NTP | ✅ Trafna | P3 |
+| 1 | Brak logowania błędów chrony | Częściowo trafna | P2 |
+| 2 | Race condition z mountem | Nietrafna | - |
+| 3 | Walidacja NTP (IPv6, składnia chrony) | Trafna | P1 |
+| 4 | Brak testu synchronizacji NTP | Trafna | P3 |
 
 ### PR #1 - Status uwag:
 
 | # | Uwaga | Status | Priorytet |
 |---|-------|--------|-----------|
-| 1 | Walidacja schematu OTLP | ⚠️ Częściowo trafna | P3 |
-| 2 | Wyciek tokenów i haseł | ⚠️ Częściowo trafna | P2 |
-| 3 | Brak ponawiania eksportu | ✅ Trafna | P1 |
-| 4 | Domyślny adres OTLP | ❌ Nietrafna | - |
+| 1 | Walidacja schematu OTLP | Częściowo trafna | P3 |
+| 2 | Wyciek tokenów i haseł | Częściowo trafna | P2 |
+| 3 | Brak ponawiania eksportu | Trafna | P1 |
+| 4 | Domyślny adres OTLP | Nietrafna | - |
 
 ---
 
 ## PR #28: Kolejka eksportu i NTP
 
-### ✅ Dobrze zrobione
+### Dobrze zrobione
 
 - Walidacja `NTP_SERVERS` przed zapisem pliku (zabezpieczenie przed injection)
 - Testy jednostkowe dla skryptu `wlb-firstboot` (BATS)
 - Restart `wlb-sluza-out.service` po montowaniu dysku
 
-### ⚠️ Uwagi po weryfikacji
+### Uwagi po weryfikacji
 
 #### 1. Brak logowania błędów przy chrony (P2)
 
 **Plik:** `ansible/roles/lab_config/files/wlb-firstboot`
 
-**Status:** ⚠️ Częściowo trafna - to nie race condition, ale logowanie pomaga w debugowaniu
+**Status:** Częściowo trafna - to nie race condition, ale logowanie pomaga w debugowaniu
 
 **Kontekst:** `chronyc reload sources >/dev/null 2>&1` ukrywa przyczynę niepowodzenia.
 
@@ -63,7 +63,7 @@ fi
 
 **Plik:** `ansible/roles/lab_config/files/wlb-firstboot`
 
-**Status:** ❌ Nietrafna
+**Status:** Nietrafna
 
 **Wyjaśnienie:**
 - `wlb-firstboot` działa w `runcmd`, czyli po module `mounts` w cloud-init
@@ -78,7 +78,7 @@ fi
 
 **Plik:** `ansible/roles/lab_config/files/wlb-firstboot`
 
-**Status:** ✅ Trafna (z innego powodu niż pierwotnie sądzono)
+**Status:** Trafna (z innego powodu niż pierwotnie sądzono)
 
 **Problem:** 
 - Pierwotna uwaga dotyczyła portów, ale prawdziwy problem to składnia chrony
@@ -114,7 +114,7 @@ fi
 
 **Plik:** `tests/acceptance-remote.sh`
 
-**Status:** ✅ Trafna
+**Status:** Trafna
 
 **Problem:** Test sprawdza tylko konfigurację (`chronyc sources`), nie synchronizację.
 
@@ -132,19 +132,19 @@ Może być zaimplementowane w tym PR lub jako osobne zgłoszenie.
 
 ## PR #1: Pipeline CI, testy jednostkowe i telemetria
 
-### ✅ Dobrze zrobione
+### Dobrze zrobione
 
 - Kompleksowe testy jednostkowe (pytest)
 - FakeGitHub class do mockowania API
 - Testy pokrywały różne scenariusze (infra failure, test failure, timeout)
 
-### ⚠️ Uwagi po weryfikacji
+### Uwagi po weryfikacji
 
 #### 1. Walidacja schematu OTLP (P3)
 
 **Plik:** `ci/ci_telemetry.py`
 
-**Status:** ⚠️ Częściowo trafna
+**Status:** Częściowo trafna
 
 **Kontekst:** Dane OTLP są budowane wewnętrznie, a testy sprawdzają strukturę ręcznie.
 
@@ -172,7 +172,7 @@ def test_otlp_schema():
 
 **Plik:** `ci/ci_telemetry.py`
 
-**Status:** ⚠️ Częściowo trafna
+**Status:** Częściowo trafna
 
 **Kontekst:** 
 - Do telemetrii trafiają tylko nazwy jobów i kroków, wyniki oraz czasy
@@ -210,7 +210,7 @@ def test_redact_collector_url():
 
 **Plik:** `ci/ci_telemetry.py`
 
-**Status:** ✅ Trafna
+**Status:** Trafna
 
 **Problem:** Po błędzie sieci jest tylko ostrzeżenie, bez retry.
 
@@ -262,7 +262,7 @@ def test_retry_on_network_error():
 
 **Plik:** `ci/ci_telemetry.py`
 
-**Status:** ❌ Nietrafna
+**Status:** Nietrafna
 
 **Wyjaśnienie:**
 - Bez zmiennej środowiskowej `OTEL_EXPORTER_OTLP_ENDPOINT` eksport jest pomijany
@@ -307,4 +307,4 @@ def test_retry_on_network_error():
 
 ---
 
-**Decyzja:** ⚠️ **REQUEST CHANGES** - Wymaga poprawek przed merge (szczególnie P1: retry logic i walidacja NTP)
+**Decyzja:** **REQUEST CHANGES** - Wymaga poprawek przed merge (szczególnie P1: retry logic i walidacja NTP)

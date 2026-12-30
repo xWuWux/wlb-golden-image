@@ -116,7 +116,7 @@ Plan v0.1 w komentarzu IC20-804 (WP1–WP10, bramki G0–G3, decyzje D0–D5). S
 - **#429/#428** (shim `ci/common.sh` + dokończenie WP2) — scalone (#439/#441).
 - **#436** (`.gitlab-ci.yml` etapy 1–4b, WP3) — scalony; CI na projekcie 62 jest włączone
   (pipeline `#9533`, sha `fded4a5`).
-- **#445** (probe KVM, WP8) — scalony; `kvm-probe` ✅ na `main` (`/dev/kvm` r/w).
+- **#445** (probe KVM, WP8) — scalony; `kvm-probe` na `main` (`/dev/kvm` r/w).
 - **#449** (sondy #17/#106 bez Dockera) — scalony; `observability`/`wazuh`/`vnc` zielone.
 - **#451** (etap 5 GitLab, WP4) — **scalony**: `ci/gitlab_stage5.py` generuje potok podrzędny
   (`etap-5-plan` → `etap-5`), `build-base` (5a) + `integration:<flavor>`; obraz 5a→5 przez

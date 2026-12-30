@@ -36,13 +36,13 @@ przez `workflow:rules` → użyto jednorazowego harmonogramu (`source=schedule`,
 
 | Job | Etap | Status | Czas | Runner | Przyczyna porażki |
 |---|---|---|---|---|---|
-| `changes` | przygotowanie | ✅ success | 27 s | docker | — |
-| `lint` | lint | ✅ success | 71 s | `tanuki-docker-r1` | — |
-| `build-check` | build | ❌ failed | 95 s | `tanuki-docker-r1` | `ssh-keygen: command not found` (potwierdzona przyczyna; ostrzeżenia systemd/rsyslog **nie** były przyczyną) |
-| `security` | security | ❌ failed | 47 s | docker | `ci/install-tools.sh:109: sudo: command not found` |
-| `observability` | security | ❌ failed | 55 s | docker | `Could not find a suitable TLS CA certificate bundle … certifi/cacert.pem` |
-| `unit` | test | ❌ failed | 25 s | docker | `E: Unable to locate package kcov` |
-| `mutation` | mutacje | ⏭️ skipped | — | — | zależy od `unit` (failed) |
+| `changes` | przygotowanie | success | 27 s | docker | — |
+| `lint` | lint | success | 71 s | `tanuki-docker-r1` | — |
+| `build-check` | build | failed | 95 s | `tanuki-docker-r1` | `ssh-keygen: command not found` (potwierdzona przyczyna; ostrzeżenia systemd/rsyslog **nie** były przyczyną) |
+| `security` | security | failed | 47 s | docker | `ci/install-tools.sh:109: sudo: command not found` |
+| `observability` | security | failed | 55 s | docker | `Could not find a suitable TLS CA certificate bundle … certifi/cacert.pem` |
+| `unit` | test | failed | 25 s | docker | `E: Unable to locate package kcov` |
+| `mutation` | mutacje | skipped | — | — | zależy od `unit` (failed) |
 
 **Wniosek:** porażki są dwóch klas (nie wszystkie to „brak pakietu"): (a) **braki pakietów / założenie
 `sudo`** na minimalnym obrazie `ubuntu:24.04` (build-check, security, unit) — GitHub Actions ma je
@@ -89,13 +89,13 @@ co default `ubuntu:24.04`; `observability` wymaga Dockera i **nie** jest odtwarz
 
 ## 6. Luki parytetu do zamknięcia (actionable)
 
-**✅ Zrobione na main (`e555fea`):**
+**Zrobione na main (`e555fea`):**
 1. `ci/install-tools.sh` — guard `sudo` (root/`sudo -n`) — **#441 scalony**.
 2. `.gitlab-ci.yml` `before_script` — `openssh-client`, `jq`, `openssl`, `psmisc` — **dodane**.
 3. `unit`/`mutation` — `image: ubuntu:26.04` — **ustawione**.
 4. `build-check` — `ssh-keygen` (`openssh-client`) — **naprawione** (`build-check` zielony w `#9195`).
 
-**✅ Rozwiązane przez #449 (pipeline main `#9232` zielony na runnerze `ipcmc-cortex-builder`):**
+**Rozwiązane przez #449 (pipeline main `#9232` zielony na runnerze `ipcmc-cortex-builder`):**
 5. `unit` — `kcov`/ptrace: **przechodzi** na runnerze IP_CMC (kontener dopuszcza ptrace); nie trzeba `cap_add` na współdzielonym runnerze.
 6. `security` — cache `venv-lint`: **przechodzi** na runnerze IP_CMC (inne środowisko cache).
 7. `observability` — #17/#106: **przechodzi** jako `observability-vnc`/`observability-wazuh` (sondy w obrazie joba, **bez Dockera**).
