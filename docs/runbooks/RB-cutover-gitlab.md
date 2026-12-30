@@ -136,7 +136,7 @@ Joby 1–4b są; 0/4c/4d wdrożone w #458; etap 5 wdrożony w #451. Do domknięc
 
 | Job | Realna przyczyna (zweryfikowana w logu) | Natura | Decyzja |
 |---|---|---|---|
-| `unit` | `image:26.04` już jest; `kcov: Can't attach to bats` = **ptrace** w kontenerze (pytest ) | **config runnera** | **D-U:** (A) owner dodaje `cap_add:[SYS_PTRACE]`/`seccomp:unconfined` (runner współdzielony) **lub** (B) kcov tolerancyjny — skip pokrycia powłoki z ostrzeżeniem, gdy brak ptrace (słabsza bramka) |
+| `unit` | `image:26.04` już jest; `kcov: Can't attach to bats` = **ptrace** w kontenerze (pytest) | **config runnera** | **D-U:** (A) owner dodaje `cap_add:[SYS_PTRACE]`/`seccomp:unconfined` (runner współdzielony) **lub** (B) kcov tolerancyjny — skip pokrycia powłoki z ostrzeżeniem, gdy brak ptrace (słabsza bramka) |
 | `security` | `rm` zcache'owanego `venv-lint` → `Directory not empty` (overlayfs/cache) | **kod/cache** | naprawialne: twardszy `rm -rf`/odporność na overlay **lub** `cache:policy`/klucz; do reprodukcji `gitlab-ci-local` |
 | `observability` | kontrakty **#17** (Wazuh) / **#106** (TigerVNC) wymagają **Dockera**; `CI=true` → fail-closed | **infra/decyzja** | **D-O:** `docker:dind` (szersze uprawnienia runnera) **lub** rozdzielić kontrakty statyczne od sond `wazuh_sample`/`desktop_smoke` |
 

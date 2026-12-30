@@ -42,7 +42,7 @@ przez `workflow:rules` → użyto jednorazowego harmonogramu (`source=schedule`,
 | `security` | security | failed | 47 s | docker | `ci/install-tools.sh:109: sudo: command not found` |
 | `observability` | security | failed | 55 s | docker | `Could not find a suitable TLS CA certificate bundle … certifi/cacert.pem` |
 | `unit` | test | failed | 25 s | docker | `E: Unable to locate package kcov` |
-| `mutation` | mutacje | ⏭skipped | — | — | zależy od `unit` (failed) |
+| `mutation` | mutacje | skipped | — | — | zależy od `unit` (failed) |
 
 **Wniosek:** porażki są dwóch klas (nie wszystkie to „brak pakietu"): (a) **braki pakietów / założenie
 `sudo`** na minimalnym obrazie `ubuntu:24.04` (build-check, security, unit) — GitHub Actions ma je
