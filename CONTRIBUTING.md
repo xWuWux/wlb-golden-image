@@ -103,5 +103,12 @@ oraz ograniczenia dowodów opisuje [kontrakt testów sieci](docs/network-ci.md).
 
 ## Publiczne wątki
 
-Repozytorium jest prywatne. Treści publikowane publicznie (komentarze, zgłoszenia upstream)
-zatwierdza wcześniej właściciel projektu.
+Repozytorium jest **publiczne** (stan na 2026-12-30): zgłoszenia, komentarze, opisy PR i historia git
+są widoczne dla wszystkich. Nie umieszczaj w nich danych osobowych (imion, loginów badaczy, nazw ich
+plików). Treści publikowane poza repozytorium (np. zgłoszenia upstream) zatwierdza wcześniej
+właściciel projektu.
+
+## Zgłaszanie podatności
+
+Podatności zgłaszaj wyłącznie prywatnie, zgodnie z [`SECURITY.md`](SECURITY.md) — nie przez publiczne
+zgłoszenia ani PR-y.

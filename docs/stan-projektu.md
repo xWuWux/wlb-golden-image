@@ -44,7 +44,7 @@ Jednostronicowy obraz „gdzie jesteśmy” dla decydentów: co działa, co jest
 
 ## 8. Obserwowalność, audyt i odtwarzanie (DR)
 - `[Fakt]` Telemetria do Loki, `wlb-health`, kopie bazy huba, monitoring (ADR `docs/adr/IMG-010-monitoring.md`; runbooki `docs/runbooks/RB-monitoring.md`, `docs/runbooks/RB-wlb-health.md`, `docs/runbook-kopia-bazy-huba.md`, `docs/runbooks/RB-07-odtworzenie-po-awarii.md`).
-- `[Do potwierdzenia]` Wartości operacyjne (SIEM_HOST, MONITORING_CIDR), RTO/RPO.
+- `[Do potwierdzenia]` Wartości operacyjne (SIEM_HOST, MONITORING_CIDR), RTO. RPO bazy huba: ≤ 24 h (decyzja 2026-12-30, RB-07).
 
 ## 9. Wydania, CI/CD i migracja GitLab
 - `[Fakt]` Potok 0–6: lint/build/security(+SARIF)/kontrakty/unit/mutacje/formal-logic/etap-5(KVM)/6a perf; opis `docs/testy-pipeline.md`, `docs/cicd-koncepcja-build-test-deploy.md`.
@@ -56,8 +56,8 @@ Jednostronicowy obraz „gdzie jesteśmy” dla decydentów: co działa, co jest
 
 ## 10. Mapa runbooków i luki statusów
 - `[Fakt]` Runbooki operacyjne: `docs/runbooks/RB-05-aktualizacja-i-rollback.md`, `RB-07-odtworzenie-po-awarii.md`, `RB-08-zamkniecie-laboratorium.md`, `RB-09-incydenty.md`, oraz `RB-monitoring.md`/`RB-entra.md`/`RB-wlb-health.md`/`RB-sesja-48h.md`/`RB-eksport-kolejka.md`/`RB-build-wlb-radiologia.md`/`RB-build-wlb-histologia.md`; wydanie i CI: `RB-wydanie-gitlab.md`, `RB-runnery-testy.md`, `RB-etapy-ci.md`; śluza: `RB-sluza-wydanie-tymczasowe.md`, `RB-sluza-zwrot-badaczowi.md`.
-- `[Fakt]` Ryzyka w runbookach: `docs/runbooks/RB-sluza-wydanie-tymczasowe.md:3` ma status **DRAFT** (wymaga zatwierdzenia IOD); `docs/runbooks/RB-05-aktualizacja-i-rollback.md:45` podaje złą ścieżkę `/opt/wlb/bin/wlb-hub-db-backup` — obraz instaluje `/usr/local/sbin/wlb-hub-db-backup` (`ansible/roles/tljh/tasks/main.yml:383`).
-- `[Fakt]` **Brak jednego centralnego indeksu `docs/`**; są indeksy częściowe (`README.md:81`, `docs/architektura/README.md` — częściowo nieaktualny); **brak właściciela dokumentacji**; część dokumentów oznaczona DRAFT.
+- `[Fakt]` Ryzyka w runbookach: `docs/runbooks/RB-sluza-wydanie-tymczasowe.md:3` ma status **DRAFT** (wymaga zatwierdzenia IOD). Ścieżka kopii bazy w `docs/runbooks/RB-05-aktualizacja-i-rollback.md:45` poprawiona 2026-12-30 na `/usr/local/sbin/wlb-hub-db-backup` (`ansible/roles/tljh/tasks/main.yml:383`).
+- `[Fakt]` Centralny indeks `docs/README.md` jest generowany przez `ci/docs_index.py` i sprawdzany w etapie 1 (`docs_index --check`, #502 P4); `docs/architektura/README.md` częściowo nieaktualny; **brak właściciela dokumentacji**; część dokumentów oznaczona DRAFT.
 - `[Fakt]` Mirror GH→GL (`mirror-control`, proj 63) jest opisany w `docs/runbooks/RB-migracja-gitlab.md`, `docs/runbooks/RB-cutover-gitlab.md` i `docs/runbooks/RB-cutover-github.md`; poza repo jest tylko skrypt `sync.sh` projektu 63.
 
 ## 11. Otwarte decyzje i ryzyka (TOP)

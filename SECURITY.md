@@ -16,10 +16,12 @@ Reporting):
 - Przejdź do zakładki **Security → Report a vulnerability** repozytorium
   (`https://github.com/xWuWux/wlb-golden-image/security/advisories/new`).
 - Mechanizm tworzy prywatne advisory widoczne tylko dla Ciebie i opiekunów repozytorium.
+- **Stan na 2026-12-30: mechanizm jest wyłączony w ustawieniach repozytorium** (#261); do czasu
+  włączenia ten kanał nie działa.
 
 Jeśli prywatne zgłoszenia GitHub są niedostępne, skontaktuj się bezpośrednio z zespołem
-platformy IP_CMC kanałem bezpieczeństwa: **`<alias-bezpieczenstwa-zespolu>` (do uzupełnienia
-przez opiekuna repo — użyj aliasu zespołowego, nie adresu osobistego)**.
+platformy IP_CMC kanałem bezpieczeństwa. **Alias zespołowy nie jest jeszcze ustalony (#261)** —
+do tego czasu nie ma działającego kanału zapasowego; opiekun repo uzupełnia tu alias zespołowy, nie adres osobisty.
 
 W zgłoszeniu podaj, jeśli to możliwe:
 
@@ -53,7 +55,8 @@ W zgłoszeniu podaj, jeśli to możliwe:
 ## Wspierane wersje
 
 Poprawki bezpieczeństwa wydajemy dla **najnowszej wydanej linii obrazu** (najwyższy tag
-`vX.Y.Z`; zasady wersjonowania: `docs/wersjonowanie-wydan.md`). Starsze obrazy należy
+`vX.Y.Z`; zasady wersjonowania: `docs/wersjonowanie-wydan.md`). Do pierwszego wydania (brak tagów
+`vX.Y.Z` na 2026-12-30) wspierana jest wyłącznie gałąź `main`. Starsze obrazy należy
 zaktualizować do najnowszej linii zgodnie z `docs/runbooks/RB-05-aktualizacja-i-rollback.md`.
 Platforma jest w fazie pilotażu — nie utrzymujemy wielu równoległych linii wsparcia.
 

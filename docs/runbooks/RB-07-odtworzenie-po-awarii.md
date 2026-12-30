@@ -80,7 +80,7 @@ Do odtworzenia bazy służy skrypt `/usr/local/sbin/wlb-hub-db-restore` (#288, #
   - `6` — hub nie wystartował lub nie odpowiada na API w zadanym czasie (automatyczny rollback).
 
 > [!WARNING]
-> **RPO i spójność kont po odtworzeniu (zaakceptowane RPO ≤ 24 h; timer kopii godzinowy):**
+> **RPO i spójność kont po odtworzeniu (RPO ≤ 24 h, decyzja Właściciela Platformy 2026-12-30; timer kopii godzinowy):**
 > Odtworzenie bazy przywraca stan z momentu wykonania wybranej kopii. Najnowsza kopia nie może być
 > starsza niż 24 h (`WLB_DR_RPO_MAX_H`); godzinowy timer zwykle daje znacznie mniejsze RPO, ale 24 h
 > jest górną zaakceptowaną granicą. Oznacza to, że:
@@ -158,7 +158,7 @@ Jedyny scenariusz, w którym tracimy dane, jeśli nie ma snapshotu. Źródłem D
 3. Kopie bazy (`.wlb-hub/backup/`) są w snapshocie. Jeśli `jupyterhub.sqlite` z snapshotu jest niespójny, odtwórz jak w **RB-07b** z najnowszej spójnej kopii znalezionej w snapshocie.
 4. Boot / start huba → weryfikacja.
 
-> Historia snapshotów dłuższa niż ~1 doba jest po stronie storage (lokalne kopie bazy rotują ~24 h). Dobór snapshotu = kompromis RPO uzgodniony z Liderem Projektu.
+> Historia snapshotów dłuższa niż ~1 doba jest po stronie storage (lokalne kopie bazy rotują ~24 h). Dobór snapshotu storage = kompromis RPO snapshotów uzgodniony z Liderem Projektu (to inne RPO niż RPO bazy huba ≤ 24 h z sekcji wyżej).
 
 ### RB-07d — kolejka eksportu utknęła/uszkodzona
 
