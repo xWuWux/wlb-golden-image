@@ -13,6 +13,19 @@ run_check "Kontrakt obserwowalności: zdarzenia, pola, klucze audytu, prefiksy z
 run_check "Kontrakt metryk WLB (#22)" python3 ci/metrics_check.py --static
 run_check "Kontrakt zmiennych wdrożeniowych: lab.env ↔ wlb-firstboot ↔ przykłady cloud-init" \
   python3 ci/deployment_vars.py
+# Zmienne konfiguracyjne Ansible/Packer użyte poza komentarzami: domyślnie raport,
+# bramkuje nowe trafienia przy WLB_CONFIG_VARS_GATING=new lub wszystkie przy =all (=1).
+config_vars_args=(--root .)
+config_vars_base=$(ci_diff_base)
+if [[ -n $config_vars_base ]]; then
+  config_vars_args+=(--diff-base "$config_vars_base")
+fi
+case ${WLB_CONFIG_VARS_GATING:-0} in
+  1 | all) config_vars_args+=(--gate) ;;
+  new) config_vars_args+=(--gate-new) ;;
+esac
+run_check "Zmienne konfiguracyjne Ansible/Packer (config_vars, raport; bramka z WLB_CONFIG_VARS_GATING=new|all)" \
+  python3 ci/config_vars.py "${config_vars_args[@]}"
 
 # Sondy #17 i #106 potrzebują obrazu (menedżer Wazuh, Ubuntu 24.04). GitHub Actions uruchamia je
 # przez dockera; GitLab CI — jako osobne joby w tych obrazach (bez dockera na runnerze):
