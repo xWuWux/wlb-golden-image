@@ -47,6 +47,7 @@
 - [IMG-016: Baza danych JupyterHub na trwałym dysku roboczym `/workspace`](adr/IMG-016-baza-huba-na-dysku-roboczym.md)
 - [IMG-017: Brak automatycznych aktualizacji systemu na żywej VM](adr/IMG-017-brak-automatycznych-aktualizacji.md)
 - [IMG-018: Pominięcie pakietu źródłowego `linux` w `osv-scanner` (`ci/osv-scanner-image.toml`)](adr/IMG-018-osv-scanner-override-linux.md)
+- [IMG-020: Platforma wirtualizacji dla Laboratoriów — OpenStack wykluczony, Proxmox VE jako stan faktyczny](adr/IMG-020-platforma-wirtualizacji.md)
 
 ## docs/architektura/
 
