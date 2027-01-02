@@ -34,21 +34,21 @@ czy *istnieje* wpis o danej nazwie. Weryfikację paczki i wydanie robi operator 
    - **odrzucono** → `/sluza-odrzucone/<czas>_<nazwa>.powod.*`
 4. (#20, **do wdrożenia**) zgoda Lidera/Kontrolera → publikacja/wydanie.
 
-## Scenariusz: „czy mój plik (np. `processed_1-30.zip`) jest w śluzie?"
+## Scenariusz: „czy mój plik (np. `wyniki.zip`) jest w śluzie?"
 
 Powiedz badaczowi (lub sprawdź z nim) **w jego sesji JupyterLab**:
 
 1. **Potwierdzenie przyjęcia** — czy jest plik:
    ```sh
-   ls -l /sluza-potwierdzenia/ | grep processed_1-30.zip
-   cat /sluza-potwierdzenia/*processed_1-30.zip.potwierdzenie.*   # tylko właściciel odczyta swoje
+   ls -l /sluza-potwierdzenia/ | grep wyniki.zip
+   cat /sluza-potwierdzenia/*wyniki.zip.potwierdzenie.*   # tylko właściciel odczyta swoje
    ```
    Potwierdzenie zawiera: `Element`, `Czas (UTC)`, `Wniosek` (request_id), **`Liczba plików`**,
    **`Łączny rozmiar`**, **`sha256-inventory`**, `Status`. **Badacz porównuje liczbę plików i rozmiar**
    z tym, co wysłał — to dowód, że paczka trafiła do kolejki **w komplecie**.
 2. **Jeśli potwierdzenia nie ma — przyczyna odrzucenia:**
    ```sh
-   cat /sluza-odrzucone/*processed_1-30.zip.powod.*
+   cat /sluza-odrzucone/*wyniki.zip.powod.*
    ```
    Najczęściej: **różni właściciele** plików w paczce (np. element skopiowany z `/data-mart` należy do
    `root` — trzeba `cp`, nie dowiązanie), dowiązanie symboliczne/twarde, typ specjalny, albo **limit**
@@ -73,7 +73,7 @@ Korelacja w SIEM (journald): zdarzenie `export_request user=… entry=… sha256
 
 ## Jak dać zwrot badaczowi (gotowe formułki)
 
-- **Przyjęto do kolejki:** „Paczka `processed_1-30.zip` trafiła do kolejki przeglądu — potwierdzenie
+- **Przyjęto do kolejki:** „Paczka `wyniki.zip` trafiła do kolejki przeglądu — potwierdzenie
   masz w `/sluza-potwierdzenia/`. Porównaj `Liczba plików` i `Łączny rozmiar` z tym, co wysyłałeś.
   **To potwierdza przyjęcie, nie zgodę na eksport** — wydanie na zewnątrz odbędzie się decyzją
   Kontrolera/Lidera (mechanizm #20 w trakcie wdrażania); do tego czasu zachowaj oryginał w `~`."
